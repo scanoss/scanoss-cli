@@ -167,25 +167,25 @@ jobs:
       - name: Extract and test (Unix)
         if: runner.os != 'Windows'
         run: |
-          tar xzf "${{ matrix.archive }}"
-          chmod +x scanoss-cli
-          ./scanoss-cli --version
-          ./scanoss-cli --help
-          ./scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
+          mkdir -p bin && tar xzf "${{ matrix.archive }}" -C bin
+          chmod +x bin/scanoss-cli
+          ./bin/scanoss-cli --version
+          ./bin/scanoss-cli --help
+          ./bin/scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
             | jq -e '.ai_usage.summary.findings > 0'
 
       # The download is not quarantined, so the smoke test above runs even unsigned.
       - name: Verify Developer ID signature (macOS)
         if: runner.os == 'macOS' && env.MACOS_SIGNED == 'true'
         run: |
-          codesign --verify --strict --verbose=2 scanoss-cli
-          codesign -dvv scanoss-cli 2>&1 | grep -q '^Authority=Developer ID Application'
+          codesign --verify --strict --verbose=2 bin/scanoss-cli
+          codesign -dvv bin/scanoss-cli 2>&1 | grep -q '^Authority=Developer ID Application'
 
       - name: Extract and test (Windows)
         if: runner.os == 'Windows'
         run: |
-          Expand-Archive -Path "${{ matrix.archive }}" -DestinationPath .
-          .\scanoss-cli.exe --version
-          .\scanoss-cli.exe --help
-          $report = .\scanoss-cli.exe ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project | ConvertFrom-Json
+          Expand-Archive -Path "${{ matrix.archive }}" -DestinationPath bin
+          .\bin\scanoss-cli.exe --version
+          .\bin\scanoss-cli.exe --help
+          $report = .\bin\scanoss-cli.exe ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project | ConvertFrom-Json
           if ($report.ai_usage.summary.findings -lt 1) { throw "ai-usage found nothing" }

@@ -121,9 +121,9 @@ jobs:
       - name: Run ai-usage (Unix)
         if: runner.os != 'Windows'
         run: |
-          tar xzf "snapshot/${{ matrix.archive }}"
-          ./scanoss-cli --version
-          ./scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
+          mkdir -p bin && tar xzf "snapshot/${{ matrix.archive }}" -C bin
+          ./bin/scanoss-cli --version
+          ./bin/scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
             | jq -e '.ai_usage.summary.findings > 0'
 
       # The Docker image is distroless/static: the binary must not need libc.
@@ -131,19 +131,19 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           docker run --rm -v "$PWD:/w" -w /w gcr.io/distroless/static:nonroot \
-            /w/scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
+            /w/bin/scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
             | jq -e '.ai_usage.summary.findings > 0'
 
       - name: Verify Developer ID signature (macOS)
         if: runner.os == 'macOS' && env.MACOS_SIGNED == 'true'
         run: |
-          codesign --verify --strict --verbose=2 scanoss-cli
-          codesign -dvv scanoss-cli 2>&1 | grep -q '^Authority=Developer ID Application'
+          codesign --verify --strict --verbose=2 bin/scanoss-cli
+          codesign -dvv bin/scanoss-cli 2>&1 | grep -q '^Authority=Developer ID Application'
 
       - name: Run ai-usage (Windows)
         if: runner.os == 'Windows'
         run: |
-          Expand-Archive -Path "snapshot/${{ matrix.archive }}" -DestinationPath .
-          .\scanoss-cli.exe --version
-          $report = .\scanoss-cli.exe ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project | ConvertFrom-Json
+          Expand-Archive -Path "snapshot/${{ matrix.archive }}" -DestinationPath bin
+          .\bin\scanoss-cli.exe --version
+          $report = .\bin\scanoss-cli.exe ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project | ConvertFrom-Json
           if ($report.ai_usage.summary.findings -lt 1) { throw "ai-usage found nothing" }
