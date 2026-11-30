@@ -58,7 +58,17 @@ and the Docker images on GHCR.
 > A Homebrew formula is intentionally not published (it would need a token for the
 > separate `homebrew-dist` tap).
 
-### 3. Build libscanoss (`build-libscanoss.yml`)
+### 3. Release check (`release-check.yml`)
+
+**Triggers**: pull requests that change the release build (GoReleaser configs,
+release workflows, `Dockerfile`, `go.mod`); also `workflow_dispatch`.
+
+Builds every release binary as a snapshot, without publishing anything, and runs
+`ai-usage` with each one on Linux (amd64 and arm64, also inside
+`distroless/static`), macOS and Windows. The macOS snapshot is signed and
+notarized, so it can be downloaded from the run's artifacts and checked locally.
+
+### 4. Build libscanoss (`build-libscanoss.yml`)
 
 Reusable workflow that cross-compiles the shared library:
 
