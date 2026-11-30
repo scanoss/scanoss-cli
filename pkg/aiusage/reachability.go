@@ -74,7 +74,7 @@ func (r *reachability) trace(callerKey string) verdict {
 		return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(fn.FilePath), Line: 1, Kind: "module"}}
 	}
 	if mark, ok := r.tracer.EntryPoint(fn, nil); ok {
-		return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(fn.FilePath), Line: fn.StartLine, Kind: string(mark.Kind)}}
+		return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(fn.FilePath), Line: fn.StartLine, Kind: string(mark.Kind), Route: mark.Route}}
 	}
 	trace := r.tracer.TraceBackCondensed(fn.ID, nil, 0, 1)
 	switch {
@@ -97,11 +97,14 @@ func (r *reachability) trace(callerKey string) verdict {
 		return verdict{status: sbom.AIUnknown}
 	}
 	head := chain.Steps[0]
-	line := head.Line
-	if decl := r.graph.Functions[head.Function.String()]; decl != nil && decl.StartLine > 0 {
-		line = decl.StartLine
+	line, route := head.Line, ""
+	if decl := r.graph.Functions[head.Function.String()]; decl != nil {
+		if decl.StartLine > 0 {
+			line = decl.StartLine
+		}
+		route = decl.EntryRoute
 	}
-	return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(head.FilePath), Line: line, Kind: string(chain.RootKind)}}
+	return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(head.FilePath), Line: line, Kind: string(chain.RootKind), Route: route}}
 }
 
 // moduleFunctionName is the function the call graph holds a file's top-level code in.
