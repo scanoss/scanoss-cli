@@ -36,8 +36,10 @@ import (
 const PubKeysEnv = "SCANOSS_RULESET_PUBKEYS"
 
 // builtinKeys are the API's lease signing public keys (raw Ed25519, base64) by
-// key id. The production key is added here once it is published.
-var builtinKeys = map[string]string{}
+// key id: rulesets.signing_key_id and the public half of its signing key.
+var builtinKeys = map[string]string{
+	"srv-2026-11": "e99SEjRkkkwjCFRcUk8efbwy3304CLpnZcMv8eQ2tXQ=",
+}
 
 // TrustedKeys returns the built-in keys plus those in PubKeysEnv.
 func TrustedKeys() (map[string]ed25519.PublicKey, error) {

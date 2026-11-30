@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AI rules are downloaded from the API when `--rules-dir` is not given.** `ai@latest` with an
   API key, `ai-open@latest` without, or `--ruleset name@version`; each bundle is verified and
   cached encrypted. Unavailable rules exit with code 3.
+- **The SCANOSS API's ruleset signing key is built in,** so downloaded AI rules are verified with
+  no setup; `SCANOSS_RULESET_PUBKEYS` can still add or replace keys.
 
 ## [0.20.0] - 2026-11-27
 

@@ -490,3 +490,17 @@ func TestParseRefAndKeys(t *testing.T) {
 		}
 	}
 }
+
+// The production key is built in, and the environment can replace it.
+func TestTrustedKeysBuiltIn(t *testing.T) {
+	t.Setenv(PubKeysEnv, "")
+	keys, err := TrustedKeys()
+	if err != nil || len(keys["srv-2026-11"]) != ed25519.PublicKeySize {
+		t.Fatalf("TrustedKeys = %v, %v; want srv-2026-11 built in", keys, err)
+	}
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	t.Setenv(PubKeysEnv, "srv-2026-11:"+base64.StdEncoding.EncodeToString(pub))
+	if keys, err = TrustedKeys(); err != nil || !keys["srv-2026-11"].Equal(pub) {
+		t.Fatalf("TrustedKeys = %v, %v; want the environment to replace srv-2026-11", keys, err)
+	}
+}
