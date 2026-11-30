@@ -43,7 +43,7 @@ func TestScanReachability(t *testing.T) {
 		status string
 		entry  *sbom.AIEntryPoint
 	}{
-		8:  {sbom.AIReachable, &sbom.AIEntryPoint{File: "app.py", Line: 12, Kind: "framework_entry"}},
+		8:  {sbom.AIReachable, &sbom.AIEntryPoint{File: "app.py", Line: 12, Kind: "framework_entry", Route: "/load"}},
 		17: {sbom.AIUnreachable, nil},
 		20: {sbom.AIReachable, &sbom.AIEntryPoint{File: "app.py", Line: 1, Kind: "module"}},
 	}
