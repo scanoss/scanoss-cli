@@ -1,0 +1,144 @@
+name: Release check
+
+# Builds every release binary as a snapshot (nothing is published) and runs it
+# on its platform, so a change to the release build is tested before a tag.
+on:
+  pull_request:
+    paths:
+      - .goreleaser.yaml
+      - .goreleaser.darwin.yaml
+      - .github/workflows/release.yml
+      - .github/workflows/release-check.yml
+      - Dockerfile
+      - go.mod
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (Linux, Windows)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+
+      - name: Run GoReleaser (snapshot)
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: '~> v2'
+          args: release --snapshot --clean --skip=docker
+
+      - name: Upload archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshot-linux-windows
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+
+  build-darwin:
+    name: Build (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Signs and notarizes when the secrets are available (not on forks).
+      - name: Run GoReleaser (snapshot)
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: '~> v2'
+          args: release --snapshot --clean --config .goreleaser.darwin.yaml
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+
+      - name: Upload archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshot-darwin
+          path: dist/*.tar.gz
+
+  test:
+    name: Test ${{ matrix.archive }}
+    needs: [build, build-darwin]
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOS_SIGNED: ${{ secrets.MACOS_SIGN_P12 != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            archive: scanoss-cli-linux-amd64.tar.gz
+          - os: ubuntu-24.04-arm
+            archive: scanoss-cli-linux-arm64.tar.gz
+          - os: macos-latest
+            archive: scanoss-cli-darwin-arm64.tar.gz
+          - os: windows-latest
+            archive: scanoss-cli-windows-amd64.zip
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Download archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: snapshot-*
+          merge-multiple: true
+          path: snapshot
+
+      - name: Run ai-usage (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          tar xzf "snapshot/${{ matrix.archive }}"
+          ./scanoss-cli --version
+          ./scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
+            | jq -e '.ai_usage.summary.findings > 0'
+
+      # The Docker image is distroless/static: the binary must not need libc.
+      - name: Run ai-usage in distroless/static (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w gcr.io/distroless/static:nonroot \
+            /w/scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
+            | jq -e '.ai_usage.summary.findings > 0'
+
+      - name: Verify Developer ID signature (macOS)
+        if: runner.os == 'macOS' && env.MACOS_SIGNED == 'true'
+        run: |
+          codesign --verify --strict --verbose=2 scanoss-cli
+          codesign -dvv scanoss-cli 2>&1 | grep -q '^Authority=Developer ID Application'
+
+      - name: Run ai-usage (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          Expand-Archive -Path "snapshot/${{ matrix.archive }}" -DestinationPath .
+          .\scanoss-cli.exe --version
+          $report = .\scanoss-cli.exe ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project | ConvertFrom-Json
+          if ($report.ai_usage.summary.findings -lt 1) { throw "ai-usage found nothing" }
