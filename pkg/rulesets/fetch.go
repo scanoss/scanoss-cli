@@ -181,8 +181,14 @@ func (c *Client) open(name, requested string, bundle []byte, l Lease, src Source
 }
 
 // extractTarGz writes the regular files and directories of a tar.gz under
-// dir. Links, devices and names leaving dir are refused.
+// dir. Links, devices and names leaving dir are refused; every write goes
+// through an os.Root, which cannot reach outside dir.
 func extractTarGz(data []byte, dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("bundle is not gzip: %w", err)
@@ -209,10 +215,10 @@ func extractTarGz(data []byte, dir string) error {
 		if path.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, "../") || strings.Contains(hdr.Name, "\\") {
 			return fmt.Errorf("bundle entry %q leaves the ruleset directory", hdr.Name)
 		}
-		target := filepath.Join(dir, filepath.FromSlash(rel))
+		target := filepath.FromSlash(rel)
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o700); err != nil {
+			if err := root.MkdirAll(target, 0o700); err != nil {
 				return err
 			}
 		case tar.TypeReg:
@@ -220,10 +226,10 @@ func extractTarGz(data []byte, dir string) error {
 			if hdr.Size < 0 || total > 4*maxBundleSize {
 				return fmt.Errorf("bundle unpacks to more than %d bytes", 4*maxBundleSize)
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 				return err
 			}
-			if err := writeEntry(target, tr, hdr.Size); err != nil {
+			if err := writeEntry(root, target, tr, hdr.Size); err != nil {
 				return err
 			}
 		default:
@@ -232,8 +238,8 @@ func extractTarGz(data []byte, dir string) error {
 	}
 }
 
-func writeEntry(target string, r io.Reader, size int64) error {
-	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+func writeEntry(root *os.Root, target string, r io.Reader, size int64) error {
+	f, err := root.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
