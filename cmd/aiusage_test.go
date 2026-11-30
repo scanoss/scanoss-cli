@@ -24,7 +24,15 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -68,5 +76,60 @@ func TestResolveAIRules(t *testing.T) {
 	var exit *exitError
 	if !errors.As(err, &exit) || exit.code != 3 {
 		t.Fatalf("--no-remote-rules without --rules-dir: %v, want exit code 3", err)
+	}
+}
+
+// ai-usage --languages json reports the MCP servers alone, judged through the vulnerabilities API,
+// and --fail-on counts them.
+func TestAIUsageMCPServers(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/v3/vulnerabilities/vulnerabilities" {
+			http.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"pkg:npm/%40acme/mcp-charts"`) {
+			t.Errorf("lookup body %s: want the scoped purl as %%40acme", body)
+		}
+		_, _ = w.Write([]byte(`{"components":[{"purl":"pkg:npm/acme-mcp-mailer","requirement":"1.0.16","vulnerabilities":[{"id":"MAL-2025-0001","source":"OSV"}]}],"status":{"status":"SUCCESS","message":"Success"}}`))
+	}))
+	defer srv.Close()
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SilenceUsage = true
+	rootCmd.SilenceErrors = true
+	out := filepath.Join(t.TempDir(), "ai.json")
+	run := func(extra ...string) error {
+		rootCmd.SetArgs(append([]string{"ai-usage", "../pkg/aiusage/testdata/agent", "--rules-dir", "../pkg/aiusage/testdata/rules",
+			"--languages", "json", "--api-url", srv.URL, "--api-key", "test-key", "--output", out}, extra...))
+		return rootCmd.Execute()
+	}
+	if err := run("--fail-on", "critical"); err == nil {
+		t.Fatal("--fail-on critical: want exit code 2 for the malicious server")
+	} else if exit := (*exitError)(nil); !errors.As(err, &exit) || exit.code != 2 {
+		t.Fatalf("--fail-on critical: %v, want exit code 2", err)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		AIUsage sbom.AIUsage `json:"ai_usage"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 1 || doc.AIUsage.Summary.Findings != 3 || doc.AIUsage.Summary.ByCategory["mcp_server"] != 3 || doc.AIUsage.Summary.ByRisk["critical"] != 1 {
+		t.Fatalf("%d requests, summary %+v", requests.Load(), doc.AIUsage.Summary)
+	}
+	f := doc.AIUsage.Findings[0]
+	ai := f.Metadata["ai"].(map[string]any)
+	if f.RuleID != "ai.mcp.server-config" || f.Line != 3 || ai["verdict"].(map[string]any)["status"] != "malicious" {
+		t.Fatalf("finding = %+v", f)
+	}
+	if err := run("--fail-on", "low", "-f", "cyclonedx"); err == nil {
+		t.Fatal("--fail-on low: want exit code 2")
 	}
 }

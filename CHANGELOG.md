@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ai-usage -f cyclonedx` writes an AIBOM, and `--fail-on` gates a build on it.** Providers are
   services, models are `machine-learning-model` components and risks are vulnerabilities.
   `--fail-on high` exits with code 2 when a finding has that risk or higher.
+- **`ai-usage` lists the MCP servers that MCP client configs launch**, each judged `malicious`,
+  `vulnerable`, `clean` or `unknown` by the SCANOSS vulnerabilities API. A malicious server is a
+  `critical` finding and a vulnerable one `high`; `--languages json` selects the configs alone.
 - **`scan --include ai` adds the AI usage report to a scan.** It writes the same `ai_usage` section
   in raw and the same AIBOM entries in CycloneDX; `--reachability` is off by default here.
 - **AI rules are downloaded from the API when `--rules-dir` is not given.** `ai@latest` with an

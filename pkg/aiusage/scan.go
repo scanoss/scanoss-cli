@@ -22,12 +22,15 @@
  */
 
 // Package aiusage reports AI usage in source code: it builds each language's call graph with
-// reach, projects it as a graph fragment and matches the AI cards against it.
+// reach, projects it as a graph fragment and matches the AI cards against it. MCP servers come
+// from the MCP client configs in the tree (package mcp).
 package aiusage
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -39,7 +42,9 @@ import (
 	"github.com/scanoss/reach/javaruntime"
 	"github.com/scanoss/reach/skip"
 
+	"github.com/scanoss/scanoss.go/pkg/aiusage/mcp"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
+	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
 // MetadataKey is the rule block AI cards carry their metadata in.
@@ -51,14 +56,19 @@ type Options struct {
 	RulesDir string
 	// Rules names the rulesets RulesDir holds, for the report; empty means a local directory.
 	Rules []sbom.AIRuleset
-	// Languages are the languages to scan: python, javascript, typescript. Empty scans every
-	// card language RulesDir holds.
+	// Languages are the languages to scan: python, javascript, typescript, and json for MCP
+	// client configs. Empty scans every card language RulesDir holds and the MCP configs.
 	Languages []string
 	// IncludeTests also scans test files.
 	IncludeTests bool
 	// Reachability decides for each finding whether it runs from an entry point.
 	Reachability bool
+	// Vulnerabilities judges the packages MCP servers launch; nil leaves every verdict unknown.
+	Vulnerabilities scanoss.VulnerabilityAPI
 }
+
+// languageJSON selects the MCP client configs.
+const languageJSON = "json"
 
 // cardLanguages maps a language name to the card directory and call-graph ecosystem it uses.
 var cardLanguages = map[string]struct{ cards, ecosystem string }{
@@ -73,11 +83,18 @@ func Scan(target string, opts Options) (*sbom.AIUsage, error) {
 	if err != nil {
 		return nil, err
 	}
-	langs, err := selectCardLanguages(opts)
+	langs, withMCP, err := selectLanguages(opts)
 	if err != nil {
 		return nil, err
 	}
 	var findings []sbom.AIUsageFinding
+	if withMCP {
+		found, err := scanMCP(root, opts.Vulnerabilities)
+		if err != nil {
+			return nil, fmt.Errorf("aiusage: mcp: %w", err)
+		}
+		findings = append(findings, found...)
+	}
 	for _, lang := range langs {
 		found, err := scanLanguage(root, lang, opts)
 		if err != nil {
@@ -96,8 +113,9 @@ func Scan(target string, opts Options) (*sbom.AIUsage, error) {
 	return report, nil
 }
 
-// selectCardLanguages returns the card directories to match, each once.
-func selectCardLanguages(opts Options) ([]string, error) {
+// selectLanguages returns the card directories to match, each once, and whether to read the MCP
+// client configs.
+func selectLanguages(opts Options) ([]string, bool, error) {
 	seen := map[string]bool{}
 	var out []string
 	add := func(cards string) {
@@ -106,20 +124,40 @@ func selectCardLanguages(opts Options) ([]string, error) {
 			out = append(out, cards)
 		}
 	}
-	if len(opts.Languages) == 0 {
+	withMCP := len(opts.Languages) == 0
+	if withMCP {
 		for _, l := range cardLanguages {
 			add(l.cards)
 		}
 	}
 	for _, name := range opts.Languages {
-		l, ok := cardLanguages[strings.ToLower(strings.TrimSpace(name))]
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == languageJSON {
+			withMCP = true
+			continue
+		}
+		l, ok := cardLanguages[name]
 		if !ok {
-			return nil, fmt.Errorf("aiusage: unsupported language %q (want python, javascript or typescript)", name)
+			return nil, false, fmt.Errorf("aiusage: unsupported language %q (want python, javascript, typescript or json)", name)
 		}
 		add(l.cards)
 	}
 	sort.Strings(out)
-	return out, nil
+	return out, withMCP, nil
+}
+
+// scanMCP reports the MCP servers under root. A failed verdict lookup leaves every verdict
+// unknown and is only logged: the inventory stands without it.
+func scanMCP(root string, api scanoss.VulnerabilityAPI) ([]sbom.AIUsageFinding, error) {
+	servers, err := mcp.Find(root)
+	if err != nil {
+		return nil, err
+	}
+	verdicts, err := mcp.Judge(context.Background(), api, servers)
+	if err != nil {
+		slog.Warn("MCP server verdicts unavailable; every verdict is unknown", "err", err)
+	}
+	return mcp.Findings(servers, verdicts), nil
 }
 
 func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, error) {
