@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "wiki": {
+      "command": "npm",
+      "args": ["exec", "--yes", "--package=@acme/mcp-wiki@^3.0.0", "--", "mcp-wiki"]
+    },
+    "local": { "command": "node", "args": ["./tools/server.js"] }
+  }
+}
