@@ -1,0 +1,11 @@
+{
+  "editor.tabSize": 2,
+  "mcp": {
+    "servers": {
+      "sheets": {
+        "command": "pipx",
+        "args": ["run", "--spec", "acme-mcp-sheets==0.9.1", "acme-sheets"]
+      }
+    }
+  }
+}
