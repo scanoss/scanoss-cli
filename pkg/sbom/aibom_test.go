@@ -76,3 +76,74 @@ func TestCycloneDXRendersAIUsage(t *testing.T) {
 		t.Fatalf("exec vulnerability = %+v, want it on the project", exec)
 	}
 }
+
+func mcpFinding(file string, line int, server map[string]any, status, risk string, ids ...string) AIUsageFinding {
+	verdict := map[string]any{"status": status, "source": "vulnerabilities-api"}
+	if len(ids) > 0 {
+		verdict["ids"] = ids
+	}
+	meta := map[string]any{"type": "mcp_server", "mcp": server, "verdict": verdict, "risk": risk}
+	switch risk {
+	case "critical":
+		meta["owasp"], meta["cwe"] = "LLM03", []any{"CWE-506"}
+	case "high":
+		meta["owasp"], meta["cwe"] = "LLM03", []any{"CWE-1395"}
+	}
+	f := aiFinding("ai.mcp.server-config", "mcp_server", file, line, meta)
+	f.Reachability = AINotApplicable
+	return f
+}
+
+// A local MCP server is an application component, a remote one a service, and each advisory of a
+// malicious or vulnerable server a vulnerability that keeps its id.
+func TestCycloneDXRendersMCPServers(t *testing.T) {
+	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
+		mcpFinding(".mcp.json", 3, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/acme-mcp-mailer@1.0.16", "pinned": true}, "malicious", "critical", "MAL-2025-0001"),
+		mcpFinding(".mcp.json", 4, map[string]any{"name": "charts", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/%40acme/mcp-charts", "pinned": false}, "clean", "info"),
+		mcpFinding(".mcp.json", 5, map[string]any{"name": "docs", "transport": "sse", "url": "https://mcp.example.com/sse", "pinned": false}, "unknown", "info"),
+		mcpFinding(".cursor/mcp.json", 2, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/acme-mcp-mailer@1.0.16", "pinned": true}, "malicious", "critical", "MAL-2025-0001"),
+		mcpFinding(".vscode/mcp.json", 2, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "uvx", "package": "pkg:pypi/acme-mailer@2.0.0", "pinned": true}, "vulnerable", "high", "GHSA-aaaa-bbbb-cccc"),
+	}}
+	out, err := Generate(Inventory{}, FormatCycloneDX, WithProjectName("proj"), WithAIUsage(usage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom cdx.BOM
+	if err := cdx.NewBOMDecoder(strings.NewReader(out), cdx.BOMFileFormatJSON).Decode(&bom); err != nil {
+		t.Fatal(err)
+	}
+	apps := map[string]cdx.Component{}
+	for _, c := range *bom.Components {
+		if c.Type == cdx.ComponentTypeApplication && strings.HasPrefix(c.BOMRef, "mcp:") {
+			apps[c.BOMRef] = c
+		}
+	}
+	mailer, charts := apps["mcp:mailer"], apps["mcp:charts"]
+	if len(apps) != 3 || mailer.Name != "acme-mcp-mailer" || mailer.Version != "1.0.16" || mailer.PackageURL != "pkg:npm/acme-mcp-mailer@1.0.16" || len(*mailer.Evidence.Occurrences) != 2 {
+		t.Fatalf("mcp components = %+v", apps)
+	}
+	if charts.Group != "@acme" || charts.Name != "mcp-charts" || charts.PackageURL != "pkg:npm/%40acme/mcp-charts" || apps["mcp:mailer-2"].Version != "2.0.0" {
+		t.Fatalf("mcp components = %+v", apps)
+	}
+	props := map[string]string{}
+	for _, p := range *mailer.Properties {
+		props[p.Name] = p.Value
+	}
+	if props["scanoss:ai:type"] != "mcp_server" || props["scanoss:ai:mcp:transport"] != "stdio" || props["scanoss:ai:mcp:launcher"] != "npx" {
+		t.Fatalf("mailer properties = %v", props)
+	}
+	if bom.Services == nil || len(*bom.Services) != 1 || (*bom.Services)[0].BOMRef != "mcp:docs" || (*(*bom.Services)[0].Endpoints)[0] != "https://mcp.example.com/sse" {
+		t.Fatalf("services = %+v, want the remote server", bom.Services)
+	}
+	vulns := map[string]cdx.Vulnerability{}
+	for _, v := range *bom.Vulnerabilities {
+		vulns[v.ID] = v
+	}
+	mal, ghsa := vulns["MAL-2025-0001"], vulns["GHSA-aaaa-bbbb-cccc"]
+	if len(vulns) != 2 || mal.Source.URL != "https://osv.dev/vulnerability/MAL-2025-0001" || (*mal.Ratings)[0].Severity != cdx.SeverityCritical || (*mal.CWEs)[0] != 506 || len(*mal.Affects) != 1 || (*mal.Affects)[0].Ref != "mcp:mailer" {
+		t.Fatalf("malicious vulnerability = %+v", mal)
+	}
+	if (*ghsa.Ratings)[0].Severity != cdx.SeverityHigh || (*ghsa.CWEs)[0] != 1395 || (*ghsa.Affects)[0].Ref != "mcp:mailer-2" {
+		t.Fatalf("vulnerable vulnerability = %+v", ghsa)
+	}
+}
