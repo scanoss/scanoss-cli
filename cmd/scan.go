@@ -554,7 +554,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 
 	if rules != nil {
 		withReachability, _ := cmd.Flags().GetBool("reachability")
-		if ai, err = aiusage.Scan(targetPath, aiusage.Options{RulesDir: rules.dir, Rules: rules.info, Reachability: withReachability}); err != nil {
+		if ai, err = aiusage.Scan(targetPath, aiusage.Options{RulesDir: rules.dir, Rules: rules.info, Reachability: withReachability, Vulnerabilities: mcpVulnerabilities(cmd)}); err != nil {
 			return err
 		}
 	}

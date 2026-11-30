@@ -24,16 +24,19 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	scanossapi "github.com/scanoss/scanoss.api-sdk"
 	"github.com/spf13/cobra"
 
 	"github.com/scanoss/scanoss.go/internal/config"
 	"github.com/scanoss/scanoss.go/internal/output"
 	"github.com/scanoss/scanoss.go/pkg/aiusage"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
+	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
 var aiUsageCmd = &cobra.Command{
@@ -44,7 +47,11 @@ each AI SDK call, model loading that runs code, and LLM output reaching a shell,
 It builds the code's call graph and matches AI detection rules against its call sites.
 An imported SDK alone is not a finding.
 
-Languages: Python, JavaScript and TypeScript.
+It also lists the MCP servers that MCP client configs (Claude Desktop, .mcp.json, VS Code,
+Cursor, Cline, Windsurf, Zed) launch or connect to, and judges each launched npm or PyPI
+package with the SCANOSS vulnerabilities API: malicious, vulnerable, clean or unknown.
+
+Languages: Python, JavaScript, TypeScript, and json for MCP client configs.
 
 Without --rules-dir the AI rules are downloaded from the SCANOSS API (--ruleset), verified and
 cached.
@@ -71,7 +78,7 @@ func init() {
 	rootCmd.AddCommand(aiUsageCmd)
 	fs := aiUsageCmd.Flags()
 	fs.String("rules-dir", "", "Directory of AI rule card files, one subdirectory per language (python/, javascript/)")
-	fs.StringSlice("languages", nil, "Languages to scan (comma-separated): python, javascript, typescript (default: all)")
+	fs.StringSlice("languages", nil, "Languages to scan (comma-separated): python, javascript, typescript, json (MCP configs) (default: all)")
 	fs.StringP("format", "f", config.FormatRaw, "Result output format: raw, cyclonedx (alias aibom)")
 	fs.String("fail-on", "", "Exit with code 2 when a finding has this risk or higher: critical, high, medium, low")
 	fs.Bool("include-tests", false, "Also scan test files")
@@ -103,7 +110,7 @@ func runAIUsage(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer rules.close()
-	report, err := aiusage.Scan(args[0], aiusage.Options{RulesDir: rules.dir, Rules: rules.info, Languages: languages, IncludeTests: includeTests, Reachability: withReachability})
+	report, err := aiusage.Scan(args[0], aiusage.Options{RulesDir: rules.dir, Rules: rules.info, Languages: languages, IncludeTests: includeTests, Reachability: withReachability, Vulnerabilities: mcpVulnerabilities(cmd)})
 	if err != nil {
 		return err
 	}
@@ -163,4 +170,26 @@ func findingsAtOrAbove(report *sbom.AIUsage, threshold int) int {
 		}
 	}
 	return n
+}
+
+// mcpVulnerabilities returns the client MCP verdicts are looked up with. When none can be built,
+// every lookup fails with the reason, so the run goes on with unknown verdicts.
+func mcpVulnerabilities(cmd *cobra.Command) scanoss.VulnerabilityAPI {
+	cfg, err := apiConfig(cmd)
+	if err == nil {
+		var client *scanoss.Client
+		if client, err = scanoss.New(cfg); err == nil {
+			return client.Vulnerabilities
+		}
+	}
+	return unavailableVulnerabilities{err: err}
+}
+
+type unavailableVulnerabilities struct {
+	scanoss.VulnerabilityAPI
+	err error
+}
+
+func (u unavailableVulnerabilities) Components(context.Context, []scanoss.Component, ...scanoss.DecorateOption) (*scanossapi.VulnerabilitiesResponse, error) {
+	return nil, u.err
 }
