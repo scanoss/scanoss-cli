@@ -61,6 +61,12 @@ jobs:
           done
           ls -lh
 
+      # cgo cross-compiler for the Linux and Windows builds.
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
 
@@ -81,15 +87,57 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # cgo on macOS needs the Apple toolchain: build, sign and notarize there and
+  # add the archives to the draft the release job created.
+  release-darwin:
+    name: Release (macOS)
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: '~> v2'
+          args: release --clean --config .goreleaser.darwin.yaml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
           MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
 
+  checksums:
+    name: Merge checksums
+    needs: release-darwin
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the macOS archives to checksums.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release download "$TAG" --repo "$REPO" --pattern checksums.txt --pattern 'scanoss-cli-darwin-*.tar.gz'
+          sha256sum scanoss-cli-darwin-*.tar.gz >> checksums.txt
+          sort -k2 -o checksums.txt checksums.txt
+          cat checksums.txt
+          gh release upload "$TAG" checksums.txt --repo "$REPO" --clobber
+
   test-release-binaries:
     name: Test Release Binaries
-    needs: release
+    needs: checksums
     runs-on: ${{ matrix.os }}
     env:
       MACOS_SIGNED: ${{ secrets.MACOS_SIGN_P12 != '' }}
@@ -103,6 +151,9 @@ jobs:
           - os: windows-latest
             archive: scanoss-cli-windows-amd64.zip
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
       - name: Download release archive
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -115,6 +166,8 @@ jobs:
           chmod +x scanoss-cli
           ./scanoss-cli --version
           ./scanoss-cli --help
+          ./scanoss-cli ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project \
+            | jq -e '.ai_usage.summary.findings > 0'
 
       # The download is not quarantined, so the smoke test above runs even unsigned.
       - name: Verify Developer ID signature (macOS)
@@ -129,3 +182,5 @@ jobs:
           Expand-Archive -Path "${{ matrix.archive }}" -DestinationPath .
           .\scanoss-cli.exe --version
           .\scanoss-cli.exe --help
+          $report = .\scanoss-cli.exe ai-usage --no-remote-rules --rules-dir pkg/aiusage/testdata/rules pkg/aiusage/testdata/project | ConvertFrom-Json
+          if ($report.ai_usage.summary.findings -lt 1) { throw "ai-usage found nothing" }

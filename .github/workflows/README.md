@@ -24,11 +24,16 @@ Releases are produced by **[GoReleaser](https://goreleaser.com)**, configured in
 **Jobs**:
 - **build-libscanoss** — reusable workflow (`build-libscanoss.yml`) that builds the C shared libraries; their artifacts are attached to the release.
 - **release** — packages the libscanoss libraries into `release-extra/`, then runs GoReleaser, which:
-  - cross-compiles the CLI for all platforms,
-  - creates per-platform archives + a single `checksums.txt`,
+  - cross-compiles the CLI for Linux and Windows with cgo, using `zig cc` (Linux binaries are static),
+  - creates per-platform archives + `checksums.txt`,
   - builds and pushes multi-arch **Docker images** to `ghcr.io/scanoss/scanoss` (`:{version}`, `:latest`),
   - creates a **draft** GitHub Release with the binaries, the libscanoss archives, and install notes.
-- **test-release-binaries** — downloads the release archives and smoke-tests `--version`/`--help` on Linux, macOS, and Windows.
+- **release-darwin** — on a macOS runner, builds, signs and notarizes the macOS binaries
+  ([`.goreleaser.darwin.yaml`](../../.goreleaser.darwin.yaml)) and adds them to the same draft.
+- **checksums** — adds the macOS archives to `checksums.txt`.
+- **test-release-binaries** — downloads the release archives and runs `--version`, `--help` and `ai-usage` on Linux, macOS, and Windows.
+
+The CLI needs cgo: reach parses source code with tree-sitter, which is C.
 
 **Release assets** (CLI):
 
@@ -47,8 +52,9 @@ checksums.txt
 Plus the libscanoss shared-library archives (`libscanoss-<os>-<arch>.{tar.gz,zip}`)
 and the Docker images on GHCR.
 
-> **Credentials**: the release uses only the built-in `GITHUB_TOKEN` (with
-> `contents: write` + `packages: write` for GHCR). No extra secrets are required.
+> **Credentials**: the release uses the built-in `GITHUB_TOKEN` (with
+> `contents: write` + `packages: write` for GHCR), and the `MACOS_SIGN_*` and
+> `MACOS_NOTARY_*` secrets to sign and notarize the macOS binaries.
 > A Homebrew formula is intentionally not published (it would need a token for the
 > separate `homebrew-dist` tap).
 
