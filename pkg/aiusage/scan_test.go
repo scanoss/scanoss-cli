@@ -53,6 +53,9 @@ func TestScanReportsTypedFindings(t *testing.T) {
 	if !reflect.DeepEqual(meta["cwe"], []any{"CWE-502"}) || meta["pinned"] != false || meta["risk"] != "high" {
 		t.Fatalf("metadata = %#v, want typed cwe list and boolean", meta)
 	}
+	if _, repeated := meta["tier"]; repeated {
+		t.Fatalf("metadata repeats the tier: %#v", meta)
+	}
 	want := sbom.AIUsageSummary{Findings: 1, ByCategory: map[string]int{"model_load": 1}, ByRisk: map[string]int{"high": 1}}
 	if !reflect.DeepEqual(report.Summary, want) {
 		t.Fatalf("summary = %+v, want %+v", report.Summary, want)
