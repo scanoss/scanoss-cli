@@ -58,6 +58,7 @@ func addAIRulesFlags(cmd *cobra.Command) {
 	fs.Bool("no-remote-rules", false, noRemoteRulesUsage)
 	fs.Bool("no-cache", false, "Download the ruleset again and refresh the cache")
 	fs.String("max-stale-age", "30d", "Oldest cached ruleset to use when the API is unreachable (e.g. 30d, 2w, 720h; at most 90d)")
+	fs.Bool("strict", false, "Fail when the API is unreachable instead of using an expired cached ruleset")
 }
 
 // parseAge reads a duration that may count days (30d) or weeks (2w), as crypto-finder's
@@ -117,6 +118,7 @@ func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
 		return nil, err
 	}
 	noCache, _ := cmd.Flags().GetBool("no-cache")
+	strict, _ := cmd.Flags().GetBool("strict")
 	ageFlag, _ := cmd.Flags().GetString("max-stale-age")
 	maxStale, err := parseAge(ageFlag)
 	if err != nil {
@@ -126,7 +128,7 @@ func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
 		return nil, fmt.Errorf("--max-stale-age %s: at most 90d", ageFlag)
 	}
 	client, err := rulesets.New(rulesets.Options{Domain: aiRulesDomain, APIURL: cfg.APIURL, APIKey: cfg.APIKey, HTTPClient: hc,
-		NoCache: noCache, MaxStale: maxStale})
+		NoCache: noCache, MaxStale: maxStale, Strict: strict})
 	if err != nil {
 		return nil, err
 	}
