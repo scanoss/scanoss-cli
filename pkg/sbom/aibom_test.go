@@ -99,7 +99,7 @@ func mcpFinding(file string, line int, server map[string]any, status, risk strin
 func TestCycloneDXRendersMCPServers(t *testing.T) {
 	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
 		mcpFinding(".mcp.json", 3, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/acme-mcp-mailer@1.0.16", "pinned": true}, "malicious", "critical", "MAL-2025-0001"),
-		mcpFinding(".mcp.json", 4, map[string]any{"name": "charts", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/%40acme/mcp-charts", "pinned": false}, "clean", "info"),
+		mcpFinding(".mcp.json", 4, map[string]any{"name": "charts", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/%40acme/mcp-charts", "pinned": false}, "unpinned", "low"),
 		mcpFinding(".mcp.json", 5, map[string]any{"name": "docs", "transport": "sse", "url": "https://mcp.example.com/sse", "pinned": false}, "unknown", "info"),
 		mcpFinding(".cursor/mcp.json", 2, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/acme-mcp-mailer@1.0.16", "pinned": true}, "malicious", "critical", "MAL-2025-0001"),
 		mcpFinding(".vscode/mcp.json", 2, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "uvx", "package": "pkg:pypi/acme-mailer@2.0.0", "pinned": true}, "vulnerable", "high", "GHSA-aaaa-bbbb-cccc"),
@@ -140,7 +140,11 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 		vulns[v.ID] = v
 	}
 	mal, ghsa := vulns["MAL-2025-0001"], vulns["GHSA-aaaa-bbbb-cccc"]
-	if len(vulns) != 2 || mal.Source.URL != "https://osv.dev/vulnerability/MAL-2025-0001" || (*mal.Ratings)[0].Severity != cdx.SeverityCritical || (*mal.CWEs)[0] != 506 || len(*mal.Affects) != 1 || (*mal.Affects)[0].Ref != "mcp:mailer" {
+	unpinned := vulns["SCANOSS-AI-MCP-SERVER-CONFIG-UNPINNED"]
+	if unpinned.Source == nil || unpinned.Source.Name != "SCANOSS" || unpinned.Source.URL != "" || (*unpinned.Ratings)[0].Severity != cdx.SeverityLow || (*unpinned.Affects)[0].Ref != "mcp:charts" {
+		t.Fatalf("unpinned vulnerability = %+v", unpinned)
+	}
+	if len(vulns) != 3 || mal.Source.URL != "https://osv.dev/vulnerability/MAL-2025-0001" || (*mal.Ratings)[0].Severity != cdx.SeverityCritical || (*mal.CWEs)[0] != 506 || len(*mal.Affects) != 1 || (*mal.Affects)[0].Ref != "mcp:mailer" {
 		t.Fatalf("malicious vulnerability = %+v", mal)
 	}
 	if (*ghsa.Ratings)[0].Severity != cdx.SeverityHigh || (*ghsa.CWEs)[0] != 1395 || (*ghsa.Affects)[0].Ref != "mcp:mailer-2" {
