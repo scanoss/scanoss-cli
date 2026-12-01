@@ -195,7 +195,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 	out := make([]sbom.AIUsageFinding, 0, len(matched))
 	for _, f := range matched {
 		meta := typedMetadata(f.MetadataFields(), ruleMeta[f.RuleID])
-		resolveModel(meta, ruleMeta[f.RuleID])
+		resolveModel(meta, ruleMeta[f.RuleID], f.Constants)
 		finding := newFinding(f.RuleID, f.File, f.Line, meta)
 		if reach != nil {
 			v := reach.of(f.Caller)

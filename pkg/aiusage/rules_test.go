@@ -31,27 +31,33 @@ import (
 )
 
 // TestResolveModel: a rule that reports a model gets literal or unresolved from what the call
-// gave; a rule without a model, or one that sets the resolution itself, is left alone.
+// gave, constant when it came from a constant; a rule without a model, or one that sets the
+// resolution itself, is left alone.
 func TestResolveModel(t *testing.T) {
 	reporting := map[string]any{"model": "$MODEL", "model_expr": "$MODEL_EXPR"}
 	for _, tc := range []struct {
 		name         string
 		filled, rule map[string]any
+		constants    []string
 		want         map[string]any
 	}{
-		{"literal", map[string]any{"model": "gpt-4o"}, reporting,
+		{"literal", map[string]any{"model": "gpt-4o"}, reporting, nil,
 			map[string]any{"model": "gpt-4o", "model_resolution": "literal"}},
-		{"expression", map[string]any{"model_expr": "os.environ[\"M\"]"}, reporting,
+		{"constant", map[string]any{"model": "gpt-4o"}, reporting, []string{"MODEL"},
+			map[string]any{"model": "gpt-4o", "model_resolution": "constant"}},
+		{"another variable from a constant", map[string]any{"model": "gpt-4o"}, reporting, []string{"PROVIDER"},
+			map[string]any{"model": "gpt-4o", "model_resolution": "literal"}},
+		{"expression", map[string]any{"model_expr": "os.environ[\"M\"]"}, reporting, nil,
 			map[string]any{"model": nil, "model_expr": "os.environ[\"M\"]", "model_resolution": "unresolved"}},
-		{"argument absent", map[string]any{}, reporting,
+		{"argument absent", map[string]any{}, reporting, nil,
 			map[string]any{"model": nil, "model_resolution": "unresolved"}},
-		{"no model in the rule", map[string]any{"api": "torch.load"}, map[string]any{"api": "torch.load"},
+		{"no model in the rule", map[string]any{"api": "torch.load"}, map[string]any{"api": "torch.load"}, nil,
 			map[string]any{"api": "torch.load"}},
 		{"rule sets it", map[string]any{"model_resolution": "unresolved", "model_expr": "m"},
-			map[string]any{"model_resolution": "unresolved", "model_expr": "$MODEL_EXPR", "model": "$MODEL"},
+			map[string]any{"model_resolution": "unresolved", "model_expr": "$MODEL_EXPR", "model": "$MODEL"}, nil,
 			map[string]any{"model_resolution": "unresolved", "model_expr": "m"}},
 	} {
-		resolveModel(tc.filled, tc.rule)
+		resolveModel(tc.filled, tc.rule, tc.constants)
 		if !reflect.DeepEqual(tc.filled, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, tc.filled, tc.want)
 		}
