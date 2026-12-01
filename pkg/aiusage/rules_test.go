@@ -24,6 +24,8 @@
 package aiusage
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -53,5 +55,39 @@ func TestResolveModel(t *testing.T) {
 		if !reflect.DeepEqual(tc.filled, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, tc.filled, tc.want)
 		}
+	}
+}
+
+// A --rules-dir is reported local with a checksum of its card files only: the same files give
+// the same checksum, and a changed card gives another.
+func TestLocalRuleset(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, text string) {
+		t.Helper()
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("python/a/rules.cards", "format: scanoss-cards/3\n")
+	write("javascript/b/rules.cards", "format: scanoss-cards/3\nrules: {}\n")
+	first := LocalRuleset(dir)
+	if first.Source != "local" || len(first.ChecksumSHA256) != 64 || first.Name != "" || first.Lease != nil {
+		t.Fatalf("got %+v", first)
+	}
+	write("python/a/rules.marks", "format: scanoss-marks/1\n")
+	write("python/a/tests/a.test.py", "print(1)\n")
+	if got := LocalRuleset(dir); got != first {
+		t.Errorf("files that are not cards changed the checksum: %+v", got)
+	}
+	write("python/a/rules.cards", "format: scanoss-cards/3\nrules: {}\n")
+	if got := LocalRuleset(dir); got.ChecksumSHA256 == first.ChecksumSHA256 {
+		t.Error("a changed card kept the checksum")
+	}
+	if got := LocalRuleset(filepath.Join(dir, "none")); got.Source != "local" || got.ChecksumSHA256 != "" {
+		t.Errorf("missing dir: got %+v", got)
 	}
 }

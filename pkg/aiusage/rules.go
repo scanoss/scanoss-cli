@@ -24,12 +24,17 @@
 package aiusage
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/scanoss/scanoss.go/pkg/sbom"
 )
 
 // loadRuleMetadata reads the ai block of every rule in the card files under dir, by rule id.
@@ -93,4 +98,32 @@ func resolveModel(filled, rule map[string]any) {
 	}
 	filled["model"] = nil
 	filled["model_resolution"] = ModelUnresolved
+}
+
+// LocalRuleset reports a --rules-dir as crypto-finder reports local rules: its checksum hashes
+// every card file, length-prefixed, in path order, so the same files give the same checksum.
+func LocalRuleset(dir string) sbom.AIRuleset {
+	info := sbom.AIRuleset{Source: sbom.AIRulesLocal}
+	var paths []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && filepath.Ext(path) == ".cards" {
+			paths = append(paths, path)
+		}
+		return err
+	})
+	if err != nil || len(paths) == 0 {
+		return info
+	}
+	sort.Strings(paths)
+	h := sha256.New()
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return info
+		}
+		_, _ = fmt.Fprintf(h, "%d:", len(data))
+		_, _ = h.Write(data)
+	}
+	info.ChecksumSHA256 = hex.EncodeToString(h.Sum(nil))
+	return info
 }
