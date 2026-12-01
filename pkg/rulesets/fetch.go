@@ -79,7 +79,7 @@ func (r *Ruleset) Close() error {
 
 // Fetch returns name@version ("latest" or a semver version), from the cache
 // when it is fresh, otherwise from the API, falling back to a cached copy up
-// to MaxStale old when the API is unreachable. Every error matches
+// to Options.MaxStale old when the API is unreachable. Every error matches
 // ErrUnavailable.
 func (c *Client) Fetch(ctx context.Context, name, version string) (*Ruleset, error) {
 	if err := validateRef(name, version); err != nil {
@@ -151,10 +151,10 @@ func (c *Client) revalidate(ctx context.Context, name, version string, cached *c
 	return c.open(name, version, bundle, l, SourceNetwork, now)
 }
 
-// stale uses a cached entry while the API is unreachable, up to MaxStale.
+// stale uses a cached entry while the API is unreachable, up to Options.MaxStale.
 func (c *Client) stale(name, version string, cached *cacheEntry, apiErr error) (*Ruleset, error) {
-	if age := c.now().Sub(cached.meta.FetchedAt); age > MaxStale {
-		return nil, unavailable(name, version, fmt.Errorf("%w; cached copy is %s old, more than %s", apiErr, age.Round(time.Hour), MaxStale))
+	if age := c.now().Sub(cached.meta.FetchedAt); age > c.opts.MaxStale {
+		return nil, unavailable(name, version, fmt.Errorf("%w; cached copy is %s old, more than %s", apiErr, age.Round(time.Hour), c.opts.MaxStale))
 	}
 	logging.Warn("rulesets API unreachable, using cached ruleset",
 		"ruleset", name+"@"+cached.lease.Version, "fetched_at", cached.meta.FetchedAt.Format(time.RFC3339), "err", apiErr)

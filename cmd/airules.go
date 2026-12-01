@@ -26,7 +26,11 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -53,6 +57,27 @@ func addAIRulesFlags(cmd *cobra.Command) {
 	fs.String("ruleset", "", aiRulesFlagHelp)
 	fs.Bool("no-remote-rules", false, noRemoteRulesUsage)
 	fs.Bool("no-cache", false, "Download the ruleset again and refresh the cache")
+	fs.String("max-stale-age", "30d", "Oldest cached ruleset to use when the API is unreachable (e.g. 30d, 2w, 720h; at most 90d)")
+}
+
+// parseAge reads a duration that may count days (30d) or weeks (2w), as crypto-finder's
+// --max-stale-age does.
+func parseAge(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	for suffix, unit := range map[string]time.Duration{"d": 24 * time.Hour, "w": 7 * 24 * time.Hour} {
+		if n, ok := strings.CutSuffix(s, suffix); ok {
+			v, err := strconv.Atoi(n)
+			if err != nil || v < 0 {
+				return 0, fmt.Errorf("invalid duration %q", s)
+			}
+			return time.Duration(v) * unit, nil
+		}
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("invalid duration %q", s)
+	}
+	return d, nil
 }
 
 // aiRules are the rules a run matches: a local directory, or a downloaded ruleset unpacked into a
@@ -92,7 +117,16 @@ func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
 		return nil, err
 	}
 	noCache, _ := cmd.Flags().GetBool("no-cache")
-	client, err := rulesets.New(rulesets.Options{Domain: aiRulesDomain, APIURL: cfg.APIURL, APIKey: cfg.APIKey, HTTPClient: hc, NoCache: noCache})
+	ageFlag, _ := cmd.Flags().GetString("max-stale-age")
+	maxStale, err := parseAge(ageFlag)
+	if err != nil {
+		return nil, fmt.Errorf("--max-stale-age: %w", err)
+	}
+	if maxStale > rulesets.MaxStaleLimit {
+		return nil, fmt.Errorf("--max-stale-age %s: at most 90d", ageFlag)
+	}
+	client, err := rulesets.New(rulesets.Options{Domain: aiRulesDomain, APIURL: cfg.APIURL, APIKey: cfg.APIKey, HTTPClient: hc,
+		NoCache: noCache, MaxStale: maxStale})
 	if err != nil {
 		return nil, err
 	}

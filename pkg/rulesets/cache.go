@@ -40,11 +40,13 @@ import (
 )
 
 // Cache freshness: how long a cached ruleset is used without asking the API,
-// and how old it may be when the API is unreachable.
+// and how old it may be when the API is unreachable (Options.MaxStale, by
+// default MaxStale and at most MaxStaleLimit), as crypto-finder.
 const (
-	TTLLatest = 24 * time.Hour
-	TTLPinned = 7 * 24 * time.Hour
-	MaxStale  = 30 * 24 * time.Hour
+	TTLLatest     = 24 * time.Hour
+	TTLPinned     = 7 * 24 * time.Hour
+	MaxStale      = 30 * 24 * time.Hour
+	MaxStaleLimit = 90 * 24 * time.Hour
 )
 
 // Files in <cache>/<host>/<name>/<version>/.
