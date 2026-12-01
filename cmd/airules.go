@@ -26,6 +26,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/spf13/cobra"
 
@@ -63,7 +64,7 @@ type aiRules struct {
 // ruleset the API serves for the key. Rules that cannot be had end the run with exit code 3.
 func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
 	if dir, _ := cmd.Flags().GetString("rules-dir"); dir != "" {
-		return &aiRules{dir: dir, info: []sbom.AIRuleset{{Source: "local"}}, close: func() {}}, nil
+		return &aiRules{dir: dir, info: []sbom.AIRuleset{{Source: sbom.AIRulesLocal}}, close: func() {}}, nil
 	}
 	if noRemote, _ := cmd.Flags().GetBool("no-remote-rules"); noRemote {
 		return nil, &exitError{code: rulesets.ExitCode, err: errors.New("no AI rules: --no-remote-rules needs --rules-dir")}
@@ -99,9 +100,18 @@ func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
 		}
 		return nil, err
 	}
-	return &aiRules{
-		dir:   rs.Dir,
-		info:  []sbom.AIRuleset{{Name: rs.Name, Version: rs.Version, Source: string(rs.Source)}},
-		close: func() { _ = rs.Close() },
-	}, nil
+	slog.Info("AI rules", "name", rs.Name, "version", rs.Version, "from", rs.Source)
+	return &aiRules{dir: rs.Dir, info: []sbom.AIRuleset{remoteRuleset(rs)}, close: func() { _ = rs.Close() }}, nil
+}
+
+// remoteRuleset reports a ruleset the API served. Whether it came from the cache is left to the
+// log, so two identical runs give identical output.
+func remoteRuleset(rs *rulesets.Ruleset) sbom.AIRuleset {
+	return sbom.AIRuleset{
+		Source:         sbom.AIRulesRemote,
+		Name:           rs.Name,
+		Version:        rs.Version,
+		ChecksumSHA256: rs.Lease.PayloadSHA256,
+		Lease:          &sbom.AIRulesetLease{ExpiresAt: rs.Lease.ExpiresAt, SigningKeyID: rs.Lease.SigningKeyID},
+	}
 }
