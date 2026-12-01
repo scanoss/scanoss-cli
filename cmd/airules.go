@@ -30,6 +30,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/scanoss/scanoss.go/pkg/aiusage"
 	"github.com/scanoss/scanoss.go/pkg/rulesets"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 	"github.com/scanoss/scanoss.go/pkg/scanoss"
@@ -64,7 +65,7 @@ type aiRules struct {
 // ruleset the API serves for the key. Rules that cannot be had end the run with exit code 3.
 func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
 	if dir, _ := cmd.Flags().GetString("rules-dir"); dir != "" {
-		return &aiRules{dir: dir, info: []sbom.AIRuleset{{Source: sbom.AIRulesLocal}}, close: func() {}}, nil
+		return &aiRules{dir: dir, info: []sbom.AIRuleset{aiusage.LocalRuleset(dir)}, close: func() {}}, nil
 	}
 	if noRemote, _ := cmd.Flags().GetBool("no-remote-rules"); noRemote {
 		return nil, &exitError{code: rulesets.ExitCode, err: errors.New("no AI rules: --no-remote-rules needs --rules-dir")}
