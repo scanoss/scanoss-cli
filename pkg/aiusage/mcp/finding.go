@@ -69,6 +69,10 @@ func Findings(servers []Server, verdicts []Verdict) []sbom.AIUsageFinding {
 				ai["owasp"], ai["cwe"] = r.owasp, r.cwe
 			}
 		}
+		// A malicious package without a version may not be the version that runs.
+		if v.Status == StatusMalicious && !s.Pinned {
+			ai["risk"] = "high"
+		}
 		out = append(out, sbom.AIUsageFinding{
 			RuleID:       RuleID,
 			Category:     Category,

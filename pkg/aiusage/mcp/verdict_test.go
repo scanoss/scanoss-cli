@@ -178,6 +178,7 @@ func TestFindingsCarryVerdictAndRisk(t *testing.T) {
 		{"critical", "LLM03", []any{"CWE-506"}},
 		{"high", "LLM03", []any{"CWE-1395"}},
 		{"low", nil, nil},
+		{"high", "LLM03", []any{"CWE-506"}}, // malicious without a version
 	} {
 		if r, o, c := risk(i); r != want.risk || o != want.owasp || !reflect.DeepEqual(c, want.cwe) {
 			t.Errorf("finding %d risk = %v %v %v, want %+v", i, r, o, c, want)
