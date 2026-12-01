@@ -81,6 +81,8 @@ type Options struct {
 	// MaxStale is how old a cached ruleset may be when the API is unreachable (default MaxStale,
 	// at most MaxStaleLimit).
 	MaxStale time.Duration
+	// Strict fails when the API is unreachable instead of using an expired cached copy.
+	Strict bool
 	// RunDir is where run-* directories are created (default os.TempDir()).
 	RunDir string
 	// Keys are the trusted lease signing keys (default TrustedKeys()).

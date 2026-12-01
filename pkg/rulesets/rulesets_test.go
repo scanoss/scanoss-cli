@@ -287,7 +287,8 @@ func TestFetchStaleWhenUnreachable(t *testing.T) {
 	}
 }
 
-// MaxStale bounds the cached copy a run falls back to, and cannot exceed MaxStaleLimit.
+// MaxStale bounds the cached copy a run falls back to, Strict refuses it, and MaxStale cannot
+// exceed MaxStaleLimit.
 func TestFetchMaxStale(t *testing.T) {
 	f, srv := newFakeAPI(t)
 	f.leaseTTL = 90 * 24 * time.Hour
@@ -309,6 +310,16 @@ func TestFetchMaxStale(t *testing.T) {
 	if _, err := c.Fetch(context.Background(), "ai", "latest"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("API down at 8d with a 7d limit: %v", err)
 	}
+	opts.MaxStale, opts.Strict = 0, true
+	strict, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.now = t0.Add(2 * 24 * time.Hour)
+	if _, err := strict.Fetch(context.Background(), "ai", "latest"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("--strict with the API down: %v, want no stale copy", err)
+	}
+	opts.Strict = false
 	opts.MaxStale = MaxStaleLimit + time.Hour
 	if _, err := New(opts); err == nil {
 		t.Fatal("a max stale age over the limit was accepted")

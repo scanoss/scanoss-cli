@@ -153,6 +153,9 @@ func (c *Client) revalidate(ctx context.Context, name, version string, cached *c
 
 // stale uses a cached entry while the API is unreachable, up to Options.MaxStale.
 func (c *Client) stale(name, version string, cached *cacheEntry, apiErr error) (*Ruleset, error) {
+	if c.opts.Strict {
+		return nil, unavailable(name, version, fmt.Errorf("%w; the cached copy is expired and --strict refuses it", apiErr))
+	}
 	if age := c.now().Sub(cached.meta.FetchedAt); age > c.opts.MaxStale {
 		return nil, unavailable(name, version, fmt.Errorf("%w; cached copy is %s old, more than %s", apiErr, age.Round(time.Hour), c.opts.MaxStale))
 	}
