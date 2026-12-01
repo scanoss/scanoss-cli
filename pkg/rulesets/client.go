@@ -75,7 +75,8 @@ type Options struct {
 	UserAgent string
 	// CacheDir is the cache root (default DefaultCacheDir()).
 	CacheDir string
-	// NoCache neither reads nor writes the cache.
+	// NoCache does not read the cache: the ruleset is downloaded and the cache refreshed, as
+	// crypto-finder's --no-cache does.
 	NoCache bool
 	// RunDir is where run-* directories are created (default os.TempDir()).
 	RunDir string
@@ -116,7 +117,7 @@ func New(opts Options) (*Client, error) {
 			return nil, fmt.Errorf("rulesets: %w", err)
 		}
 	}
-	if opts.CacheDir == "" && !opts.NoCache {
+	if opts.CacheDir == "" {
 		if opts.CacheDir, err = DefaultCacheDir(); err != nil {
 			return nil, err
 		}

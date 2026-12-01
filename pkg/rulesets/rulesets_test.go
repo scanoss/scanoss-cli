@@ -408,17 +408,26 @@ func TestCacheEncryptionRoundTripAndKeyBinding(t *testing.T) {
 	}
 }
 
-func TestNoCacheNeitherReadsNorWrites(t *testing.T) {
+// --no-cache skips a fresh cache, downloads again and refreshes the cache: a later run without it
+// gets the new copy, not the one cached before.
+func TestNoCacheRefreshesTheCache(t *testing.T) {
 	f, srv := newFakeAPI(t)
-	c, err := New(Options{Domain: "ai", APIURL: srv.URL, NoCache: true, Keys: map[string]ed25519.PublicKey{testKeyID: f.pub},
-		Now: (&clock{t0}).Now, RunDir: t.TempDir()})
+	clk := &clock{t0}
+	cacheDir := t.TempDir()
+	cached := newTestClient(t, f, srv.URL, cacheDir, clk, "k")
+	fetch(t, cached, "latest")
+
+	f.version = "v1.1.0"
+	refresh, err := New(Options{Domain: "ai", APIURL: srv.URL, APIKey: "k", CacheDir: cacheDir, RunDir: t.TempDir(), NoCache: true,
+		Keys: map[string]ed25519.PublicKey{testKeyID: f.pub}, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fetch(t, c, "latest")
-	fetch(t, c, "latest")
-	if f.downloads != 2 {
-		t.Fatalf("downloads = %d", f.downloads)
+	if rs := fetch(t, refresh, "latest"); rs.Source != SourceNetwork || rs.Version != "v1.1.0" || f.downloads != 2 {
+		t.Fatalf("--no-cache: source %s version %s downloads %d", rs.Source, rs.Version, f.downloads)
+	}
+	if rs := fetch(t, cached, "latest"); rs.Source != SourceCache || rs.Version != "v1.1.0" || f.downloads != 2 {
+		t.Fatalf("after --no-cache: source %s version %s downloads %d", rs.Source, rs.Version, f.downloads)
 	}
 }
 

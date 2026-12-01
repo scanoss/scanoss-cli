@@ -52,7 +52,7 @@ func addAIRulesFlags(cmd *cobra.Command) {
 	fs := cmd.Flags()
 	fs.String("ruleset", "", aiRulesFlagHelp)
 	fs.Bool("no-remote-rules", false, noRemoteRulesUsage)
-	fs.Bool("no-cache", false, "Do not read or write the ruleset cache")
+	fs.Bool("no-cache", false, "Download the ruleset again and refresh the cache")
 }
 
 // aiRules are the rules a run matches: a local directory, or a downloaded ruleset unpacked into a
