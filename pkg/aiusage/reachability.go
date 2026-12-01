@@ -25,6 +25,7 @@ package aiusage
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/fragbuild"
@@ -74,7 +75,7 @@ func (r *reachability) trace(callerKey string) verdict {
 		return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(fn.FilePath), Line: 1, Kind: "module"}}
 	}
 	if mark, ok := r.tracer.EntryPoint(fn, nil); ok {
-		return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(fn.FilePath), Line: fn.StartLine, Kind: string(mark.Kind), Route: mark.Route}}
+		return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(fn.FilePath), Line: fn.StartLine, Kind: entryKind(string(mark.Kind), mark.Framework, mark.HTTP), Route: mark.Route}}
 	}
 	trace := r.tracer.TraceBackCondensed(fn.ID, nil, 0, 1)
 	switch {
@@ -97,14 +98,28 @@ func (r *reachability) trace(callerKey string) verdict {
 		return verdict{status: sbom.AIUnknown}
 	}
 	head := chain.Steps[0]
-	line, route := head.Line, ""
+	line, route, kind := head.Line, "", string(chain.RootKind)
 	if decl := r.graph.Functions[head.Function.String()]; decl != nil {
 		if decl.StartLine > 0 {
 			line = decl.StartLine
 		}
-		route = decl.EntryRoute
+		route, kind = decl.EntryRoute, entryKind(kind, decl.EntryFramework, decl.EntryHTTP)
 	}
-	return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(head.FilePath), Line: line, Kind: string(chain.RootKind), Route: route}}
+	return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(head.FilePath), Line: line, Kind: kind, Route: route}}
+}
+
+// entryKind names an entry point by its framework, as flask_route or celery_entry: _route for
+// an HTTP route's handler, _entry for another framework entry point. Without a framework it is
+// reach's root kind (main, framework_entry).
+func entryKind(rootKind, framework string, http bool) string {
+	if framework == "" {
+		return rootKind
+	}
+	name := strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToLower(framework))
+	if http {
+		return name + "_route"
+	}
+	return name + "_entry"
 }
 
 // moduleFunctionName is the function the call graph holds a file's top-level code in.

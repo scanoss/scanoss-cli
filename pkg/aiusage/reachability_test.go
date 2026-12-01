@@ -43,7 +43,7 @@ func TestScanReachability(t *testing.T) {
 		status string
 		entry  *sbom.AIEntryPoint
 	}{
-		8:  {sbom.AIReachable, &sbom.AIEntryPoint{File: "app.py", Line: 12, Kind: "framework_entry", Route: "/load"}},
+		8:  {sbom.AIReachable, &sbom.AIEntryPoint{File: "app.py", Line: 12, Kind: "flask_route", Route: "/load"}},
 		17: {sbom.AIUnreachable, nil},
 		20: {sbom.AIReachable, &sbom.AIEntryPoint{File: "app.py", Line: 1, Kind: "module"}},
 	}
@@ -70,6 +70,27 @@ func TestScanWithoutReachability(t *testing.T) {
 	for _, f := range report.Findings {
 		if f.Reachability != sbom.AIUnknown || f.EntryPoint != nil {
 			t.Fatalf("line %d: %s %+v, want unknown", f.Line, f.Reachability, f.EntryPoint)
+		}
+	}
+}
+
+// An entry point is named by its framework, _route for an HTTP handler and _entry otherwise;
+// without a framework it keeps reach's root kind.
+func TestEntryKind(t *testing.T) {
+	for _, tc := range []struct {
+		root, framework string
+		http            bool
+		want            string
+	}{
+		{"framework_entry", "flask", true, "flask_route"},
+		{"framework_entry", "nestjs", true, "nestjs_route"},
+		{"framework_entry", "celery", false, "celery_entry"},
+		{"framework_entry", "flask-restful", true, "flask_restful_route"},
+		{"framework_entry", "", false, "framework_entry"},
+		{"main", "", false, "main"},
+	} {
+		if got := entryKind(tc.root, tc.framework, tc.http); got != tc.want {
+			t.Errorf("entryKind(%q, %q, %v) = %q, want %q", tc.root, tc.framework, tc.http, got, tc.want)
 		}
 	}
 }
