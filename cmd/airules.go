@@ -57,7 +57,7 @@ func addAIRulesFlags(cmd *cobra.Command) {
 	fs.String("ruleset", "", aiRulesFlagHelp)
 	fs.Bool("no-remote-rules", false, noRemoteRulesUsage)
 	fs.Bool("no-cache", false, "Download the ruleset again and refresh the cache")
-	fs.String("max-stale-age", "30d", "Oldest cached ruleset to use when the API is unreachable (e.g. 30d, 2w, 720h; at most 90d)")
+	fs.String("max-stale-age", "30d", "When the API is unreachable, use an expired cached ruleset up to this age (e.g. 30d, 2w, 720h; at most 90d). Does not apply while the API answers")
 	fs.Bool("strict", false, "Fail when the API is unreachable instead of using an expired cached ruleset")
 }
 
