@@ -71,3 +71,26 @@ func typedMetadata(filled, rule map[string]any) map[string]any {
 	}
 	return filled
 }
+
+// Model resolution values; a rule that reports a model leaves the field to resolveModel.
+const (
+	ModelLiteral    = "literal"
+	ModelUnresolved = "unresolved"
+)
+
+// resolveModel sets model_resolution on a finding of a rule that reports a model and does not
+// set it itself: literal when the call gave the model, else unresolved with a null model.
+func resolveModel(filled, rule map[string]any) {
+	if _, ok := rule["model"]; !ok {
+		return
+	}
+	if _, ok := rule["model_resolution"]; ok {
+		return
+	}
+	if model, _ := filled["model"].(string); model != "" {
+		filled["model_resolution"] = ModelLiteral
+		return
+	}
+	filled["model"] = nil
+	filled["model_resolution"] = ModelUnresolved
+}
