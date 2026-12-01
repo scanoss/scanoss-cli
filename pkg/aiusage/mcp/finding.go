@@ -41,6 +41,7 @@ var risks = map[string]struct {
 }{
 	StatusMalicious:  {"critical", "LLM03", []any{"CWE-506"}},
 	StatusVulnerable: {"high", "LLM03", []any{"CWE-1395"}},
+	StatusUnpinned:   {risk: "low"},
 }
 
 // Findings renders each server with its verdict as an ai_usage finding.
@@ -63,7 +64,10 @@ func Findings(servers []Server, verdicts []Verdict) []sbom.AIUsageFinding {
 		}
 		ai := map[string]any{"type": Category, "mcp": server, "verdict": verdict, "risk": "info"}
 		if r, ok := risks[v.Status]; ok {
-			ai["risk"], ai["owasp"], ai["cwe"] = r.risk, r.owasp, r.cwe
+			ai["risk"] = r.risk
+			if r.owasp != "" {
+				ai["owasp"], ai["cwe"] = r.owasp, r.cwe
+			}
 		}
 		out = append(out, sbom.AIUsageFinding{
 			RuleID:       RuleID,

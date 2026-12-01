@@ -113,7 +113,7 @@ func TestJudgeMapsAdvisoriesToVerdicts(t *testing.T) {
 	want := []Verdict{
 		{Status: StatusMalicious, IDs: []string{"MAL-2025-0001"}},
 		{Status: StatusVulnerable, IDs: []string{"CVE-2025-0002", "GHSA-aaaa-bbbb-cccc"}},
-		{Status: StatusClean}, // unpinned: an ordinary advisory says nothing about the version that runs
+		{Status: StatusUnpinned}, // an ordinary advisory says nothing about the version that runs
 		{Status: StatusMalicious, IDs: []string{"MAL-2026-0003"}},
 		{Status: StatusUnknown}, // the API does not know the component
 		{Status: StatusClean},
@@ -177,7 +177,7 @@ func TestFindingsCarryVerdictAndRisk(t *testing.T) {
 	}{
 		{"critical", "LLM03", []any{"CWE-506"}},
 		{"high", "LLM03", []any{"CWE-1395"}},
-		{"info", nil, nil},
+		{"low", nil, nil},
 	} {
 		if r, o, c := risk(i); r != want.risk || o != want.owasp || !reflect.DeepEqual(c, want.cwe) {
 			t.Errorf("finding %d risk = %v %v %v, want %+v", i, r, o, c, want)

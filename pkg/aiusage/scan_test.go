@@ -106,7 +106,7 @@ func TestScanReportsMCPServers(t *testing.T) {
 	want := sbom.AIUsageSummary{
 		Findings:   4,
 		ByCategory: map[string]int{"model_load": 1, "mcp_server": 3},
-		ByRisk:     map[string]int{"high": 1, "critical": 1, "info": 2},
+		ByRisk:     map[string]int{"high": 1, "critical": 1, "low": 1, "info": 1},
 	}
 	if !reflect.DeepEqual(report.Summary, want) {
 		t.Fatalf("summary = %+v, want %+v", report.Summary, want)
@@ -118,7 +118,7 @@ func TestScanReportsMCPServers(t *testing.T) {
 			statuses = append(statuses, ai["verdict"].(map[string]any)["status"].(string))
 		}
 	}
-	if !reflect.DeepEqual(statuses, []string{"malicious", "clean", "unknown"}) {
+	if !reflect.DeepEqual(statuses, []string{"malicious", "unpinned", "unknown"}) {
 		t.Fatalf("verdicts = %v", statuses)
 	}
 }

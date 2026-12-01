@@ -41,6 +41,9 @@ const (
 	StatusVulnerable = "vulnerable"
 	StatusClean      = "clean"
 	StatusUnknown    = "unknown"
+	// StatusUnpinned is a package without a version and no MAL-* advisory: not known malicious,
+	// but whatever version is latest runs, and its advisories cannot be told apart.
+	StatusUnpinned = "unpinned"
 )
 
 // VerdictSource names where verdicts come from.
@@ -174,6 +177,8 @@ func judge(info scanossapi.ComponentVulnerabilityInfo, pinned bool) Verdict {
 		return Verdict{Status: StatusVulnerable, IDs: uniqueSorted(other)}
 	case unresolved[code] || (pinned && !versionKnown):
 		return Verdict{Status: StatusUnknown}
+	case !pinned:
+		return Verdict{Status: StatusUnpinned}
 	}
 	return Verdict{Status: StatusClean}
 }
