@@ -31,12 +31,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/scanoss/scanoss.go/pkg/rulesets"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 )
 
@@ -131,5 +134,20 @@ func TestAIUsageMCPServers(t *testing.T) {
 	}
 	if err := run("--fail-on", "low", "-f", "cyclonedx"); err == nil {
 		t.Fatal("--fail-on low: want exit code 2")
+	}
+}
+
+// A served ruleset is reported as crypto-finder reports one: remote, with the release payload's
+// hash and the lease, and the same whether it came from the network or the cache.
+func TestRemoteRuleset(t *testing.T) {
+	expires := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	want := sbom.AIRuleset{Source: "remote", Name: "ai", Version: "v0.0.3", ChecksumSHA256: "c04a",
+		Lease: &sbom.AIRulesetLease{ExpiresAt: expires, SigningKeyID: "srv-2026-11"}}
+	for _, from := range []rulesets.Source{rulesets.SourceNetwork, rulesets.SourceCache} {
+		rs := &rulesets.Ruleset{Name: "ai", Version: "v0.0.3", Source: from,
+			Lease: rulesets.Lease{PayloadSHA256: "c04a", ExpiresAt: expires, SigningKeyID: "srv-2026-11"}}
+		if got := remoteRuleset(rs); !reflect.DeepEqual(got, want) {
+			t.Errorf("from %s: got %+v, want %+v", from, got, want)
+		}
 	}
 }

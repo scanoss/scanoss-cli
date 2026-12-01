@@ -23,6 +23,8 @@
 
 package sbom
 
+import "time"
+
 // AIUsageFormat identifies the ai_usage section's shape.
 const AIUsageFormat = "scanoss-ai-usage/1"
 
@@ -37,13 +39,30 @@ type AIUsage struct {
 	Findings     []AIUsageFinding `json:"findings"`
 }
 
-// AIRuleset names one ruleset a scan ran: a released one by name and version, or a local
-// directory by its source.
+// AIRuleset names one ruleset a scan ran, as crypto-finder reports it: one the API served
+// (source "remote", with its name, version and lease) or a --rules-dir ("local").
 type AIRuleset struct {
+	Source  string `json:"source"`
 	Name    string `json:"name,omitempty"`
 	Version string `json:"version,omitempty"`
-	Source  string `json:"source"`
+	// ChecksumSHA256 is the release payload's hash for a remote ruleset, the same for every
+	// tenant, and a hash of the rule files for a local one.
+	ChecksumSHA256 string          `json:"checksum_sha256,omitempty"`
+	Lease          *AIRulesetLease `json:"lease,omitempty"`
 }
+
+// AIRulesetLease is the signed lease a remote ruleset was served with. It names neither the
+// key's owner nor the tenant.
+type AIRulesetLease struct {
+	ExpiresAt    time.Time `json:"expires_at"`
+	SigningKeyID string    `json:"signing_key_id"`
+}
+
+// Ruleset sources.
+const (
+	AIRulesRemote = "remote"
+	AIRulesLocal  = "local"
+)
 
 // AIUsageSummary counts the findings by category and by risk.
 type AIUsageSummary struct {

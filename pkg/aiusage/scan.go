@@ -104,7 +104,7 @@ func Scan(target string, opts Options) (*sbom.AIUsage, error) {
 	}
 	rules := opts.Rules
 	if len(rules) == 0 {
-		rules = []sbom.AIRuleset{{Source: "local"}}
+		rules = []sbom.AIRuleset{{Source: sbom.AIRulesLocal}}
 	}
 	report := newReport(rules, findings)
 	if opts.Reachability {
