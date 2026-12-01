@@ -287,6 +287,34 @@ func TestFetchStaleWhenUnreachable(t *testing.T) {
 	}
 }
 
+// MaxStale bounds the cached copy a run falls back to, and cannot exceed MaxStaleLimit.
+func TestFetchMaxStale(t *testing.T) {
+	f, srv := newFakeAPI(t)
+	f.leaseTTL = 90 * 24 * time.Hour
+	clk := &clock{t0}
+	cacheDir := t.TempDir()
+	opts := Options{Domain: "ai", APIURL: srv.URL, APIKey: "k", CacheDir: cacheDir, RunDir: t.TempDir(),
+		Keys: map[string]ed25519.PublicKey{testKeyID: f.pub}, Now: clk.Now, MaxStale: 7 * 24 * time.Hour}
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch(t, c, "latest")
+	srv.Close()
+	clk.now = t0.Add(6 * 24 * time.Hour)
+	if rs := fetch(t, c, "latest"); rs.Source != SourceStale {
+		t.Fatalf("API down at 6d: %+v", rs)
+	}
+	clk.now = t0.Add(8 * 24 * time.Hour)
+	if _, err := c.Fetch(context.Background(), "ai", "latest"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("API down at 8d with a 7d limit: %v", err)
+	}
+	opts.MaxStale = MaxStaleLimit + time.Hour
+	if _, err := New(opts); err == nil {
+		t.Fatal("a max stale age over the limit was accepted")
+	}
+}
+
 func TestFetchStaleOnServerErrorButNotOnRefusal(t *testing.T) {
 	f, srv := newFakeAPI(t)
 	clk := &clock{t0}

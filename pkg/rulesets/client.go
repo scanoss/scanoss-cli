@@ -78,6 +78,9 @@ type Options struct {
 	// NoCache does not read the cache: the ruleset is downloaded and the cache refreshed, as
 	// crypto-finder's --no-cache does.
 	NoCache bool
+	// MaxStale is how old a cached ruleset may be when the API is unreachable (default MaxStale,
+	// at most MaxStaleLimit).
+	MaxStale time.Duration
 	// RunDir is where run-* directories are created (default os.TempDir()).
 	RunDir string
 	// Keys are the trusted lease signing keys (default TrustedKeys()).
@@ -110,6 +113,12 @@ func New(opts Options) (*Client, error) {
 	base, err := url.Parse(apiURL)
 	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
 		return nil, fmt.Errorf("rulesets: invalid API URL %q", opts.APIURL)
+	}
+	if opts.MaxStale == 0 {
+		opts.MaxStale = MaxStale
+	}
+	if opts.MaxStale < 0 || opts.MaxStale > MaxStaleLimit {
+		return nil, fmt.Errorf("rulesets: max stale age %s is not between 0 and %s", opts.MaxStale, MaxStaleLimit)
 	}
 	keys := opts.Keys
 	if keys == nil {
