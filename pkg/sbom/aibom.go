@@ -247,6 +247,14 @@ func (m *mcpServers) add(f AIUsageFinding, meta map[string]any, comps map[string
 			ids = append(ids, id)
 		}
 	}
+	source := func(id string) *cdx.Source {
+		return &cdx.Source{Name: "OSV", URL: "https://osv.dev/vulnerability/" + id}
+	}
+	// A risk no advisory names (an unpinned server) is SCANOSS's own, named after rule and verdict.
+	if status := metaString(verdict, "status"); len(ids) == 0 && status != "" {
+		ids = []any{aiVulnerabilityID(f.RuleID + "." + status)}
+		source = func(string) *cdx.Source { return &cdx.Source{Name: "SCANOSS"} }
+	}
 	for _, item := range ids {
 		id, _ := item.(string)
 		if id == "" {
@@ -256,7 +264,7 @@ func (m *mcpServers) add(f AIUsageFinding, meta map[string]any, comps map[string
 		if v == nil {
 			v = &cdx.Vulnerability{
 				ID:         id,
-				Source:     &cdx.Source{Name: "OSV", URL: "https://osv.dev/vulnerability/" + id},
+				Source:     source(id),
 				Ratings:    &[]cdx.VulnerabilityRating{{Severity: mapSeverity(risk), Method: cdx.ScoringMethodOther}},
 				Affects:    &[]cdx.Affects{},
 				Properties: &[]cdx.Property{{Name: aiPropPrefix + "rule", Value: f.RuleID}},
