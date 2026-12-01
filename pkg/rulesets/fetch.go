@@ -116,10 +116,8 @@ func (c *Client) Fetch(ctx context.Context, name, version string) (*Ruleset, err
 		}
 		return nil, unavailable(name, version, err)
 	}
-	if !c.opts.NoCache {
-		if werr := c.writeCache(name, version, bundle, envJSON, l); werr != nil {
-			logging.Warn("could not cache ruleset", "ruleset", name+"@"+version, "err", werr)
-		}
+	if werr := c.writeCache(name, version, bundle, envJSON, l); werr != nil {
+		logging.Warn("could not cache ruleset", "ruleset", name+"@"+version, "err", werr)
 	}
 	return c.open(name, version, bundle, l, SourceNetwork, now)
 }
