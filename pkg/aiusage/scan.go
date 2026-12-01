@@ -225,10 +225,13 @@ func newFinding(ruleID, file string, line int, meta map[string]any) sbom.AIUsage
 		s, _ := meta[k].(string)
 		return s
 	}
+	// The tier is reported once, on the finding.
+	tier := str("tier")
+	delete(meta, "tier")
 	return sbom.AIUsageFinding{
 		RuleID:       ruleID,
 		Category:     str("type"),
-		Tier:         str("tier"),
+		Tier:         tier,
 		File:         filepath.ToSlash(file),
 		Line:         line,
 		Reachability: sbom.AIUnknown,
