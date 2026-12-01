@@ -30,7 +30,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -80,12 +82,15 @@ func typedMetadata(filled, rule map[string]any) map[string]any {
 // Model resolution values; a rule that reports a model leaves the field to resolveModel.
 const (
 	ModelLiteral    = "literal"
+	ModelConstant   = "constant"
 	ModelUnresolved = "unresolved"
 )
 
 // resolveModel sets model_resolution on a finding of a rule that reports a model and does not
 // set it itself: literal when the call gave the model, else unresolved with a null model.
-func resolveModel(filled, rule map[string]any) {
+// The model is constant when the variable the rule's model reads ($MODEL) was bound to a
+// constant's value: from_pretrained(MODEL_ID) with MODEL_ID = "x".
+func resolveModel(filled, rule map[string]any, constants []string) {
 	if _, ok := rule["model"]; !ok {
 		return
 	}
@@ -94,6 +99,9 @@ func resolveModel(filled, rule map[string]any) {
 	}
 	if model, _ := filled["model"].(string); model != "" {
 		filled["model_resolution"] = ModelLiteral
+		if template, _ := rule["model"].(string); slices.Contains(constants, strings.TrimPrefix(template, "$")) {
+			filled["model_resolution"] = ModelConstant
+		}
 		return
 	}
 	filled["model"] = nil
