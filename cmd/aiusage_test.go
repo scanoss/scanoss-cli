@@ -80,6 +80,11 @@ func TestResolveAIRules(t *testing.T) {
 	if !errors.As(err, &exit) || exit.code != 3 {
 		t.Fatalf("--no-remote-rules without --rules-dir: %v, want exit code 3", err)
 	}
+	// Without a key no request is made: an unreachable URL would fail differently.
+	_, err = resolveAIRules(aiRulesCommand(t, "--api-url", "http://127.0.0.1:1"))
+	if !errors.As(err, &exit) || exit.code != 3 || !errors.Is(err, errAPIKeyRequired) {
+		t.Fatalf("no API key: %v, want exit code 3 and %v", err, errAPIKeyRequired)
+	}
 }
 
 // ai-usage --languages json reports the MCP servers alone, judged through the vulnerabilities API,

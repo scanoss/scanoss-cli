@@ -36,14 +36,16 @@ import (
 	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
-// AI rulesets the API serves: the private one needs an API key, the open one does not.
+// AI rulesets the API serves. Every one needs an API key: no AI rules are published.
 const (
 	aiRulesDomain      = "ai"
-	aiPrivateRulesRef  = "ai@latest"
-	aiOpenRulesRef     = "ai-open@latest"
-	aiRulesFlagHelp    = "AI ruleset to download, name@version (default: ai@latest with an API key, ai-open@latest without)"
+	aiRulesRef         = "ai@latest"
+	aiRulesFlagHelp    = "AI ruleset to download, name@version (default: ai@latest; needs an API key)"
 	noRemoteRulesUsage = "Do not download AI rules; needs --rules-dir"
 )
+
+// errAPIKeyRequired is the run without a key or local rules, as crypto-finder reports it.
+var errAPIKeyRequired = errors.New("API key required for AI rules: set --api-key or SCANOSS_API_KEY, or use --rules-dir")
 
 // addAIRulesFlags adds the flags that choose where AI rules come from.
 func addAIRulesFlags(cmd *cobra.Command) {
@@ -74,12 +76,12 @@ func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.APIKey == "" {
+		return nil, &exitError{code: rulesets.ExitCode, err: errAPIKeyRequired}
+	}
 	ref, _ := cmd.Flags().GetString("ruleset")
 	if ref == "" {
-		ref = aiOpenRulesRef
-		if cfg.APIKey != "" {
-			ref = aiPrivateRulesRef
-		}
+		ref = aiRulesRef
 	}
 	name, version, err := rulesets.ParseRef(ref)
 	if err != nil {
