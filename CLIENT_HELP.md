@@ -10,6 +10,7 @@ installation, see the [README](README.md).
 - [Fingerprinting (`wfp`)](#fingerprinting-wfp)
 - [Scanning (`scan`)](#scanning-scan)
 - [Resuming a scan (`results`)](#resuming-a-scan-results)
+- [AI usage (`ai-usage`)](#ai-usage-ai-usage)
 - [SBOM (`sbom`)](#sbom-sbom)
 - [Enrich (`enrich`)](#enrich-enrich)
 - [Dependencies (`dependencies`)](#dependencies-dependencies)
@@ -335,11 +336,12 @@ layers, gathered over both detected and declared components:
 
 | Layer | What it adds |
 |-------|--------------|
-| `deps` | The project's dependencies. Where a lockfile covers a manifest (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`, `composer.lock`) the dependency graph is resolved from it: every runtime package, direct and transitive, with its edges, and without dev dependencies. Manifests no lockfile covers (`pom.xml`, `go.mod`, `requirements.txt`, …) contribute their declared packages flat. Needs a source tree, so it is ignored for `scan wfp`. |
+| `deps` | The project's dependencies. Where a lockfile covers a manifest (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`, `composer.lock`) the dependency graph is resolved from it: every runtime package, direct and transitive, with its edges, and without dev dependencies. Manifests no lockfile covers (`pom.xml`, `go.mod`, `requirements.txt`, …) contribute their declared packages flat. Needs a source tree: `scan wfp`, `results` and `enrich` refuse it. |
 | `vulns` | Known vulnerabilities. |
 | `licenses` | Declared/concluded licenses per component. |
 | `crypto` | Cryptographic algorithms. |
 | `geo` | Contributor geographic provenance. |
+| `ai` | The AI usage in the source tree, as [`ai-usage`](#ai-usage-ai-usage) reports it (same flags for the rules; `--reachability` is off by default here). Needs a source tree: `scan wfp`, `results` and `enrich` refuse it. |
 
 ```bash
 scanoss-cli scan ./my-project --api-key "$SCANOSS_API_KEY" --include deps,vulns,licenses
@@ -498,6 +500,92 @@ scanoss-cli results <scan-id> --api-key "$SCANOSS_API_KEY" --output results.json
 
 Polls `GET /v3/wfp/scan/<scan-id>` until complete.
 
+## AI usage (`ai-usage`)
+
+Report where source code uses AI. `ai-usage` builds the call graph of Python, JavaScript and
+TypeScript code and matches AI detection rules against its calls; it also lists the MCP servers
+that MCP client configs launch. An imported SDK alone is not a finding.
+
+```bash
+# Report AI usage with the rules the API serves for your key
+scanoss-cli ai-usage ./my-project --api-key "$SCANOSS_API_KEY" --output ai.json
+
+# CycloneDX AIBOM, failing the build on a high or critical risk
+scanoss-cli ai-usage ./my-project --api-key "$SCANOSS_API_KEY" -f cyclonedx --fail-on high --output aibom.json
+
+# Python only, test files included
+scanoss-cli ai-usage ./my-project --api-key "$SCANOSS_API_KEY" --languages python --include-tests
+
+# Local rules (rule development), no download
+scanoss-cli ai-usage ./my-project --rules-dir ./rules
+```
+
+What it reports, as `category`:
+
+| Category | Finding |
+|----------|---------|
+| `model_usage` | The model and provider an AI SDK call selects (`model`, or `model_expr` when the argument is not a literal; `model_resolution` says which). |
+| `model_load` | A model load that can run code (`from_pretrained(..., trust_remote_code=True)`, `torch.load` without `weights_only`, pickle). |
+| `prompt_flow` | LLM output that reaches a shell, `eval` or SQL. |
+| `mcp_server` | An MCP server a client config (Claude Desktop, `.mcp.json`, VS Code, Cursor, Cline, Windsurf, Zed) launches or connects to. |
+
+**Rules.** The AI rules are downloaded from the SCANOSS API with your API key (`--ruleset`,
+default `ai@latest`), verified, and cached encrypted under `~/.scanoss/scanoss-cli/cache/rulesets`.
+A cached copy is used until it expires (24 h for `latest`, 7 days for a pinned version); when the
+API is unreachable an expired copy is used up to `--max-stale-age` (default `30d`, at most `90d`;
+`0` never uses one), unless `--strict`. `--no-cache` downloads again. The rules are unpacked
+only while the scan runs, and an interrupted run removes them. `--rules-dir` uses a local
+directory of rule card files instead, with no download.
+
+**Output.** `raw` (default) writes an `ai_usage` section in the raw document; `-f cyclonedx`
+(alias `aibom`) writes a CycloneDX 1.7 AIBOM: providers as services, models as
+`machine-learning-model` components, local MCP servers as components, risks as vulnerabilities.
+
+```json
+"ai_usage": {
+  "format": "scanoss-ai-usage/1",
+  "rules": [ { "source": "remote", "name": "ai", "version": "v0.0.4", "checksum_sha256": "…",
+               "lease": { "expires_at": "…", "signing_key_id": "srv-2026-11" } } ],
+  "reachability": "enabled",
+  "summary": { "findings": 1, "by_category": { "model_load": 1 }, "by_risk": { "high": 1 } },
+  "findings": [
+    { "rule_id": "ai.model-load.from-pretrained-trust-remote-code", "category": "model_load",
+      "tier": "private", "file": "app/web.py", "line": 12, "reachability": "reachable",
+      "entry_point": { "file": "app/web.py", "line": 10, "kind": "flask_route", "route": "POST /load" },
+      "metadata": { "ai": { "type": "model_load", "provider": "huggingface", "api": "transformers.from_pretrained",
+        "model": "mosaicml/mpt-7b", "model_resolution": "literal", "risk": "high", "owasp": "LLM03", "cwe": ["CWE-94"] } } }
+  ]
+}
+```
+
+**Reachability.** Each source finding is `reachable` from an `entry_point` (a framework route,
+a `main`, top-level code), `unreachable`, or `unknown`; MCP findings are `not_applicable`.
+`--reachability=false` skips the walk.
+
+**MCP verdicts.** Each server that launches a package (`npx`, `uvx`, `pipx`, `docker`, …) is
+looked up in the SCANOSS vulnerabilities API:
+
+| Verdict | Meaning | Risk |
+|---------|---------|------|
+| `malicious` | A malicious-package advisory names the package | `critical` (`high` when the version is not pinned) |
+| `vulnerable` | Advisories affect the pinned version | `high` |
+| `unpinned` | No version: whichever version is latest runs | `low` |
+| `clean` | No advisory for the pinned version | `info` |
+| `unknown` | Nothing to look up (a local script, a remote URL), or no API key | `info` |
+
+With an API key, a lookup that fails (unreachable API, rejected key, rate limit) ends the run
+with exit code 1 and writes nothing. Without a key the servers are reported `unknown`, with a
+warning.
+
+**Exit codes.** `0` ok; `1` error, including MCP verdicts that could not be looked up; `2` a
+finding at or above `--fail-on` (`critical`, `high`, `medium`, `low`); `3` no AI rules (no API
+key, rules not downloadable, or none for the requested languages).
+
+Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP configs; default all),
+`--include-tests`, `--reachability`, `-f, --format` (`raw`/`cyclonedx`/`aibom`), `-o, --output`,
+`--fail-on`, `--ruleset`, `--rules-dir`, `--no-remote-rules`, `--no-cache`, `--max-stale-age`,
+`--strict`, plus the auth and TLS flags.
+
 ## SBOM (`sbom`)
 
 Produce an SBOM from a scanoss raw inventory, or convert an existing SBOM between formats —
@@ -517,7 +605,9 @@ scanoss-cli sbom results.json --format cyclonedx --output bom.cdx.json
 Inputs: a scanoss **raw inventory** (the `scan` raw output), CycloneDX, or SPDX (JSON) — detected
 from content. Target (`-f, --format`): `cyclonedx` or `spdx`. Conversion is **best-effort**: data
 the target can't represent is dropped — e.g. SPDX 2.3 has no vulnerability model, so
-vulnerabilities are omitted (with a warning) when converting to spdx.
+vulnerabilities are omitted (with a warning) when converting to spdx. A raw document's
+`ai_usage` section becomes the same AIBOM entries `ai-usage -f cyclonedx` writes; SPDX drops it
+(with a warning).
 
 Flags: `-f, --format` (`cyclonedx`/`spdx`), `-o, --output`.
 
@@ -763,6 +853,9 @@ with `--settings`. It carries BOM context and file-skip rules.
 | `--chunk-size` (decoration) | `10` | PURLs per request |
 | `--workers` (decoration) | `5` | Max concurrent requests |
 | `--depth` / `--limit` (deps) | `10` / `10` | Transitive only |
+| `--ruleset` (ai-usage) | `ai@latest` | Needs an API key |
+| `--reachability` | `true` (ai-usage) / `false` (scan) | Call-graph walk per finding |
+| `--max-stale-age` (ai-usage, scan) | `30d` | At most `90d`; `0` never uses an expired cached ruleset |
 
 ## Go SDK
 

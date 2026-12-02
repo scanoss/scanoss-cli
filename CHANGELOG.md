@@ -9,25 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`ai-usage` reports where source code uses AI.** It matches AI detection rules (`--rules-dir`)
-  against the call graph of Python, JavaScript and TypeScript code and writes an `ai_usage`
-  section in the raw output, whose `schema_version` moves to `2.2` (roadmap #46).
-- **`ai-usage` says whether each finding runs.** A finding is `reachable` from a framework route,
-  a `main` or top-level code, with that `entry_point`, and `unreachable` in code nothing calls.
-  `--reachability=false` skips the call-graph walk.
-- **`ai-usage -f cyclonedx` writes an AIBOM, and `--fail-on` gates a build on it.** Providers are
-  services, models are `machine-learning-model` components and risks are vulnerabilities.
-  `--fail-on high` exits with code 2 when a finding has that risk or higher.
-- **`ai-usage` lists the MCP servers that MCP client configs launch**, judged `malicious`,
-  `vulnerable`, `clean` or `unknown` by the SCANOSS vulnerabilities API, in raw and in the AIBOM.
-  A malicious server is a `critical` finding, a vulnerable one `high`; `--languages json` selects them.
-- **`scan --include ai` adds the AI usage report to a scan.** It writes the same `ai_usage` section
-  in raw and the same AIBOM entries in CycloneDX; `--reachability` is off by default here.
-- **AI rules are downloaded from the API when `--rules-dir` is not given.** `ai@latest` with an
-  API key, `ai-open@latest` without, or `--ruleset name@version`; each bundle is verified and
-  cached encrypted. Unavailable rules exit with code 3.
-- **The SCANOSS API's ruleset signing key is built in,** so downloaded AI rules are verified with
-  no setup; `SCANOSS_RULESET_PUBKEYS` can still add or replace keys.
+- **`ai-usage` reports where source code uses AI:** the model and provider of each AI SDK call,
+  model loads that can run code, and LLM output reaching a shell, `eval` or SQL, in Python,
+  JavaScript and TypeScript. The raw output gains an `ai_usage` section (`schema_version` 2.2).
+- **Each finding says whether it runs:** `reachable` from an `entry_point` (a framework route,
+  a `main`, top-level code), `unreachable` or `unknown`. `--reachability=false` skips the walk.
+- **`ai-usage` lists the MCP servers that MCP client configs launch,** judged `malicious`,
+  `vulnerable`, `unpinned` (no version), `clean` or `unknown` by the SCANOSS vulnerabilities API.
+  A lookup that fails with an API key ends the run with exit code 1.
+- **`-f cyclonedx` writes an AIBOM, and `--fail-on` gates a build on it:** `--fail-on high` exits
+  with code 2 when a finding has that risk or higher.
+- **`scan --include ai` adds the same `ai_usage` section to a scan;** `--reachability` is off by
+  default there.
+- **AI rules are downloaded with the API key and cached encrypted;** without a key, or without
+  rules for the requested languages, the run exits with code 3. `--rules-dir` uses local rules.
+- **`--max-stale-age`, `--strict` and `--no-cache` control the rules cache as in crypto-finder;**
+  `--max-stale-age 0` never uses an expired copy. An interrupted run removes the unpacked rules.
+- **`sbom` and `enrich` keep a raw document's `ai_usage`,** so a converted AIBOM matches the one
+  `ai-usage` writes.
+- **Go programs get the same report from `pkg/aiusage`:** `Scan(ctx, dir, Options)` loads the
+  rules itself, and `Render` writes the raw document or the AIBOM.
 
 ## [0.20.0] - 2026-11-27
 
