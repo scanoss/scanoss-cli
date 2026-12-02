@@ -87,7 +87,7 @@ const (
 )
 
 // resolveModel sets model_resolution on a finding of a rule that reports a model and does not
-// set it itself: literal when the call gave the model, else unresolved with a null model.
+// set it itself: literal when the call gave the model, else unresolved with no model.
 // The model is constant when the variable the rule's model reads ($MODEL) was bound to a
 // constant's value: from_pretrained(MODEL_ID) with MODEL_ID = "x".
 func resolveModel(filled, rule map[string]any, constants []string) {
@@ -104,7 +104,7 @@ func resolveModel(filled, rule map[string]any, constants []string) {
 		}
 		return
 	}
-	filled["model"] = nil
+	delete(filled, "model")
 	filled["model_resolution"] = ModelUnresolved
 }
 
