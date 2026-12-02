@@ -35,6 +35,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/cardmatch"
@@ -52,18 +53,30 @@ const MetadataKey = "ai"
 
 // Options select the rules and languages of a scan.
 type Options struct {
-	// RulesDir holds the card files, one directory per card language (python/, javascript/).
+	// RulesDir holds the card files, one directory per card language (python/, javascript/). When
+	// set, nothing is downloaded; when empty, the ruleset is leased from the API with API's key.
 	RulesDir string
-	// Rules names the rulesets RulesDir holds, for the report; empty means a local directory.
-	Rules []sbom.AIRuleset
+	// API is the SCANOSS API rulesets are leased from and MCP verdicts are looked up with.
+	API scanoss.Config
+	// Ruleset is the ruleset to download, name@version (default DefaultRuleset).
+	Ruleset string
+	// CacheDir is where downloaded rulesets are cached (default rulesets.DefaultCacheDir()).
+	CacheDir string
+	// NoCache downloads the ruleset again and refreshes the cache.
+	NoCache bool
+	// MaxStale is how old a cached ruleset may be when the API is unreachable (default 30 days,
+	// at most 90).
+	MaxStale time.Duration
+	// Strict fails when the API is unreachable instead of using an expired cached ruleset.
+	Strict bool
 	// Languages are the languages to scan: python, javascript, typescript, and json for MCP
-	// client configs. Empty scans every card language RulesDir holds and the MCP configs.
+	// client configs. Empty scans every card language the rules hold and the MCP configs.
 	Languages []string
 	// IncludeTests also scans test files.
 	IncludeTests bool
 	// Reachability decides for each finding whether it runs from an entry point.
 	Reachability bool
-	// Vulnerabilities judges the packages MCP servers launch; nil leaves every verdict unknown.
+	// Vulnerabilities judges the packages MCP servers launch in place of a client built from API.
 	Vulnerabilities scanoss.VulnerabilityAPI
 }
 
@@ -77,19 +90,26 @@ var cardLanguages = map[string]struct{ cards, ecosystem string }{
 	"typescript": {"javascript", fragbuild.EcosystemNode},
 }
 
-// Scan reports the AI usage under target.
+// Scan reports the AI usage under target. Rules come from Options.RulesDir or are leased from the
+// API; an error that leaves the scan without them matches ErrRulesUnavailable.
 func Scan(target string, opts Options) (*sbom.AIUsage, error) {
 	root, err := filepath.Abs(target)
 	if err != nil {
 		return nil, err
 	}
+	rules, err := loadRules(context.Background(), opts)
+	if err != nil {
+		return nil, err
+	}
+	defer rules.close()
+	opts.RulesDir = rules.dir
 	langs, withMCP, err := selectLanguages(opts)
 	if err != nil {
 		return nil, err
 	}
 	var findings []sbom.AIUsageFinding
 	if withMCP {
-		found, err := scanMCP(root, opts.Vulnerabilities)
+		found, err := scanMCP(root, vulnerabilities(opts))
 		if err != nil {
 			return nil, fmt.Errorf("aiusage: mcp: %w", err)
 		}
@@ -102,11 +122,7 @@ func Scan(target string, opts Options) (*sbom.AIUsage, error) {
 		}
 		findings = append(findings, found...)
 	}
-	rules := opts.Rules
-	if len(rules) == 0 {
-		rules = []sbom.AIRuleset{LocalRuleset(opts.RulesDir)}
-	}
-	report := newReport(rules, findings)
+	report := newReport([]sbom.AIRuleset{rules.info}, findings)
 	if opts.Reachability {
 		report.Reachability = "enabled"
 	}

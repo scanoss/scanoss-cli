@@ -438,14 +438,17 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if _, err := os.Stat(targetPath); err != nil {
 		return fmt.Errorf("error accessing path: %w", err)
 	}
-	// The AI rules are resolved before the scan, so a run without them fails before uploading.
+	// AI usage is found before the scan, so a run without AI rules fails before uploading.
 	var ai *sbom.AIUsage
-	var rules *aiRules
 	if layers.Has(LayerAI) {
-		if rules, err = resolveAIRules(cmd); err != nil {
+		opts, err := aiRulesOptions(cmd)
+		if err != nil {
 			return err
 		}
-		defer rules.close()
+		opts.Reachability, _ = cmd.Flags().GetBool("reachability")
+		if ai, err = aiusage.Scan(targetPath, opts); err != nil {
+			return aiScanError(err)
+		}
 	}
 
 	threads, _ := cmd.Flags().GetInt("threads")
@@ -552,12 +555,6 @@ func runScan(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if rules != nil {
-		withReachability, _ := cmd.Flags().GetBool("reachability")
-		if ai, err = aiusage.Scan(targetPath, aiusage.Options{RulesDir: rules.dir, Rules: rules.info, Reachability: withReachability, Vulnerabilities: mcpVulnerabilities(cmd)}); err != nil {
-			return err
-		}
-	}
 	if err := emitInventory(cmd, result.Inventory, ai, targetPath); err != nil {
 		return err
 	}

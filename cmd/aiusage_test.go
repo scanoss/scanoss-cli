@@ -31,7 +31,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,7 +38,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/scanoss/scanoss.go/pkg/rulesets"
+	"github.com/scanoss/scanoss.go/pkg/aiusage"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 )
 
@@ -67,22 +66,28 @@ func aiRulesCommand(t *testing.T, args ...string) *cobra.Command {
 	return cmd
 }
 
-// --rules-dir is used as given; without it and with --no-remote-rules there are no rules, which
-// ends the run with exit code 3.
-func TestResolveAIRules(t *testing.T) {
-	rules, err := resolveAIRules(aiRulesCommand(t, "--rules-dir", "some/dir"))
-	if err != nil || rules.dir != "some/dir" || rules.info[0].Source != "local" {
-		t.Fatalf("local rules = %+v, %v", rules, err)
+// --rules-dir is used as given; without it and with --no-remote-rules there are no rules, and a
+// scan without a key has none either. Both end the run with exit code 3.
+func TestAIRulesOptions(t *testing.T) {
+	opts, err := aiRulesOptions(aiRulesCommand(t, "--rules-dir", "some/dir", "--ruleset", "ai@v0.0.4", "--no-cache", "--strict", "--max-stale-age", "2w"))
+	if err != nil || opts.RulesDir != "some/dir" || opts.Ruleset != "ai@v0.0.4" || !opts.NoCache || !opts.Strict || opts.MaxStale != 14*24*time.Hour {
+		t.Fatalf("options = %+v, %v", opts, err)
 	}
-	rules.close()
-	_, err = resolveAIRules(aiRulesCommand(t, "--no-remote-rules"))
+	_, err = aiRulesOptions(aiRulesCommand(t, "--no-remote-rules"))
 	var exit *exitError
 	if !errors.As(err, &exit) || exit.code != 3 {
 		t.Fatalf("--no-remote-rules without --rules-dir: %v, want exit code 3", err)
 	}
+	if _, err = aiRulesOptions(aiRulesCommand(t, "--max-stale-age", "91d")); err == nil {
+		t.Fatal("--max-stale-age 91d accepted")
+	}
 	// Without a key no request is made: an unreachable URL would fail differently.
-	_, err = resolveAIRules(aiRulesCommand(t, "--api-url", "http://127.0.0.1:1"))
-	if !errors.As(err, &exit) || exit.code != 3 || !errors.Is(err, errAPIKeyRequired) {
+	opts, err = aiRulesOptions(aiRulesCommand(t, "--api-url", "http://127.0.0.1:1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = aiusage.Scan(t.TempDir(), opts)
+	if err = aiScanError(err); !errors.As(err, &exit) || exit.code != 3 || !errors.Is(err, errAPIKeyRequired) {
 		t.Fatalf("no API key: %v, want exit code 3 and %v", err, errAPIKeyRequired)
 	}
 }
@@ -139,21 +144,6 @@ func TestAIUsageMCPServers(t *testing.T) {
 	}
 	if err := run("--fail-on", "low", "-f", "cyclonedx"); err == nil {
 		t.Fatal("--fail-on low: want exit code 2")
-	}
-}
-
-// A served ruleset is reported as crypto-finder reports one: remote, with the release payload's
-// hash and the lease, and the same whether it came from the network or the cache.
-func TestRemoteRuleset(t *testing.T) {
-	expires := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
-	want := sbom.AIRuleset{Source: "remote", Name: "ai", Version: "v0.0.3", ChecksumSHA256: "c04a",
-		Lease: &sbom.AIRulesetLease{ExpiresAt: expires, SigningKeyID: "srv-2026-11"}}
-	for _, from := range []rulesets.Source{rulesets.SourceNetwork, rulesets.SourceCache} {
-		rs := &rulesets.Ruleset{Name: "ai", Version: "v0.0.3", Source: from,
-			Lease: rulesets.Lease{PayloadSHA256: "c04a", ExpiresAt: expires, SigningKeyID: "srv-2026-11"}}
-		if got := remoteRuleset(rs); !reflect.DeepEqual(got, want) {
-			t.Errorf("from %s: got %+v, want %+v", from, got, want)
-		}
 	}
 }
 
