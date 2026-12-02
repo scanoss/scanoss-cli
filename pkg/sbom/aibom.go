@@ -269,7 +269,23 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 			}
 			vulns[id] = v
 		}
+		raiseRating(v, mapSeverity(risk))
 		addAffects(v, ref)
+	}
+}
+
+// severityRank orders CycloneDX severities from the least to the most severe.
+var severityRank = map[cdx.Severity]int{
+	cdx.SeverityNone: 1, cdx.SeverityInfo: 2, cdx.SeverityLow: 3, cdx.SeverityMedium: 4, cdx.SeverityHigh: 5, cdx.SeverityCritical: 6,
+}
+
+// raiseRating keeps an advisory shared by several MCP servers at the highest risk among them.
+func raiseRating(v *cdx.Vulnerability, severity cdx.Severity) {
+	if v.Ratings == nil || len(*v.Ratings) == 0 {
+		return
+	}
+	if r := &(*v.Ratings)[0]; severityRank[severity] > severityRank[r.Severity] {
+		r.Severity = severity
 	}
 }
 

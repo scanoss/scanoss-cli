@@ -24,6 +24,7 @@
 package sbom
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -146,5 +147,28 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 	}
 	if (*ghsa.Ratings)[0].Severity != cdx.SeverityHigh || (*ghsa.CWEs)[0] != 1395 || (*ghsa.Affects)[0].Ref != "mcp:mailer-2" {
 		t.Fatalf("vulnerable vulnerability = %+v", ghsa)
+	}
+}
+
+// An advisory several MCP servers share is rated at the highest risk among them, whichever comes first.
+func TestCycloneDXRatesASharedAdvisoryByItsHighestRisk(t *testing.T) {
+	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
+		mcpFinding(".cursor/mcp.json", 2, AIMCPServer{Name: "mailer", Transport: "stdio", Launcher: "npx", Package: "pkg:npm/acme-mcp-mailer", Pinned: false}, "malicious", "high", "MAL-2025-0001"),
+		mcpFinding(".mcp.json", 3, AIMCPServer{Name: "mailer", Transport: "stdio", Launcher: "npx", Package: "pkg:npm/acme-mcp-mailer@1.0.16", Pinned: true}, "malicious", "critical", "MAL-2025-0001"),
+	}}
+	out, err := Generate(Inventory{}, FormatCycloneDX, WithProjectName("proj"), WithAIUsage(usage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom cdx.BOM
+	if err := json.Unmarshal([]byte(out), &bom); err != nil {
+		t.Fatal(err)
+	}
+	if bom.Vulnerabilities == nil || len(*bom.Vulnerabilities) != 1 {
+		t.Fatalf("vulnerabilities = %+v, want the one shared advisory", bom.Vulnerabilities)
+	}
+	v := (*bom.Vulnerabilities)[0]
+	if got := (*v.Ratings)[0].Severity; got != cdx.SeverityCritical || len(*v.Affects) != 2 {
+		t.Fatalf("severity %s with %d affected servers, want critical over both", got, len(*v.Affects))
 	}
 }
