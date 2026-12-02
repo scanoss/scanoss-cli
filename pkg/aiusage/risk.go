@@ -55,9 +55,7 @@ func ParseRisk(s string) (Risk, error) {
 func CountAtOrAbove(report *sbom.AIUsage, threshold Risk) int {
 	n := 0
 	for _, f := range report.Findings {
-		meta, _ := f.Metadata[MetadataKey].(map[string]any)
-		name, _ := meta["risk"].(string)
-		if r, err := ParseRisk(name); err == nil && r >= threshold {
+		if r, err := ParseRisk(f.Metadata.AI.Risk); err == nil && r >= threshold {
 			n++
 		}
 	}

@@ -127,8 +127,7 @@ func TestAIUsageMCPServers(t *testing.T) {
 		t.Fatalf("%d requests, summary %+v", requests.Load(), doc.AIUsage.Summary)
 	}
 	f := doc.AIUsage.Findings[0]
-	ai := f.Metadata["ai"].(map[string]any)
-	if f.RuleID != "ai.mcp.server-config" || f.Line != 3 || ai["verdict"].(map[string]any)["status"] != "malicious" {
+	if v := f.Metadata.AI.Verdict; f.RuleID != "ai.mcp.server-config" || f.Line != 3 || v == nil || v.Status != "malicious" {
 		t.Fatalf("finding = %+v", f)
 	}
 	if err := run("--fail-on", "low", "-f", "cyclonedx"); err == nil {

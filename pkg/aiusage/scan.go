@@ -216,7 +216,10 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 	for _, f := range matched {
 		meta := typedMetadata(f.MetadataFields(), ruleMeta[f.RuleID])
 		resolveModel(meta, ruleMeta[f.RuleID], f.Constants)
-		finding := newFinding(f.RuleID, f.File, f.Line, meta)
+		finding, err := newFinding(f.RuleID, f.File, f.Line, meta)
+		if err != nil {
+			return nil, err
+		}
 		if reach != nil {
 			v := reach.of(f.Caller)
 			finding.Reachability, finding.EntryPoint = v.status, v.entry
@@ -240,23 +243,27 @@ func buildGraph(root, ecosystem string, includeTests bool) (*callgraph.CallGraph
 	return graph, nil
 }
 
-func newFinding(ruleID, file string, line int, meta map[string]any) sbom.AIUsageFinding {
-	str := func(k string) string {
-		s, _ := meta[k].(string)
-		return s
-	}
+func newFinding(ruleID, file string, line int, meta map[string]any) (sbom.AIUsageFinding, error) {
 	// The tier is reported once, on the finding.
-	tier := str("tier")
+	tier, _ := meta["tier"].(string)
 	delete(meta, "tier")
+	var details sbom.AIDetails
+	data, err := json.Marshal(meta)
+	if err == nil {
+		err = json.Unmarshal(data, &details)
+	}
+	if err != nil {
+		return sbom.AIUsageFinding{}, fmt.Errorf("rule %s: ai block: %w", ruleID, err)
+	}
 	return sbom.AIUsageFinding{
 		RuleID:       ruleID,
-		Category:     str("type"),
+		Category:     details.Type,
 		Tier:         tier,
 		File:         filepath.ToSlash(file),
 		Line:         line,
 		Reachability: sbom.AIUnknown,
-		Metadata:     map[string]any{MetadataKey: meta},
-	}
+		Metadata:     sbom.AIMetadata{AI: details},
+	}, nil
 }
 
 // newReport sorts and de-duplicates findings and counts them.
@@ -285,7 +292,7 @@ func newReport(rules []sbom.AIRuleset, findings []sbom.AIUsageFinding) *sbom.AIU
 		out.Findings = append(out.Findings, f)
 		out.Summary.Findings++
 		out.Summary.ByCategory[f.Category]++
-		if risk, _ := f.Metadata[MetadataKey].(map[string]any)["risk"].(string); risk != "" {
+		if risk := f.Metadata.AI.Risk; risk != "" {
 			out.Summary.ByRisk[risk]++
 		}
 	}

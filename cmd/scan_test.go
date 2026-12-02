@@ -206,7 +206,7 @@ func TestAILayer(t *testing.T) {
 	}
 	ai := &sbom.AIUsage{Format: sbom.AIUsageFormat, Findings: []sbom.AIUsageFinding{{
 		RuleID: "ai.test.chat", Category: "model_usage", File: "a.py", Line: 1, Reachability: sbom.AIUnknown,
-		Metadata: map[string]any{"ai": map[string]any{"provider": "acme", "model": "m-1", "risk": "info"}},
+		Metadata: sbom.AIMetadata{AI: sbom.AIDetails{Type: "model_usage", Provider: "acme", Model: "m-1", Risk: "info"}},
 	}}}
 	raw, err := renderInventory(sampleInventory(), ai, "raw", "proj")
 	if err != nil || !strings.Contains(raw, `"ai_usage"`) || !strings.Contains(raw, `"ai.test.chat"`) {

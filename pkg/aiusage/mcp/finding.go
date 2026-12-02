@@ -37,10 +37,10 @@ const (
 // not list is info.
 var risks = map[string]struct {
 	risk, owasp string
-	cwe         []any
+	cwe         []string
 }{
-	StatusMalicious:  {"critical", "LLM03", []any{"CWE-506"}},
-	StatusVulnerable: {"high", "LLM03", []any{"CWE-1395"}},
+	StatusMalicious:  {"critical", "LLM03", []string{"CWE-506"}},
+	StatusVulnerable: {"high", "LLM03", []string{"CWE-1395"}},
 	StatusUnpinned:   {risk: "low"},
 }
 
@@ -52,26 +52,21 @@ func Findings(servers []Server, verdicts []Verdict) []sbom.AIUsageFinding {
 		if i < len(verdicts) {
 			v = verdicts[i]
 		}
-		server := map[string]any{"name": s.Name, "transport": s.Transport, "pinned": s.Pinned}
-		for k, val := range map[string]string{"launcher": s.Launcher, "package": s.Package, "url": s.URL} {
-			if val != "" {
-				server[k] = val
-			}
+		ai := sbom.AIDetails{
+			Type:    Category,
+			Risk:    "info",
+			MCP:     &sbom.AIMCPServer{Name: s.Name, Transport: s.Transport, Launcher: s.Launcher, Package: s.Package, URL: s.URL, Pinned: s.Pinned},
+			Verdict: &sbom.AIMCPVerdict{Status: v.Status, Source: VerdictSource, IDs: v.IDs},
 		}
-		verdict := map[string]any{"status": v.Status, "source": VerdictSource}
-		if len(v.IDs) > 0 {
-			verdict["ids"] = v.IDs
-		}
-		ai := map[string]any{"type": Category, "mcp": server, "verdict": verdict, "risk": "info"}
 		if r, ok := risks[v.Status]; ok {
-			ai["risk"] = r.risk
+			ai.Risk = r.risk
 			if r.owasp != "" {
-				ai["owasp"], ai["cwe"] = r.owasp, r.cwe
+				ai.OWASP, ai.CWE = r.owasp, r.cwe
 			}
 		}
 		// A malicious package without a version may not be the version that runs.
 		if v.Status == StatusMalicious && !s.Pinned {
-			ai["risk"] = "high"
+			ai.Risk = "high"
 		}
 		out = append(out, sbom.AIUsageFinding{
 			RuleID:       RuleID,
@@ -80,7 +75,7 @@ func Findings(servers []Server, verdicts []Verdict) []sbom.AIUsageFinding {
 			File:         s.File,
 			Line:         s.Line,
 			Reachability: sbom.AINotApplicable,
-			Metadata:     map[string]any{"ai": ai},
+			Metadata:     sbom.AIMetadata{AI: ai},
 		})
 	}
 	return out
