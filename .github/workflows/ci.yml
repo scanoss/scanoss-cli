@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, develop ]
   pull_request:
-    branches: [ main, develop, feat/ai-usage ]
+    branches: [ main, develop ]
 
 permissions:
   contents: read
