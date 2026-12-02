@@ -166,6 +166,10 @@ func (c *Client) stale(name, version string, cached *cacheEntry, apiErr error) (
 
 // open unpacks a verified bundle into a new 0700 run-* directory.
 func (c *Client) open(name, requested string, bundle []byte, l Lease, src Source, fetchedAt time.Time) (*Ruleset, error) {
+	if err := os.MkdirAll(c.opts.RunDir, 0o700); err != nil {
+		return nil, unavailable(name, requested, err)
+	}
+	pruneStaleRuns(c.opts.RunDir, time.Now())
 	dir, err := os.MkdirTemp(c.opts.RunDir, "run-*")
 	if err != nil {
 		return nil, unavailable(name, requested, err)
@@ -179,6 +183,27 @@ func (c *Client) open(name, requested string, bundle []byte, l Lease, src Source
 		return nil, unavailable(name, requested, err)
 	}
 	return &Ruleset{Name: name, Version: l.Version, Requested: requested, Dir: dir, Lease: l, Source: src, FetchedAt: fetchedAt}, nil
+}
+
+// runDirTTL is how old a run-* directory must be before pruneStaleRuns removes it: longer than
+// any scan still running against its own, as crypto-finder does.
+const runDirTTL = 2 * time.Hour
+
+// pruneStaleRuns removes the run-* directories under parent that a run left behind (killed before
+// it could close its Ruleset). Best effort: errors are ignored.
+func pruneStaleRuns(parent string, now time.Time) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "run-") {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.ModTime().Before(now.Add(-runDirTTL)) {
+			_ = os.RemoveAll(filepath.Join(parent, entry.Name()))
+		}
+	}
 }
 
 // extractTarGz writes the regular files and directories of a tar.gz under

@@ -83,7 +83,8 @@ type Options struct {
 	MaxStale time.Duration
 	// Strict fails when the API is unreachable instead of using an expired cached copy.
 	Strict bool
-	// RunDir is where run-* directories are created (default os.TempDir()).
+	// RunDir is where run-* directories are created (default <CacheDir>/runs). Unpacked rules are
+	// plaintext, so stale run-* directories under it are pruned (see runDirTTL).
 	RunDir string
 	// Keys are the trusted lease signing keys (default TrustedKeys()).
 	Keys map[string]ed25519.PublicKey
@@ -132,6 +133,9 @@ func New(opts Options) (*Client, error) {
 		if opts.CacheDir, err = DefaultCacheDir(); err != nil {
 			return nil, err
 		}
+	}
+	if opts.RunDir == "" {
+		opts.RunDir = filepath.Join(opts.CacheDir, "runs")
 	}
 	hc := opts.HTTPClient
 	if hc == nil {

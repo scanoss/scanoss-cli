@@ -37,6 +37,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -550,5 +551,56 @@ func TestTrustedKeysBuiltIn(t *testing.T) {
 	t.Setenv(PubKeysEnv, "srv-2026-11:"+base64.StdEncoding.EncodeToString(pub))
 	if keys, err = TrustedKeys(); err != nil || !keys["srv-2026-11"].Equal(pub) {
 		t.Fatalf("TrustedKeys = %v, %v; want the environment to replace srv-2026-11", keys, err)
+	}
+}
+
+// Without a RunDir the rules are unpacked under the cache, and Close removes them.
+func TestFetchUnpacksUnderTheCacheAndCloseRemoves(t *testing.T) {
+	f, srv := newFakeAPI(t)
+	cacheDir := t.TempDir()
+	c, err := New(Options{Domain: "ai", APIURL: srv.URL, APIKey: "k", CacheDir: cacheDir,
+		Keys: map[string]ed25519.PublicKey{testKeyID: f.pub}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := c.Fetch(context.Background(), "ai", "latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(rs.Dir) != filepath.Join(cacheDir, "runs") {
+		t.Fatalf("rules unpacked in %s, want under %s", rs.Dir, filepath.Join(cacheDir, "runs"))
+	}
+	if err := rs.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(rs.Dir); !os.IsNotExist(err) {
+		t.Fatalf("%s still exists after Close", rs.Dir)
+	}
+}
+
+// A run-* directory older than runDirTTL is removed; a recent one, and anything else, is kept.
+func TestPruneStaleRuns(t *testing.T) {
+	parent := t.TempDir()
+	now := time.Now()
+	for name, age := range map[string]time.Duration{"run-old": 3 * time.Hour, "run-new": time.Minute, "other-old": 3 * time.Hour} {
+		dir := filepath.Join(parent, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(dir, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneStaleRuns(parent, now)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if want := []string{"other-old", "run-new"}; !reflect.DeepEqual(left, want) {
+		t.Fatalf("left %v, want %v", left, want)
 	}
 }
