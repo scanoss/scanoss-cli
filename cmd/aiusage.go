@@ -58,13 +58,13 @@ Examples:
   scanoss-cli ai-usage ./my-project --api-key $SCANOSS_API_KEY
 
   # Report AI usage with a local rules directory
-  scanoss-cli ai-usage ./my-project --rules-dir ./ai_rules
+  scanoss-cli ai-usage ./my-project --rules-dir ./rules
 
   # Python only, written to a file
-  scanoss-cli ai-usage ./my-project --rules-dir ./ai_rules --languages python -o ai.json
+  scanoss-cli ai-usage ./my-project --rules-dir ./rules --languages python -o ai.json
 
   # CycloneDX AIBOM, failing the build on a high or critical risk
-  scanoss-cli ai-usage ./my-project --rules-dir ./ai_rules -f cyclonedx --fail-on high
+  scanoss-cli ai-usage ./my-project --rules-dir ./rules -f cyclonedx --fail-on high
 
 Exit codes: 0 ok, 1 error, 2 a finding at or above --fail-on, 3 AI rules unavailable.`,
 	Args: cobra.ExactArgs(1),
