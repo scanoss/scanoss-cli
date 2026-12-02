@@ -24,6 +24,7 @@
 package aiusage
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -35,7 +36,7 @@ import (
 
 // A rule reports the call it matches, with its typed metadata, and not the call its card excludes.
 func TestScanReportsTypedFindings(t *testing.T) {
-	report, err := Scan("testdata/project", Options{RulesDir: "testdata/rules"})
+	report, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,14 +64,14 @@ func TestScanReportsTypedFindings(t *testing.T) {
 }
 
 func TestScanRejectsUnknownLanguage(t *testing.T) {
-	if _, err := Scan("testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"cobol"}}); err == nil {
+	if _, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"cobol"}}); err == nil {
 		t.Fatal("want an error for an unsupported language")
 	}
 }
 
 // A language without cards scans nothing rather than failing.
 func TestScanSkipsLanguagesWithoutCards(t *testing.T) {
-	report, err := Scan("testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"typescript"}})
+	report, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"typescript"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func vulnerabilitiesAPI(t *testing.T) scanoss.VulnerabilityAPI {
 
 // MCP servers share the findings list and the summary with card findings.
 func TestScanReportsMCPServers(t *testing.T) {
-	report, err := Scan("testdata/agent", Options{RulesDir: "testdata/rules", Vulnerabilities: vulnerabilitiesAPI(t)})
+	report, err := Scan(context.Background(), "testdata/agent", Options{RulesDir: "testdata/rules", Vulnerabilities: vulnerabilitiesAPI(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,7 @@ func TestScanLanguagesSelectMCP(t *testing.T) {
 		"json":   {"mcp_server": 3},
 		"python": {"model_load": 1},
 	} {
-		report, err := Scan("testdata/agent", Options{RulesDir: "testdata/rules", Languages: []string{langs}})
+		report, err := Scan(context.Background(), "testdata/agent", Options{RulesDir: "testdata/rules", Languages: []string{langs}})
 		if err != nil {
 			t.Fatal(err)
 		}

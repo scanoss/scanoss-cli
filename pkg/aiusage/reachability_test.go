@@ -24,6 +24,7 @@
 package aiusage
 
 import (
+	"context"
 	"testing"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
@@ -32,7 +33,7 @@ import (
 // A finding is reachable from a framework route or from top-level code, and unreachable in a
 // function nothing calls.
 func TestScanReachability(t *testing.T) {
-	report, err := Scan("testdata/webapp", Options{RulesDir: "testdata/rules", Reachability: true})
+	report, err := Scan(context.Background(), "testdata/webapp", Options{RulesDir: "testdata/rules", Reachability: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestScanReachability(t *testing.T) {
 
 // Without reachability every finding is unknown.
 func TestScanWithoutReachability(t *testing.T) {
-	report, err := Scan("testdata/webapp", Options{RulesDir: "testdata/rules"})
+	report, err := Scan(context.Background(), "testdata/webapp", Options{RulesDir: "testdata/rules"})
 	if err != nil {
 		t.Fatal(err)
 	}

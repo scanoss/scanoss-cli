@@ -24,6 +24,7 @@
 package aiusage
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"testing"
@@ -52,7 +53,7 @@ func TestRemoteRuleset(t *testing.T) {
 // Without a rules directory the rules are leased with the key, so a scan without one has no rules
 // and makes no request.
 func TestScanWithoutRulesOrKey(t *testing.T) {
-	_, err := Scan("testdata/project", Options{API: scanoss.Config{APIURL: "http://127.0.0.1:1"}})
+	_, err := Scan(context.Background(), "testdata/project", Options{API: scanoss.Config{APIURL: "http://127.0.0.1:1"}})
 	if !errors.Is(err, ErrAPIKeyRequired) || !errors.Is(err, ErrRulesUnavailable) {
 		t.Fatalf("got %v, want %v", err, ErrAPIKeyRequired)
 	}
@@ -60,11 +61,20 @@ func TestScanWithoutRulesOrKey(t *testing.T) {
 
 // A local rules directory is reported with its checksum.
 func TestScanReportsLocalRules(t *testing.T) {
-	report, err := Scan("testdata/project", Options{RulesDir: "testdata/rules"})
+	report, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(report.Rules) != 1 || report.Rules[0] != localRuleset("testdata/rules") {
 		t.Fatalf("rules = %+v", report.Rules)
+	}
+}
+
+// A cancelled scan stops before matching any language.
+func TestScanCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Scan(ctx, "testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"python"}}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want %v", err, context.Canceled)
 	}
 }

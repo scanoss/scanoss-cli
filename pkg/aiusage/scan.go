@@ -91,13 +91,14 @@ var cardLanguages = map[string]struct{ cards, ecosystem string }{
 }
 
 // Scan reports the AI usage under target. Rules come from Options.RulesDir or are leased from the
-// API; an error that leaves the scan without them matches ErrRulesUnavailable.
-func Scan(target string, opts Options) (*sbom.AIUsage, error) {
+// API; an error that leaves the scan without them matches ErrRulesUnavailable. Cancelling ctx stops
+// the scan between languages and aborts its requests.
+func Scan(ctx context.Context, target string, opts Options) (*sbom.AIUsage, error) {
 	root, err := filepath.Abs(target)
 	if err != nil {
 		return nil, err
 	}
-	rules, err := loadRules(context.Background(), opts)
+	rules, err := loadRules(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -109,13 +110,16 @@ func Scan(target string, opts Options) (*sbom.AIUsage, error) {
 	}
 	var findings []sbom.AIUsageFinding
 	if withMCP {
-		found, err := scanMCP(root, vulnerabilities(opts))
+		found, err := scanMCP(ctx, root, vulnerabilities(opts))
 		if err != nil {
 			return nil, fmt.Errorf("aiusage: mcp: %w", err)
 		}
 		findings = append(findings, found...)
 	}
 	for _, lang := range langs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		found, err := scanLanguage(root, lang, opts)
 		if err != nil {
 			return nil, fmt.Errorf("aiusage: %s: %w", lang, err)
@@ -164,12 +168,12 @@ func selectLanguages(opts Options) ([]string, bool, error) {
 
 // scanMCP reports the MCP servers under root. A failed verdict lookup leaves every verdict
 // unknown and is only logged: the inventory stands without it.
-func scanMCP(root string, api scanoss.VulnerabilityAPI) ([]sbom.AIUsageFinding, error) {
+func scanMCP(ctx context.Context, root string, api scanoss.VulnerabilityAPI) ([]sbom.AIUsageFinding, error) {
 	servers, err := mcp.Find(root)
 	if err != nil {
 		return nil, err
 	}
-	verdicts, err := mcp.Judge(context.Background(), api, servers)
+	verdicts, err := mcp.Judge(ctx, api, servers)
 	if err != nil {
 		slog.Warn("MCP server verdicts unavailable; every verdict is unknown", "err", err)
 	}

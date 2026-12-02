@@ -446,7 +446,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		opts.Reachability, _ = cmd.Flags().GetBool("reachability")
-		if ai, err = aiusage.Scan(targetPath, opts); err != nil {
+		if ai, err = aiusage.Scan(cmd.Context(), targetPath, opts); err != nil {
 			return aiScanError(err)
 		}
 	}
