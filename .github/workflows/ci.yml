@@ -91,6 +91,36 @@ jobs:
           ./scanoss-cli --version
           ./scanoss-cli wfp cmd/scanoss-cli/main.go
 
+  cyclonedx:
+    name: CycloneDX schema
+    runs-on: ubuntu-latest
+    env:
+      # Official CycloneDX CLI, pinned and checked: it only runs here, it is not vendored or shipped.
+      CYCLONEDX_CLI_VERSION: v0.33.1
+      CYCLONEDX_CLI_SHA256: bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build scanoss-cli
+        run: go build -o scanoss-cli ./cmd/scanoss-cli
+
+      - name: Install cyclonedx-cli
+        run: |
+          curl -fsSL -o cyclonedx "https://github.com/CycloneDX/cyclonedx-cli/releases/download/${CYCLONEDX_CLI_VERSION}/cyclonedx-linux-x64"
+          echo "${CYCLONEDX_CLI_SHA256}  cyclonedx" | sha256sum -c -
+          chmod +x cyclonedx
+          ./cyclonedx --version
+
+      - name: Validate the CycloneDX output
+        run: scripts/validate-cyclonedx.sh ./scanoss-cli ./cyclonedx
+
   build-and-test-libscanoss:
     name: Build and Test libscanoss
     runs-on: ${{ matrix.os }}
