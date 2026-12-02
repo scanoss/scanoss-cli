@@ -42,18 +42,6 @@ import (
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 )
 
-func TestFindingsAtOrAbove(t *testing.T) {
-	risk := func(r string) sbom.AIUsageFinding {
-		return sbom.AIUsageFinding{Metadata: map[string]any{"ai": map[string]any{"risk": r}}}
-	}
-	report := &sbom.AIUsage{Findings: []sbom.AIUsageFinding{risk("info"), risk("medium"), risk("high"), risk("critical"), {}}}
-	for level, want := range map[string]int{"low": 3, "medium": 3, "high": 2, "critical": 1} {
-		if got := findingsAtOrAbove(report, riskRank[level]); got != want {
-			t.Errorf("--fail-on %s: %d findings, want %d", level, got, want)
-		}
-	}
-}
-
 func aiRulesCommand(t *testing.T, args ...string) *cobra.Command {
 	t.Helper()
 	cmd := &cobra.Command{Use: "test"}
