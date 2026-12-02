@@ -179,21 +179,15 @@ func scanMCP(ctx context.Context, root string, api scanoss.VulnerabilityAPI) ([]
 	if err != nil {
 		return nil, err
 	}
-	checkable := 0
-	for _, s := range servers {
-		if s.Package != "" {
-			checkable++
-		}
-	}
 	if api == nil {
-		if checkable > 0 {
-			slog.Warn("MCP server verdicts not checked: no API key; they are reported as unknown", "servers", checkable)
+		if n := mcp.Checkable(servers); n > 0 {
+			slog.Warn("MCP server verdicts not checked: no API key; they are reported as unknown", "servers", n)
 		}
 		return mcp.Findings(servers, nil), nil
 	}
 	verdicts, err := mcp.Judge(ctx, api, servers)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w (%d MCP servers could not be checked)", ErrVerdictsUnavailable, err, checkable)
+		return nil, fmt.Errorf("%w: %w (%d MCP servers could not be checked)", ErrVerdictsUnavailable, err, mcp.Checkable(servers))
 	}
 	return mcp.Findings(servers, verdicts), nil
 }

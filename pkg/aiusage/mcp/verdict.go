@@ -64,6 +64,17 @@ var unresolved = map[string]bool{
 	string(scanossapi.InfoCodeVERSIONNOTFOUND):   true,
 }
 
+// Checkable counts the servers whose package the vulnerabilities API can be asked about.
+func Checkable(servers []Server) int {
+	n := 0
+	for _, s := range servers {
+		if _, ok := component(s); ok {
+			n++
+		}
+	}
+	return n
+}
+
 // Judge looks up every server's package in one batched call and returns a verdict per server, in
 // order. A server with no package is unknown. When the lookup fails every server is unknown and
 // the error is returned for the caller to report.

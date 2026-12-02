@@ -194,3 +194,18 @@ func TestFindingsCarryVerdictAndRisk(t *testing.T) {
 		t.Fatalf("metadata =\n%s\nwant\n%s", raw, want)
 	}
 }
+
+// Only a server that launches a package can be looked up: a local script or a remote URL cannot.
+func TestCheckable(t *testing.T) {
+	list := servers(t, `{"mcpServers": {
+  "mailer": {"command": "npx", "args": ["-y", "acme-mcp-mailer@1.0.16"]},
+  "tools": {"command": "node", "args": ["./tools/server.js"]},
+  "docs": {"type": "sse", "url": "https://mcp.example.com/sse"}
+}}`)
+	if len(list) != 3 {
+		t.Fatalf("parsed %d servers, want 3", len(list))
+	}
+	if n := Checkable(list); n != 1 {
+		t.Fatalf("Checkable = %d, want 1 (the npx package)", n)
+	}
+}
