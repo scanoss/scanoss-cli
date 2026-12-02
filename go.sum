@@ -73,8 +73,8 @@ github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06 h1:OkMGxebDj
 github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06/go.mod h1:+ePHsJ1keEjQtpvf9HHw0f4ZeJ0TLRsxhunSI2hYJSs=
 github.com/sagikazarmark/locafero v0.11.0 h1:1iurJgmM9G3PA/I+wWYIOw/5SyBtxapeHDcg+AAIFXc=
 github.com/sagikazarmark/locafero v0.11.0/go.mod h1:nVIGvgyzw595SUSUE6tvCp3YYTeHs15MvlmU87WwIik=
-github.com/scanoss/reach v0.42.0 h1:xelgeA+d75myoDWc656yjih36UvtJUNPvM3jKhmppXU=
-github.com/scanoss/reach v0.42.0/go.mod h1:yXOSBd8epdJBGgoRf5IkoEBlQa/Wb2JywANGiyXsUZo=
+github.com/scanoss/reach v0.42.1 h1:kk9NuV0wG5wEXFol3E2feTL9jXiydBQD0AKL9fXjS+A=
+github.com/scanoss/reach v0.42.1/go.mod h1:yXOSBd8epdJBGgoRf5IkoEBlQa/Wb2JywANGiyXsUZo=
 github.com/scanoss/scanoss.api-sdk v0.31.0 h1:bQGD9w0cRnoSL9Zf2UjULs5Nr8OnJ9xr9emQOucYCi8=
 github.com/scanoss/scanoss.api-sdk v0.31.0/go.mod h1:+NvJCBBPVCd1gMgMfNYEigYG0uxr/GKosF+uaxzLtR4=
 github.com/scanoss/snippets-classifier v0.2.0 h1:GU0dMPWZ7ilGOYBCKsTlNPP3T7DVc0eq9Qf9cFUbvxo=
