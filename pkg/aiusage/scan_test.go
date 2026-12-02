@@ -170,3 +170,31 @@ func TestScanKeepsMCPServersOnTheSameLine(t *testing.T) {
 		t.Fatalf("servers = %v, summary %+v; want both", names, report.Summary)
 	}
 }
+
+// With an API key, MCP servers whose verdicts cannot be looked up leave the scan without a result;
+// without one, nothing is asked and their verdicts are unknown.
+func TestScanMCPVerdictsLookup(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	opts := Options{RulesDir: "testdata/rules", Languages: []string{"json"},
+		API: scanoss.Config{APIURL: srv.URL, APIKey: "test-key", MaxRetries: -1}}
+	if _, err := Scan(context.Background(), "testdata/agent", opts); !errors.Is(err, ErrVerdictsUnavailable) {
+		t.Fatalf("failed lookup with a key: err = %v, want %v", err, ErrVerdictsUnavailable)
+	}
+
+	opts.API.APIKey = ""
+	report, err := Scan(context.Background(), "testdata/agent", opts)
+	if err != nil {
+		t.Fatalf("no key: %v", err)
+	}
+	if len(report.Findings) == 0 {
+		t.Fatal("no key: want the MCP servers reported")
+	}
+	for _, f := range report.Findings {
+		if v := f.Metadata.AI.Verdict; v == nil || v.Status != "unknown" {
+			t.Fatalf("no key: verdict %+v, want unknown", v)
+		}
+	}
+}
