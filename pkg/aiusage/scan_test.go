@@ -25,6 +25,7 @@ package aiusage
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -69,14 +70,23 @@ func TestScanRejectsUnknownLanguage(t *testing.T) {
 	}
 }
 
-// A language without cards scans nothing rather than failing.
-func TestScanSkipsLanguagesWithoutCards(t *testing.T) {
-	report, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"typescript"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(report.Findings) != 0 {
-		t.Fatalf("got %d findings, want none", len(report.Findings))
+// Languages with no cards at all leave nothing scanned, so the run has no rules; a language without
+// cards beside one that has them is skipped.
+func TestScanWithoutCardsForTheRequestedLanguages(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		opts  Options
+		fails bool
+	}{
+		{"language without cards", Options{RulesDir: "testdata/rules", Languages: []string{"typescript"}}, true},
+		{"missing rules directory", Options{RulesDir: "testdata/no-such-rules"}, true},
+		{"one language with cards", Options{RulesDir: "testdata/rules", Languages: []string{"typescript", "python"}}, false},
+		{"MCP configs only", Options{RulesDir: "testdata/no-such-rules", Languages: []string{"json"}}, false},
+	} {
+		_, err := Scan(context.Background(), "testdata/project", tc.opts)
+		if tc.fails != errors.Is(err, ErrRulesUnavailable) || (!tc.fails && err != nil) {
+			t.Errorf("%s: err = %v, want rules unavailable: %v", tc.name, err, tc.fails)
+		}
 	}
 }
 

@@ -138,6 +138,7 @@ func Scan(ctx context.Context, target string, opts Options) (*sbom.AIUsage, erro
 func selectLanguages(opts Options) ([]string, bool, error) {
 	seen := map[string]bool{}
 	var out []string
+	cardsAsked := len(opts.Languages) == 0
 	add := func(cards string) {
 		if !seen[cards] && isDir(filepath.Join(opts.RulesDir, cards)) {
 			seen[cards] = true
@@ -160,7 +161,12 @@ func selectLanguages(opts Options) ([]string, bool, error) {
 		if !ok {
 			return nil, false, fmt.Errorf("aiusage: unsupported language %q (want python, javascript, typescript or json)", name)
 		}
+		cardsAsked = true
 		add(l.cards)
+	}
+	// A scan of source code with no card to match would report nothing as if the code were clean.
+	if cardsAsked && len(out) == 0 {
+		return nil, false, fmt.Errorf("%w: no AI rule cards for the requested languages in %s", ErrRulesUnavailable, opts.RulesDir)
 	}
 	sort.Strings(out)
 	return out, withMCP, nil
