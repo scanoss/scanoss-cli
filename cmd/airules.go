@@ -24,10 +24,8 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -36,14 +34,10 @@ import (
 
 	"github.com/scanoss/scanoss.go/pkg/aiusage"
 	"github.com/scanoss/scanoss.go/pkg/rulesets"
-	"github.com/scanoss/scanoss.go/pkg/sbom"
-	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
 // AI rulesets the API serves. Every one needs an API key: no AI rules are published.
 const (
-	aiRulesDomain      = "ai"
-	aiRulesRef         = "ai@latest"
 	aiRulesFlagHelp    = "AI ruleset to download, name@version (default: ai@latest; needs an API key)"
 	noRemoteRulesUsage = "Do not download AI rules; needs --rules-dir"
 )
@@ -81,76 +75,38 @@ func parseAge(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// aiRules are the rules a run matches: a local directory, or a downloaded ruleset unpacked into a
-// private directory that close removes.
-type aiRules struct {
-	dir   string
-	info  []sbom.AIRuleset
-	close func()
-}
-
-// resolveAIRules returns the AI rules a command runs with: --rules-dir when given, else the
-// ruleset the API serves for the key. Rules that cannot be had end the run with exit code 3.
-func resolveAIRules(cmd *cobra.Command) (*aiRules, error) {
-	if dir, _ := cmd.Flags().GetString("rules-dir"); dir != "" {
-		return &aiRules{dir: dir, info: []sbom.AIRuleset{aiusage.LocalRuleset(dir)}, close: func() {}}, nil
-	}
-	if noRemote, _ := cmd.Flags().GetBool("no-remote-rules"); noRemote {
-		return nil, &exitError{code: rulesets.ExitCode, err: errors.New("no AI rules: --no-remote-rules needs --rules-dir")}
+// aiRulesOptions returns the scan options that choose where AI rules come from: --rules-dir when
+// given, else the ruleset the API serves for the key.
+func aiRulesOptions(cmd *cobra.Command) (aiusage.Options, error) {
+	dir, _ := cmd.Flags().GetString("rules-dir")
+	if noRemote, _ := cmd.Flags().GetBool("no-remote-rules"); noRemote && dir == "" {
+		return aiusage.Options{}, &exitError{code: rulesets.ExitCode, err: errors.New("no AI rules: --no-remote-rules needs --rules-dir")}
 	}
 	cfg, err := apiConfig(cmd)
 	if err != nil {
-		return nil, err
+		return aiusage.Options{}, err
 	}
-	if cfg.APIKey == "" {
-		return nil, &exitError{code: rulesets.ExitCode, err: errAPIKeyRequired}
-	}
-	ref, _ := cmd.Flags().GetString("ruleset")
-	if ref == "" {
-		ref = aiRulesRef
-	}
-	name, version, err := rulesets.ParseRef(ref)
-	if err != nil {
-		return nil, err
-	}
-	hc, err := scanoss.NewHTTPClient(cfg)
-	if err != nil {
-		return nil, err
-	}
+	ruleset, _ := cmd.Flags().GetString("ruleset")
 	noCache, _ := cmd.Flags().GetBool("no-cache")
 	strict, _ := cmd.Flags().GetBool("strict")
 	ageFlag, _ := cmd.Flags().GetString("max-stale-age")
 	maxStale, err := parseAge(ageFlag)
 	if err != nil {
-		return nil, fmt.Errorf("--max-stale-age: %w", err)
+		return aiusage.Options{}, fmt.Errorf("--max-stale-age: %w", err)
 	}
 	if maxStale > rulesets.MaxStaleLimit {
-		return nil, fmt.Errorf("--max-stale-age %s: at most 90d", ageFlag)
+		return aiusage.Options{}, fmt.Errorf("--max-stale-age %s: at most 90d", ageFlag)
 	}
-	client, err := rulesets.New(rulesets.Options{Domain: aiRulesDomain, APIURL: cfg.APIURL, APIKey: cfg.APIKey, HTTPClient: hc,
-		NoCache: noCache, MaxStale: maxStale, Strict: strict})
-	if err != nil {
-		return nil, err
-	}
-	rs, err := client.Fetch(context.Background(), name, version)
-	if err != nil {
-		if errors.Is(err, rulesets.ErrUnavailable) {
-			return nil, &exitError{code: rulesets.ExitCode, err: err}
-		}
-		return nil, err
-	}
-	slog.Info("AI rules", "name", rs.Name, "version", rs.Version, "from", rs.Source)
-	return &aiRules{dir: rs.Dir, info: []sbom.AIRuleset{remoteRuleset(rs)}, close: func() { _ = rs.Close() }}, nil
+	return aiusage.Options{RulesDir: dir, API: cfg, Ruleset: ruleset, NoCache: noCache, MaxStale: maxStale, Strict: strict}, nil
 }
 
-// remoteRuleset reports a ruleset the API served. Whether it came from the cache is left to the
-// log, so two identical runs give identical output.
-func remoteRuleset(rs *rulesets.Ruleset) sbom.AIRuleset {
-	return sbom.AIRuleset{
-		Source:         sbom.AIRulesRemote,
-		Name:           rs.Name,
-		Version:        rs.Version,
-		ChecksumSHA256: rs.Lease.PayloadSHA256,
-		Lease:          &sbom.AIRulesetLease{ExpiresAt: rs.Lease.ExpiresAt, SigningKeyID: rs.Lease.SigningKeyID},
+// aiScanError ends a run that has no AI rules with exit code 3.
+func aiScanError(err error) error {
+	switch {
+	case errors.Is(err, aiusage.ErrAPIKeyRequired):
+		return &exitError{code: rulesets.ExitCode, err: errAPIKeyRequired}
+	case errors.Is(err, aiusage.ErrRulesUnavailable):
+		return &exitError{code: rulesets.ExitCode, err: err}
 	}
+	return err
 }

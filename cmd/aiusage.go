@@ -24,19 +24,16 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
 
-	scanossapi "github.com/scanoss/scanoss.api-sdk"
 	"github.com/spf13/cobra"
 
 	"github.com/scanoss/scanoss.go/internal/config"
 	"github.com/scanoss/scanoss.go/internal/output"
 	"github.com/scanoss/scanoss.go/pkg/aiusage"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
-	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
 var aiUsageCmd = &cobra.Command{
@@ -105,14 +102,14 @@ func runAIUsage(cmd *cobra.Command, args []string) error {
 	withReachability, _ := cmd.Flags().GetBool("reachability")
 	outputFile, _ := cmd.Flags().GetString("output")
 
-	rules, err := resolveAIRules(cmd)
+	opts, err := aiRulesOptions(cmd)
 	if err != nil {
 		return err
 	}
-	defer rules.close()
-	report, err := aiusage.Scan(args[0], aiusage.Options{RulesDir: rules.dir, Rules: rules.info, Languages: languages, IncludeTests: includeTests, Reachability: withReachability, Vulnerabilities: mcpVulnerabilities(cmd)})
+	opts.Languages, opts.IncludeTests, opts.Reachability = languages, includeTests, withReachability
+	report, err := aiusage.Scan(args[0], opts)
 	if err != nil {
-		return err
+		return aiScanError(err)
 	}
 	project := args[0]
 	if abs, err := filepath.Abs(args[0]); err == nil {
@@ -170,26 +167,4 @@ func findingsAtOrAbove(report *sbom.AIUsage, threshold int) int {
 		}
 	}
 	return n
-}
-
-// mcpVulnerabilities returns the client MCP verdicts are looked up with. When none can be built,
-// every lookup fails with the reason, so the run goes on with unknown verdicts.
-func mcpVulnerabilities(cmd *cobra.Command) scanoss.VulnerabilityAPI {
-	cfg, err := apiConfig(cmd)
-	if err == nil {
-		var client *scanoss.Client
-		if client, err = scanoss.New(cfg); err == nil {
-			return client.Vulnerabilities
-		}
-	}
-	return unavailableVulnerabilities{err: err}
-}
-
-type unavailableVulnerabilities struct {
-	scanoss.VulnerabilityAPI
-	err error
-}
-
-func (u unavailableVulnerabilities) Components(context.Context, []scanoss.Component, ...scanoss.DecorateOption) (*scanossapi.VulnerabilitiesResponse, error) {
-	return nil, u.err
 }

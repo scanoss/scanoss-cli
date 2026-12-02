@@ -108,9 +108,9 @@ func resolveModel(filled, rule map[string]any, constants []string) {
 	filled["model_resolution"] = ModelUnresolved
 }
 
-// LocalRuleset reports a --rules-dir as crypto-finder reports local rules: its checksum hashes
+// localRuleset reports a --rules-dir as crypto-finder reports local rules: its checksum hashes
 // every card file, length-prefixed, in path order, so the same files give the same checksum.
-func LocalRuleset(dir string) sbom.AIRuleset {
+func localRuleset(dir string) sbom.AIRuleset {
 	info := sbom.AIRuleset{Source: sbom.AIRulesLocal}
 	var paths []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {

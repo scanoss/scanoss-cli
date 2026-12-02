@@ -80,20 +80,20 @@ func TestLocalRuleset(t *testing.T) {
 	}
 	write("python/a/rules.cards", "format: scanoss-cards/3\n")
 	write("javascript/b/rules.cards", "format: scanoss-cards/3\nrules: {}\n")
-	first := LocalRuleset(dir)
+	first := localRuleset(dir)
 	if first.Source != "local" || len(first.ChecksumSHA256) != 64 || first.Name != "" || first.Lease != nil {
 		t.Fatalf("got %+v", first)
 	}
 	write("python/a/rules.marks", "format: scanoss-marks/1\n")
 	write("python/a/tests/a.test.py", "print(1)\n")
-	if got := LocalRuleset(dir); got != first {
+	if got := localRuleset(dir); got != first {
 		t.Errorf("files that are not cards changed the checksum: %+v", got)
 	}
 	write("python/a/rules.cards", "format: scanoss-cards/3\nrules: {}\n")
-	if got := LocalRuleset(dir); got.ChecksumSHA256 == first.ChecksumSHA256 {
+	if got := localRuleset(dir); got.ChecksumSHA256 == first.ChecksumSHA256 {
 		t.Error("a changed card kept the checksum")
 	}
-	if got := LocalRuleset(filepath.Join(dir, "none")); got.Source != "local" || got.ChecksumSHA256 != "" {
+	if got := localRuleset(filepath.Join(dir, "none")); got.Source != "local" || got.ChecksumSHA256 != "" {
 		t.Errorf("missing dir: got %+v", got)
 	}
 }
