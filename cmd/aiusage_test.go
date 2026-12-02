@@ -63,6 +63,10 @@ func TestAIRulesOptions(t *testing.T) {
 	if err != nil || opts.RulesDir != "some/dir" || opts.Ruleset != "ai@v0.0.4" || !opts.NoCache || !opts.Strict || opts.MaxStale != 14*24*time.Hour {
 		t.Fatalf("options = %+v, %v", opts, err)
 	}
+	// 0 refuses an expired cached ruleset, as in crypto-finder.
+	if opts, err := aiRulesOptions(aiRulesCommand(t, "--max-stale-age", "0")); err != nil || !opts.Strict {
+		t.Fatalf("--max-stale-age 0: options = %+v, %v; want strict", opts, err)
+	}
 	_, err = aiRulesOptions(aiRulesCommand(t, "--no-remote-rules"))
 	var exit *exitError
 	if !errors.As(err, &exit) || exit.code != 3 {

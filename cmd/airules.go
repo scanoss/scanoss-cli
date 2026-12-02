@@ -51,7 +51,7 @@ func addAIRulesFlags(cmd *cobra.Command) {
 	fs.String("ruleset", "", aiRulesFlagHelp)
 	fs.Bool("no-remote-rules", false, noRemoteRulesUsage)
 	fs.Bool("no-cache", false, "Download the ruleset again and refresh the cache")
-	fs.String("max-stale-age", "30d", "Oldest cached ruleset to use when the API is unreachable (e.g. 30d, 2w, 720h; at most 90d)")
+	fs.String("max-stale-age", "30d", "Oldest cached ruleset to use when the API is unreachable (e.g. 30d, 2w, 720h; at most 90d; 0 never uses an expired one)")
 	fs.Bool("strict", false, "Fail when the API is unreachable instead of using an expired cached ruleset")
 }
 
@@ -97,6 +97,8 @@ func aiRulesOptions(cmd *cobra.Command) (aiusage.Options, error) {
 	if maxStale > rulesets.MaxStaleLimit {
 		return aiusage.Options{}, fmt.Errorf("--max-stale-age %s: at most 90d", ageFlag)
 	}
+	// 0 refuses any expired cached ruleset, as in crypto-finder: that is --strict.
+	strict = strict || maxStale == 0
 	return aiusage.Options{RulesDir: dir, API: cfg, Ruleset: ruleset, NoCache: noCache, MaxStale: maxStale, Strict: strict}, nil
 }
 
