@@ -32,6 +32,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -146,5 +147,50 @@ func TestParseAge(t *testing.T) {
 		if _, err := parseAge(in); err == nil {
 			t.Errorf("parseAge(%q) accepted", in)
 		}
+	}
+}
+
+// ai-usage and scan --include ai report the same ai_usage for the same tree, rules and reachability.
+func TestAIUsageAndScanReportTheSameAIUsage(t *testing.T) {
+	var rec scanRequests
+	srv := rec.server(t)
+	project, rules := "../pkg/aiusage/testdata/webapp", "../pkg/aiusage/testdata/rules"
+	read := func(path string) json.RawMessage {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			AIUsage json.RawMessage `json:"ai_usage"`
+		}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.AIUsage
+	}
+
+	usageOut := filepath.Join(t.TempDir(), "ai-usage.json")
+	if _, _, err := runBare(t, "ai-usage", project, "--rules-dir", rules, "--api-url", srv.URL, "--api-key", "test", "--output", usageOut); err != nil {
+		t.Fatal(err)
+	}
+	scanOut := filepath.Join(t.TempDir(), "scan.json")
+	if _, _, err := runBare(t, "scan", project, "--include", "ai", "--reachability", "--rules-dir", rules,
+		"--api-url", srv.URL, "--api-key", "test", "--output", scanOut, "--poll-interval", "10ms"); err != nil {
+		t.Fatal(err)
+	}
+	fromUsage, fromScan := read(usageOut), read(scanOut)
+	if len(fromUsage) == 0 || string(fromUsage) == "null" {
+		t.Fatal("ai-usage wrote no ai_usage section")
+	}
+	var a, b any
+	if err := json.Unmarshal(fromUsage, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fromScan, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("ai_usage differs:\nai-usage: %s\nscan:     %s", fromUsage, fromScan)
 	}
 }
