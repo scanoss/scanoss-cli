@@ -47,6 +47,9 @@ var (
 	ErrRulesUnavailable = rulesets.ErrUnavailable
 	// ErrAPIKeyRequired is a scan with neither a rules directory nor an API key to lease rules with.
 	ErrAPIKeyRequired = fmt.Errorf("%w: API key required", ErrRulesUnavailable)
+	// ErrVerdictsUnavailable is a scan whose MCP servers could not be checked with the API key it
+	// has: their verdicts are unknown, so the scan has no result.
+	ErrVerdictsUnavailable = errors.New("MCP server verdicts unavailable")
 )
 
 // ruleSource is the directory a scan matches cards from and the ruleset it reports.
@@ -102,15 +105,15 @@ func remoteRuleset(rs *rulesets.Ruleset) sbom.AIRuleset {
 	}
 }
 
-// vulnerabilities returns the client MCP verdicts are looked up with. Without a key or an API URL
-// there is none to ask, and when none can be built every lookup fails with the reason, so the
-// scan goes on with unknown verdicts.
+// vulnerabilities returns the client MCP verdicts are looked up with, or nil without an API key:
+// then nothing is asked and every verdict stays unknown. A client that cannot be built fails every
+// lookup with the reason.
 func vulnerabilities(opts Options) scanoss.VulnerabilityAPI {
 	if opts.Vulnerabilities != nil {
 		return opts.Vulnerabilities
 	}
-	if opts.API.APIKey == "" && opts.API.APIURL == "" {
-		return unavailableVulnerabilities{err: errors.New("no API key")}
+	if opts.API.APIKey == "" {
+		return nil
 	}
 	client, err := scanoss.New(opts.API)
 	if err != nil {

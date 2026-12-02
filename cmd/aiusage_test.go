@@ -198,3 +198,22 @@ func TestAIUsageAndScanReportTheSameAIUsage(t *testing.T) {
 		t.Fatalf("ai_usage differs:\nai-usage: %s\nscan:     %s", fromUsage, fromScan)
 	}
 }
+
+// With an API key, MCP servers the vulnerabilities API cannot check end the run with exit code 1
+// and no report, rather than a report that reads as clean.
+func TestAIUsageFailsWhenMCPVerdictsCannotBeChecked(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "invalid key", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	out := filepath.Join(t.TempDir(), "ai.json")
+	_, _, err := runBare(t, "ai-usage", "../pkg/aiusage/testdata/agent", "--rules-dir", "../pkg/aiusage/testdata/rules",
+		"--languages", "json", "--api-url", srv.URL, "--api-key", "test-key", "--output", out)
+	var exit *exitError
+	if err == nil || errors.As(err, &exit) || !errors.Is(err, aiusage.ErrVerdictsUnavailable) {
+		t.Fatalf("err = %v, want exit code 1 with %v", err, aiusage.ErrVerdictsUnavailable)
+	}
+	if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+		t.Fatalf("%s was written: %v", out, statErr)
+	}
+}

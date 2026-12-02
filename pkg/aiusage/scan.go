@@ -172,16 +172,28 @@ func selectLanguages(opts Options) ([]string, bool, error) {
 	return out, withMCP, nil
 }
 
-// scanMCP reports the MCP servers under root. A failed verdict lookup leaves every verdict
-// unknown and is only logged: the inventory stands without it.
+// scanMCP reports the MCP servers under root. Without an API client their verdicts stay unknown,
+// with a warning; a lookup that fails ends the scan, since an unchecked server would read as clean.
 func scanMCP(ctx context.Context, root string, api scanoss.VulnerabilityAPI) ([]sbom.AIUsageFinding, error) {
 	servers, err := mcp.Find(root)
 	if err != nil {
 		return nil, err
 	}
+	checkable := 0
+	for _, s := range servers {
+		if s.Package != "" {
+			checkable++
+		}
+	}
+	if api == nil {
+		if checkable > 0 {
+			slog.Warn("MCP server verdicts not checked: no API key; they are reported as unknown", "servers", checkable)
+		}
+		return mcp.Findings(servers, nil), nil
+	}
 	verdicts, err := mcp.Judge(ctx, api, servers)
 	if err != nil {
-		slog.Warn("MCP server verdicts unavailable; every verdict is unknown", "err", err)
+		return nil, fmt.Errorf("%w: %w (%d MCP servers could not be checked)", ErrVerdictsUnavailable, err, checkable)
 	}
 	return mcp.Findings(servers, verdicts), nil
 }
