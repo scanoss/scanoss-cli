@@ -282,7 +282,10 @@ func newReport(rules []sbom.AIRuleset, findings []sbom.AIUsageFinding) *sbom.AIU
 		if a.Line != b.Line {
 			return a.Line < b.Line
 		}
-		return a.RuleID < b.RuleID
+		if a.RuleID != b.RuleID {
+			return a.RuleID < b.RuleID
+		}
+		return mcpServerName(a) < mcpServerName(b)
 	})
 	out := &sbom.AIUsage{
 		Format:       sbom.AIUsageFormat,
@@ -292,7 +295,9 @@ func newReport(rules []sbom.AIRuleset, findings []sbom.AIUsageFinding) *sbom.AIU
 		Findings:     []sbom.AIUsageFinding{},
 	}
 	for i, f := range findings {
-		if i > 0 && f.RuleID == findings[i-1].RuleID && f.File == findings[i-1].File && f.Line == findings[i-1].Line {
+		// Servers of a minified config share a line: each is its own finding.
+		if prev := findings[max(i-1, 0)]; i > 0 && f.RuleID == prev.RuleID && f.File == prev.File && f.Line == prev.Line &&
+			mcpServerName(f) == mcpServerName(prev) {
 			continue
 		}
 		out.Findings = append(out.Findings, f)
@@ -303,6 +308,14 @@ func newReport(rules []sbom.AIRuleset, findings []sbom.AIUsageFinding) *sbom.AIU
 		}
 	}
 	return out
+}
+
+// mcpServerName is the MCP server a finding reports, "" for any other finding.
+func mcpServerName(f sbom.AIUsageFinding) string {
+	if f.Metadata.AI.MCP == nil {
+		return ""
+	}
+	return f.Metadata.AI.MCP.Name
 }
 
 func isDir(path string) bool {
