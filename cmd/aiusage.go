@@ -93,8 +93,8 @@ func runAIUsage(cmd *cobra.Command, args []string) error {
 		return usageError(cmd, "unsupported --format %q for ai-usage (want raw or cyclonedx)", format)
 	}
 	failOn, _ := cmd.Flags().GetString("fail-on")
-	threshold, ok := riskRank[strings.ToLower(failOn)]
-	if failOn != "" && (!ok || threshold == riskRank["info"]) {
+	threshold, err := aiusage.ParseRisk(failOn)
+	if failOn != "" && (err != nil || threshold == aiusage.RiskInfo) {
 		return usageError(cmd, "unsupported --fail-on %q (want critical, high, medium or low)", failOn)
 	}
 	languages, _ := cmd.Flags().GetStringSlice("languages")
@@ -115,7 +115,7 @@ func runAIUsage(cmd *cobra.Command, args []string) error {
 	if abs, err := filepath.Abs(args[0]); err == nil {
 		project = filepath.Base(abs)
 	}
-	out, err := renderAIUsage(report, format, project)
+	out, err := aiusage.Render(report, aiusage.Format(format), project)
 	if err != nil {
 		return err
 	}
@@ -128,43 +128,9 @@ func runAIUsage(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if failOn != "" {
-		if n := findingsAtOrAbove(report, threshold); n > 0 {
+		if n := aiusage.CountAtOrAbove(report, threshold); n > 0 {
 			return &exitError{code: 2, err: fmt.Errorf("ai-usage: %d finding(s) at or above %s risk", n, strings.ToLower(failOn))}
 		}
 	}
 	return nil
-}
-
-// renderAIUsage renders a report as a raw document or a CycloneDX AIBOM.
-func renderAIUsage(report *sbom.AIUsage, format, project string) (string, error) {
-	if format == string(sbom.FormatCycloneDX) {
-		out, err := sbom.Generate(sbom.Inventory{}, sbom.FormatCycloneDX, sbom.WithProjectName(project), sbom.WithAIUsage(report))
-		if err != nil {
-			return "", fmt.Errorf("error generating cyclonedx output: %w", err)
-		}
-		return out, nil
-	}
-	doc := sbom.NewRawDocument(sbom.Inventory{}, sbom.RawMetadata{Tool: config.AppName, ToolVersion: config.AppVersion, Project: project})
-	doc.AIUsage = report
-	raw, err := doc.Marshal()
-	if err != nil {
-		return "", fmt.Errorf("error encoding results: %w", err)
-	}
-	return raw, nil
-}
-
-// riskRank orders the risks a finding can carry.
-var riskRank = map[string]int{"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
-
-// findingsAtOrAbove counts the findings whose risk ranks at least threshold.
-func findingsAtOrAbove(report *sbom.AIUsage, threshold int) int {
-	n := 0
-	for _, f := range report.Findings {
-		meta, _ := f.Metadata[aiusage.MetadataKey].(map[string]any)
-		risk, _ := meta["risk"].(string)
-		if rank, ok := riskRank[strings.ToLower(risk)]; ok && rank >= threshold {
-			n++
-		}
-	}
-	return n
 }
