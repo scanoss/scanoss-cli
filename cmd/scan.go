@@ -438,6 +438,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if _, err := os.Stat(targetPath); err != nil {
 		return fmt.Errorf("error accessing path: %w", err)
 	}
+	ctx, cancel := createCancellableContext()
+	defer cancel()
+
 	// AI usage is found before the scan, so a run without AI rules fails before uploading.
 	var ai *sbom.AIUsage
 	if layers.Has(LayerAI) {
@@ -446,7 +449,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		opts.Reachability, _ = cmd.Flags().GetBool("reachability")
-		if ai, err = aiusage.Scan(cmd.Context(), targetPath, opts); err != nil {
+		if ai, err = aiusage.Scan(ctx, targetPath, opts); err != nil {
 			return aiScanError(err)
 		}
 	}
@@ -489,9 +492,6 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-
-	ctx, cancel := createCancellableContext()
-	defer cancel()
 
 	// The profile says which rules apply; the flags say what the user asked for. The
 	// two stages get their own, built from the same flags: the manifest stage is not the

@@ -107,7 +107,10 @@ func runAIUsage(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	opts.Languages, opts.IncludeTests, opts.Reachability = languages, includeTests, withReachability
-	report, err := aiusage.Scan(cmd.Context(), args[0], opts)
+	// Ctrl-C cancels the scan, so the unpacked rules are removed instead of left on disk.
+	ctx, cancel := createCancellableContext()
+	defer cancel()
+	report, err := aiusage.Scan(ctx, args[0], opts)
 	if err != nil {
 		return aiScanError(err)
 	}
