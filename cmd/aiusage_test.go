@@ -24,6 +24,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -74,7 +75,7 @@ func TestAIRulesOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = aiusage.Scan(t.TempDir(), opts)
+	_, err = aiusage.Scan(context.Background(), t.TempDir(), opts)
 	if err = aiScanError(err); !errors.As(err, &exit) || exit.code != 3 || !errors.Is(err, errAPIKeyRequired) {
 		t.Fatalf("no API key: %v, want exit code 3 and %v", err, errAPIKeyRequired)
 	}

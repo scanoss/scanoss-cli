@@ -24,6 +24,7 @@
 package aiusage
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -57,7 +58,7 @@ func TestParseRisk(t *testing.T) {
 
 // Render writes the raw document and the AIBOM the ai-usage command writes, and nothing else.
 func TestRender(t *testing.T) {
-	report, err := Scan("testdata/project", Options{RulesDir: "testdata/rules"})
+	report, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules"})
 	if err != nil {
 		t.Fatal(err)
 	}

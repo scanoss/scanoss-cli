@@ -107,7 +107,7 @@ func runAIUsage(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	opts.Languages, opts.IncludeTests, opts.Reachability = languages, includeTests, withReachability
-	report, err := aiusage.Scan(args[0], opts)
+	report, err := aiusage.Scan(cmd.Context(), args[0], opts)
 	if err != nil {
 		return aiScanError(err)
 	}
