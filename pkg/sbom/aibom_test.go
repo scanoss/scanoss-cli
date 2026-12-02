@@ -30,19 +30,20 @@ import (
 	cdx "github.com/CycloneDX/cyclonedx-go"
 )
 
-func aiFinding(rule, category, file string, line int, meta map[string]any) AIUsageFinding {
-	return AIUsageFinding{RuleID: rule, Category: category, File: file, Line: line, Reachability: AIReachable, Metadata: map[string]any{"ai": meta}}
+func aiFinding(rule, category, file string, line int, meta AIDetails) AIUsageFinding {
+	meta.Type = category
+	return AIUsageFinding{RuleID: rule, Category: category, File: file, Line: line, Reachability: AIReachable, Metadata: AIMetadata{AI: meta}}
 }
 
 // Providers become services, named models machine-learning-model components, and risks above
 // info vulnerabilities that affect them, or the project when they name no model or service.
 func TestCycloneDXRendersAIUsage(t *testing.T) {
 	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
-		aiFinding("ai.test.chat", "model_usage", "a.py", 3, map[string]any{"provider": "acme", "model": "m-1", "risk": "info"}),
-		aiFinding("ai.test.chat", "model_usage", "b.py", 7, map[string]any{"provider": "acme", "model": "m-1", "risk": "info"}),
-		aiFinding("ai.test.chat-unresolved", "model_usage", "c.py", 2, map[string]any{"provider": "acme", "risk": "info"}),
-		aiFinding("ai.test.load", "model_load", "d.py", 5, map[string]any{"provider": "huggingface", "model": "org/m", "risk": "high", "owasp": "LLM03", "cwe": []any{"CWE-94"}}),
-		aiFinding("ai.test.exec", "prompt_flow", "e.py", 9, map[string]any{"risk": "critical", "cwe": []any{"CWE-78"}}),
+		aiFinding("ai.test.chat", "model_usage", "a.py", 3, AIDetails{Provider: "acme", Model: "m-1", Risk: "info"}),
+		aiFinding("ai.test.chat", "model_usage", "b.py", 7, AIDetails{Provider: "acme", Model: "m-1", Risk: "info"}),
+		aiFinding("ai.test.chat-unresolved", "model_usage", "c.py", 2, AIDetails{Provider: "acme", Risk: "info"}),
+		aiFinding("ai.test.load", "model_load", "d.py", 5, AIDetails{Provider: "huggingface", Model: "org/m", Risk: "high", OWASP: "LLM03", CWE: []string{"CWE-94"}}),
+		aiFinding("ai.test.exec", "prompt_flow", "e.py", 9, AIDetails{Risk: "critical", CWE: []string{"CWE-78"}}),
 	}}
 	out, err := Generate(Inventory{}, FormatCycloneDX, WithProjectName("proj"), WithAIUsage(usage))
 	if err != nil {
@@ -77,17 +78,13 @@ func TestCycloneDXRendersAIUsage(t *testing.T) {
 	}
 }
 
-func mcpFinding(file string, line int, server map[string]any, status, risk string, ids ...string) AIUsageFinding {
-	verdict := map[string]any{"status": status, "source": "vulnerabilities-api"}
-	if len(ids) > 0 {
-		verdict["ids"] = ids
-	}
-	meta := map[string]any{"type": "mcp_server", "mcp": server, "verdict": verdict, "risk": risk}
+func mcpFinding(file string, line int, server AIMCPServer, status, risk string, ids ...string) AIUsageFinding {
+	meta := AIDetails{MCP: &server, Verdict: &AIMCPVerdict{Status: status, Source: "vulnerabilities-api", IDs: ids}, Risk: risk}
 	switch risk {
 	case "critical":
-		meta["owasp"], meta["cwe"] = "LLM03", []any{"CWE-506"}
+		meta.OWASP, meta.CWE = "LLM03", []string{"CWE-506"}
 	case "high":
-		meta["owasp"], meta["cwe"] = "LLM03", []any{"CWE-1395"}
+		meta.OWASP, meta.CWE = "LLM03", []string{"CWE-1395"}
 	}
 	f := aiFinding("ai.mcp.server-config", "mcp_server", file, line, meta)
 	f.Reachability = AINotApplicable
@@ -98,11 +95,11 @@ func mcpFinding(file string, line int, server map[string]any, status, risk strin
 // malicious or vulnerable server a vulnerability that keeps its id.
 func TestCycloneDXRendersMCPServers(t *testing.T) {
 	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
-		mcpFinding(".mcp.json", 3, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/acme-mcp-mailer@1.0.16", "pinned": true}, "malicious", "critical", "MAL-2025-0001"),
-		mcpFinding(".mcp.json", 4, map[string]any{"name": "charts", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/%40acme/mcp-charts", "pinned": false}, "unpinned", "low"),
-		mcpFinding(".mcp.json", 5, map[string]any{"name": "docs", "transport": "sse", "url": "https://mcp.example.com/sse", "pinned": false}, "unknown", "info"),
-		mcpFinding(".cursor/mcp.json", 2, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "npx", "package": "pkg:npm/acme-mcp-mailer@1.0.16", "pinned": true}, "malicious", "critical", "MAL-2025-0001"),
-		mcpFinding(".vscode/mcp.json", 2, map[string]any{"name": "mailer", "transport": "stdio", "launcher": "uvx", "package": "pkg:pypi/acme-mailer@2.0.0", "pinned": true}, "vulnerable", "high", "GHSA-aaaa-bbbb-cccc"),
+		mcpFinding(".mcp.json", 3, AIMCPServer{Name: "mailer", Transport: "stdio", Launcher: "npx", Package: "pkg:npm/acme-mcp-mailer@1.0.16", Pinned: true}, "malicious", "critical", "MAL-2025-0001"),
+		mcpFinding(".mcp.json", 4, AIMCPServer{Name: "charts", Transport: "stdio", Launcher: "npx", Package: "pkg:npm/%40acme/mcp-charts", Pinned: false}, "unpinned", "low"),
+		mcpFinding(".mcp.json", 5, AIMCPServer{Name: "docs", Transport: "sse", URL: "https://mcp.example.com/sse", Pinned: false}, "unknown", "info"),
+		mcpFinding(".cursor/mcp.json", 2, AIMCPServer{Name: "mailer", Transport: "stdio", Launcher: "npx", Package: "pkg:npm/acme-mcp-mailer@1.0.16", Pinned: true}, "malicious", "critical", "MAL-2025-0001"),
+		mcpFinding(".vscode/mcp.json", 2, AIMCPServer{Name: "mailer", Transport: "stdio", Launcher: "uvx", Package: "pkg:pypi/acme-mailer@2.0.0", Pinned: true}, "vulnerable", "high", "GHSA-aaaa-bbbb-cccc"),
 	}}
 	out, err := Generate(Inventory{}, FormatCycloneDX, WithProjectName("proj"), WithAIUsage(usage))
 	if err != nil {

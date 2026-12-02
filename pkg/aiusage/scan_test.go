@@ -50,11 +50,11 @@ func TestScanReportsTypedFindings(t *testing.T) {
 	if f.RuleID != "ai.test.acme-load-unsafe" || f.File != "app.py" || f.Line != 5 || f.Category != "model_load" || f.Tier != "open" {
 		t.Fatalf("finding = %+v", f)
 	}
-	meta, _ := f.Metadata[MetadataKey].(map[string]any)
-	if !reflect.DeepEqual(meta["cwe"], []any{"CWE-502"}) || meta["pinned"] != false || meta["risk"] != "high" {
+	meta := f.Metadata.AI
+	if !reflect.DeepEqual(meta.CWE, []string{"CWE-502"}) || meta.Extra["pinned"] != false || meta.Risk != "high" {
 		t.Fatalf("metadata = %#v, want typed cwe list and boolean", meta)
 	}
-	if _, repeated := meta["tier"]; repeated {
+	if _, repeated := meta.Extra["tier"]; repeated {
 		t.Fatalf("metadata repeats the tier: %#v", meta)
 	}
 	want := sbom.AIUsageSummary{Findings: 1, ByCategory: map[string]int{"model_load": 1}, ByRisk: map[string]int{"high": 1}}
@@ -115,8 +115,7 @@ func TestScanReportsMCPServers(t *testing.T) {
 	var statuses []string
 	for _, f := range report.Findings {
 		if f.Category == "mcp_server" {
-			ai := f.Metadata[MetadataKey].(map[string]any)
-			statuses = append(statuses, ai["verdict"].(map[string]any)["status"].(string))
+			statuses = append(statuses, f.Metadata.AI.Verdict.Status)
 		}
 	}
 	if !reflect.DeepEqual(statuses, []string{"malicious", "unpinned", "unknown"}) {

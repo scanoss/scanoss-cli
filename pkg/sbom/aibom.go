@@ -24,7 +24,6 @@
 package sbom
 
 import (
-	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,12 +49,12 @@ func appendAIUsage(bom *cdx.BOM, u *AIUsage, projectRef string) {
 	vulns := map[string]*cdx.Vulnerability{}
 	servers := mcpServers{refs: map[string]string{}}
 	for _, f := range u.Findings {
-		meta, _ := f.Metadata["ai"].(map[string]any)
+		meta := f.Metadata.AI
 		if f.Category == mcpCategory {
 			servers.add(f, meta, models, services, vulns)
 			continue
 		}
-		provider, model := metaString(meta, "provider"), metaString(meta, "model")
+		provider, model := meta.Provider, meta.Model
 		var refs []string
 		if provider != "" && (f.Category == "model_usage" || f.Category == "prompt_flow") {
 			ref := "svc:" + provider
@@ -86,7 +85,7 @@ func appendAIUsage(bom *cdx.BOM, u *AIUsage, projectRef string) {
 			*c.Evidence.Occurrences = append(*c.Evidence.Occurrences, cdx.EvidenceOccurrence{Location: f.File, Line: &line})
 			refs = append(refs, ref)
 		}
-		risk := metaString(meta, "risk")
+		risk := meta.Risk
 		if risk == "" || strings.EqualFold(risk, "info") {
 			continue
 		}
@@ -99,10 +98,10 @@ func appendAIUsage(bom *cdx.BOM, u *AIUsage, projectRef string) {
 				Affects:    &[]cdx.Affects{},
 				Properties: &[]cdx.Property{{Name: aiPropPrefix + "rule", Value: f.RuleID}},
 			}
-			if cwes := aiCWEs(meta["cwe"]); len(cwes) > 0 {
+			if cwes := aiCWEs(meta.CWE); len(cwes) > 0 {
 				v.CWEs = &cwes
 			}
-			if owasp := metaString(meta, "owasp"); owasp != "" {
+			if owasp := meta.OWASP; owasp != "" {
 				*v.Properties = append(*v.Properties, cdx.Property{Name: aiPropPrefix + "owasp", Value: owasp})
 			}
 			vulns[f.RuleID] = v
@@ -149,11 +148,10 @@ func aiVulnerabilityID(ruleID string) string {
 }
 
 // aiCWEs reads a cwe list ("CWE-94", 94) as numbers.
-func aiCWEs(v any) []int {
-	list, _ := v.([]any)
+func aiCWEs(list []string) []int {
 	var out []int
 	for _, item := range list {
-		s := strings.TrimPrefix(strings.ToUpper(fmt.Sprint(item)), "CWE-")
+		s := strings.TrimPrefix(strings.ToUpper(item), "CWE-")
 		if n, err := strconv.Atoi(s); err == nil {
 			out = append(out, n)
 		}
@@ -168,11 +166,6 @@ func addAffects(v *cdx.Vulnerability, ref string) {
 		}
 	}
 	*v.Affects = append(*v.Affects, cdx.Affects{Ref: ref})
-}
-
-func metaString(meta map[string]any, key string) string {
-	s, _ := meta[key].(string)
-	return s
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -211,13 +204,18 @@ func (m *mcpServers) ref(name, identity string) (string, bool) {
 
 // add renders one MCP server finding: a component when it runs locally, a service when remote,
 // and its advisories as vulnerabilities.
-func (m *mcpServers) add(f AIUsageFinding, meta map[string]any, comps map[string]*cdx.Component, services map[string]*cdx.Service, vulns map[string]*cdx.Vulnerability) {
-	server, _ := meta["mcp"].(map[string]any)
-	name, pkg, url := metaString(server, "name"), metaString(server, "package"), metaString(server, "url")
-	verdict, _ := meta["verdict"].(map[string]any)
+func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx.Component, services map[string]*cdx.Service, vulns map[string]*cdx.Vulnerability) {
+	server, verdict := AIMCPServer{}, AIMCPVerdict{}
+	if meta.MCP != nil {
+		server = *meta.MCP
+	}
+	if meta.Verdict != nil {
+		verdict = *meta.Verdict
+	}
+	name, pkg, url := server.Name, server.Package, server.URL
 	ref, isNew := m.ref(name, pkg+url)
 	line := f.Line
-	if metaString(server, "transport") == "stdio" || url == "" {
+	if server.Transport == "stdio" || url == "" {
 		c := comps[ref]
 		if isNew {
 			c = &cdx.Component{BOMRef: ref, Type: cdx.ComponentTypeApplication, Name: name, Evidence: &cdx.Evidence{Occurrences: &[]cdx.EvidenceOccurrence{}}}
@@ -237,26 +235,20 @@ func (m *mcpServers) add(f AIUsageFinding, meta map[string]any, comps map[string
 		// A service has no evidence field; where it is declared travels as a property.
 		*svc.Properties = append(*svc.Properties, cdx.Property{Name: aiPropPrefix + "location", Value: f.File + ":" + strconv.Itoa(f.Line)})
 	}
-	risk := metaString(meta, "risk")
+	risk := meta.Risk
 	if risk == "" || strings.EqualFold(risk, "info") {
 		return
 	}
-	ids, _ := verdict["ids"].([]any)
-	if list, ok := verdict["ids"].([]string); ok {
-		for _, id := range list {
-			ids = append(ids, id)
-		}
-	}
+	ids := verdict.IDs
 	source := func(id string) *cdx.Source {
 		return &cdx.Source{Name: "OSV", URL: "https://osv.dev/vulnerability/" + id}
 	}
 	// A risk no advisory names (an unpinned server) is SCANOSS's own, named after rule and verdict.
-	if status := metaString(verdict, "status"); len(ids) == 0 && status != "" {
-		ids = []any{aiVulnerabilityID(f.RuleID + "." + status)}
+	if status := verdict.Status; len(ids) == 0 && status != "" {
+		ids = []string{aiVulnerabilityID(f.RuleID + "." + status)}
 		source = func(string) *cdx.Source { return &cdx.Source{Name: "SCANOSS"} }
 	}
-	for _, item := range ids {
-		id, _ := item.(string)
+	for _, id := range ids {
 		if id == "" {
 			continue
 		}
@@ -269,10 +261,10 @@ func (m *mcpServers) add(f AIUsageFinding, meta map[string]any, comps map[string
 				Affects:    &[]cdx.Affects{},
 				Properties: &[]cdx.Property{{Name: aiPropPrefix + "rule", Value: f.RuleID}},
 			}
-			if cwes := aiCWEs(meta["cwe"]); len(cwes) > 0 {
+			if cwes := aiCWEs(meta.CWE); len(cwes) > 0 {
 				v.CWEs = &cwes
 			}
-			if owasp := metaString(meta, "owasp"); owasp != "" {
+			if owasp := meta.OWASP; owasp != "" {
 				*v.Properties = append(*v.Properties, cdx.Property{Name: aiPropPrefix + "owasp", Value: owasp})
 			}
 			vulns[id] = v
@@ -281,20 +273,20 @@ func (m *mcpServers) add(f AIUsageFinding, meta map[string]any, comps map[string
 	}
 }
 
-func mcpProperties(server, verdict map[string]any) *[]cdx.Property {
+func mcpProperties(server AIMCPServer, verdict AIMCPVerdict) *[]cdx.Property {
 	props := []cdx.Property{{Name: aiPropPrefix + "type", Value: mcpCategory}}
 	for _, p := range []struct{ key, value string }{
-		{"mcp:name", metaString(server, "name")},
-		{"mcp:transport", metaString(server, "transport")},
-		{"mcp:launcher", metaString(server, "launcher")},
-		{"mcp:verdict", metaString(verdict, "status")},
+		{"mcp:name", server.Name},
+		{"mcp:transport", server.Transport},
+		{"mcp:launcher", server.Launcher},
+		{"mcp:verdict", verdict.Status},
 	} {
 		if p.value != "" {
 			props = append(props, cdx.Property{Name: aiPropPrefix + p.key, Value: p.value})
 		}
 	}
-	if pinned, ok := server["pinned"].(bool); ok && server["package"] != nil {
-		props = append(props, cdx.Property{Name: aiPropPrefix + "mcp:pinned", Value: strconv.FormatBool(pinned)})
+	if server.Package != "" {
+		props = append(props, cdx.Property{Name: aiPropPrefix + "mcp:pinned", Value: strconv.FormatBool(server.Pinned)})
 	}
 	return &props
 }

@@ -33,7 +33,7 @@ import (
 
 func TestCountAtOrAbove(t *testing.T) {
 	risk := func(r string) sbom.AIUsageFinding {
-		return sbom.AIUsageFinding{Metadata: map[string]any{"ai": map[string]any{"risk": r}}}
+		return sbom.AIUsageFinding{Metadata: sbom.AIMetadata{AI: sbom.AIDetails{Risk: r}}}
 	}
 	report := &sbom.AIUsage{Findings: []sbom.AIUsageFinding{risk("info"), risk("medium"), risk("high"), risk("critical"), {}}}
 	for level, want := range map[string]int{"low": 3, "medium": 3, "high": 2, "critical": 1} {

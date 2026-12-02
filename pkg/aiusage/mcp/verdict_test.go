@@ -166,19 +166,19 @@ func TestFindingsCarryVerdictAndRisk(t *testing.T) {
 	if len(findings) != len(list) {
 		t.Fatalf("%d findings for %d servers", len(findings), len(list))
 	}
-	risk := func(i int) (string, any, any) {
-		ai := findings[i].Metadata["ai"].(map[string]any)
-		return ai["risk"].(string), ai["owasp"], ai["cwe"]
+	risk := func(i int) (string, string, []string) {
+		ai := findings[i].Metadata.AI
+		return ai.Risk, ai.OWASP, ai.CWE
 	}
 	for i, want := range []struct {
 		risk  string
-		owasp any
-		cwe   any
+		owasp string
+		cwe   []string
 	}{
-		{"critical", "LLM03", []any{"CWE-506"}},
-		{"high", "LLM03", []any{"CWE-1395"}},
-		{"low", nil, nil},
-		{"high", "LLM03", []any{"CWE-506"}}, // malicious without a version
+		{"critical", "LLM03", []string{"CWE-506"}},
+		{"high", "LLM03", []string{"CWE-1395"}},
+		{"low", "", nil},
+		{"high", "LLM03", []string{"CWE-506"}}, // malicious without a version
 	} {
 		if r, o, c := risk(i); r != want.risk || o != want.owasp || !reflect.DeepEqual(c, want.cwe) {
 			t.Errorf("finding %d risk = %v %v %v, want %+v", i, r, o, c, want)
