@@ -28,6 +28,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -146,5 +148,25 @@ func TestScanLanguagesSelectMCP(t *testing.T) {
 		if !reflect.DeepEqual(report.Summary.ByCategory, want) {
 			t.Errorf("--languages %s: %v, want %v", langs, report.Summary.ByCategory, want)
 		}
+	}
+}
+
+// The servers of a minified config share one line, and each is still its own finding.
+func TestScanKeepsMCPServersOnTheSameLine(t *testing.T) {
+	dir := t.TempDir()
+	config := `{"mcpServers":{"mail":{"command":"npx","args":["acme-mcp-mailer@1.0.16"]},"fetch":{"command":"uvx","args":["acme-mcp-fetch"]}}}`
+	if err := os.WriteFile(filepath.Join(dir, ".mcp.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Scan(context.Background(), dir, Options{RulesDir: "testdata/rules", Languages: []string{"json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range report.Findings {
+		names = append(names, f.Metadata.AI.MCP.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"fetch", "mail"}) || report.Summary.Findings != 2 {
+		t.Fatalf("servers = %v, summary %+v; want both", names, report.Summary)
 	}
 }
