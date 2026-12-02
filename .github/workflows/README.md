@@ -11,6 +11,7 @@ Automated workflows for building, testing, and releasing the scanoss project.
 **Jobs**:
 - **test** — Go unit tests + `go vet`.
 - **build-cli** — builds the `scanoss-cli` CLI (`go build -o scanoss-cli ./cmd/scanoss-cli`).
+- **cyclonedx** — validates the CLI's CycloneDX output against the 1.7 schema with the official `cyclonedx-cli` (pinned, SHA-256 checked), from the invented data in `testdata/cyclonedx` and `pkg/aiusage/testdata`. Run it locally with `scripts/validate-cyclonedx.sh <scanoss-cli> <cyclonedx-cli>`.
 - **build-and-test-libscanoss** — builds the shared library on Linux and macOS and exercises the Python and Node.js wrappers.
 - **lint** — `gofmt` check + `golangci-lint`.
 

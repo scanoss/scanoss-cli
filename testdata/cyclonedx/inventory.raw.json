@@ -1,0 +1,79 @@
+{
+  "schema_version": "2.2",
+  "metadata": { "tool": "scanoss", "project": "acme-app" },
+  "components": [
+    {
+      "purl": "pkg:github/acme/widget",
+      "scope": "detected",
+      "vendor": "acme",
+      "name": "widget",
+      "version": "1.2.0",
+      "url": "https://example.com/acme/widget",
+      "url_hash": "0123456789abcdef0123456789abcdef",
+      "release_date": "2099-01-01",
+      "licenses": [
+        { "id": "MIT" },
+        { "id": "Apache-2.0", "acknowledgement": "concluded" },
+        { "id": "LicenseRef-acme-proprietary" }
+      ],
+      "cryptography": [ { "algorithm": "AES", "strength": "256" }, { "algorithm": "md5" } ],
+      "geoprovenance": [ { "name": "ES", "percentage": 60 }, { "name": "AR", "percentage": 40 } ],
+      "evidence": [
+        { "path": "src/widget.c", "source_hash": "aaaa", "file_hash": "aaaa", "match_type": "file", "confidence": "HIGH" },
+        { "path": "src/util.c", "source_hash": "bbbb", "file_hash": "cccc", "match_type": "snippet", "match_percentage": 72,
+          "oss_file_path": "lib/util.c", "input_line_ranges": [ { "start_line": 10, "end_line": 40 } ], "oss_line_ranges": [ { "start_line": 100, "end_line": 130 } ] }
+      ]
+    },
+    {
+      "purl": "pkg:npm/acme-left-pad",
+      "scope": "declared",
+      "name": "acme-left-pad",
+      "version": "2.0.1",
+      "licenses": [ { "id": "ISC" } ],
+      "evidence": [ { "path": "package.json", "match_type": "declared" } ]
+    },
+    {
+      "purl": "pkg:npm/acme-pad-core",
+      "scope": "declared",
+      "name": "acme-pad-core",
+      "version": "0.3.0",
+      "evidence": [ { "path": "package.json", "match_type": "transitive" } ]
+    },
+    {
+      "purl": "pkg:npm/acme-app",
+      "scope": "declared",
+      "local": true,
+      "name": "acme-app",
+      "version": "1.0.0",
+      "evidence": [ { "path": "package.json", "match_type": "declared" } ]
+    },
+    {
+      "purl": "pkg:golang/stdlib",
+      "scope": "declared",
+      "name": "stdlib",
+      "version": "go1.22",
+      "evidence": [ { "path": "go.mod", "match_type": "declared" } ]
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "CVE-2099-0001", "severity": "high", "source": "NVD", "url": "https://example.com/advisories/CVE-2099-0001",
+      "summary": "Invented advisory for schema validation.", "purls": [ "pkg:github/acme/widget@1.2.0" ],
+      "cvss_score": 7.5, "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "cvss_method": "CVSSv31",
+      "cwes": [ 400 ], "epss_score": 0.0123
+    },
+    { "id": "GHSA-0000-0000-0001", "severity": "low", "source": "GitHub", "purls": [ "pkg:npm/acme-left-pad@2.0.1", "pkg:npm/acme-pad-core" ] },
+    { "id": "CVE-2099-0002", "severity": "none", "purls": [ "pkg:golang/stdlib@go1.22" ] }
+  ],
+  "dependencies": [
+    {
+      "manifest": "package.json", "lockfile": "package-lock.json", "ecosystem": "npm", "status": "complete", "dev_known": true,
+      "direct": [ "pkg:npm/acme-left-pad@2.0.1" ],
+      "edges": [ { "from": "pkg:npm/acme-left-pad@2.0.1", "to": "pkg:npm/acme-pad-core@0.3.0" } ]
+    },
+    {
+      "manifest": "go.mod", "lockfile": "", "ecosystem": "golang", "status": "partial", "reason": "no_lockfile", "dev_known": false,
+      "direct": [ "pkg:golang/stdlib@go1.22" ], "edges": []
+    }
+  ]
+}
