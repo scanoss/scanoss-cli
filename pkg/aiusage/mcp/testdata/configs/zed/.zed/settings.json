@@ -1,0 +1,7 @@
+{
+  "context_servers": {
+    "translate": {
+      "command": { "path": "uvx", "args": ["--from", "acme-mcp-translate[cli]==1.2.0", "acme-translate"] }
+    }
+  }
+}

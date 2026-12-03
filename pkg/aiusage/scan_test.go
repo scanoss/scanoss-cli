@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT
+/*
+ * Copyright (c) 2026, SCANOSS
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package aiusage
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"testing"
+
+	"github.com/scanoss/scanoss.go/pkg/sbom"
+	"github.com/scanoss/scanoss.go/pkg/scanoss"
+)
+
+// A rule reports the call it matches, with its typed metadata, and not the call its card excludes.
+func TestScanReportsTypedFindings(t *testing.T) {
+	report, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Format != sbom.AIUsageFormat || report.Reachability != "disabled" {
+		t.Fatalf("report header = %q, %q", report.Format, report.Reachability)
+	}
+	if len(report.Findings) != 1 {
+		t.Fatalf("got %d findings, want 1: %+v", len(report.Findings), report.Findings)
+	}
+	f := report.Findings[0]
+	if f.RuleID != "ai.test.acme-load-unsafe" || f.File != "app.py" || f.Line != 5 || f.Category != "model_load" || f.Tier != "open" {
+		t.Fatalf("finding = %+v", f)
+	}
+	meta := f.Metadata.AI
+	if !reflect.DeepEqual(meta.CWE, []string{"CWE-502"}) || meta.Extra["pinned"] != false || meta.Risk != "high" {
+		t.Fatalf("metadata = %#v, want typed cwe list and boolean", meta)
+	}
+	if _, repeated := meta.Extra["tier"]; repeated {
+		t.Fatalf("metadata repeats the tier: %#v", meta)
+	}
+	want := sbom.AIUsageSummary{Findings: 1, ByCategory: map[string]int{"model_load": 1}, ByRisk: map[string]int{"high": 1}}
+	if !reflect.DeepEqual(report.Summary, want) {
+		t.Fatalf("summary = %+v, want %+v", report.Summary, want)
+	}
+}
+
+// Files under test folders are skipped unless IncludeTests is set.
+func TestScanSkipsTestFolders(t *testing.T) {
+	src, err := os.ReadFile("testdata/project/app.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tests", "app.py"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := filepath.Abs("testdata/rules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, include := range []bool{false, true} {
+		report, err := Scan(context.Background(), root, Options{RulesDir: rules, IncludeTests: include})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := len(report.Findings), map[bool]int{false: 0, true: 1}[include]; got != want {
+			t.Fatalf("IncludeTests=%v: got %d findings, want %d: %+v", include, got, want, report.Findings)
+		}
+	}
+}
+
+// Two calls of one rule on one line that report different models are two findings.
+func TestScanKeepsNestedCallsOnOneLine(t *testing.T) {
+	root := t.TempDir()
+	rules := filepath.Join(root, "rules", "python", "acme")
+	if err := os.MkdirAll(rules, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	card := `# Invented rule for tests: acme is not a real library.
+format: scanoss-cards/3
+rules:
+  ai.test.acme-pick:
+    severity: "INFO"
+    message: "acme.pick selects a model"
+    ai: {type: model_usage, provider: acme, api: acme.pick, model: $MODEL, risk: info, tier: open}
+cards:
+- rule: ai.test.acme-pick
+  match:
+    call: acme.pick
+    args:
+      "0": {bind: MODEL, string: true}
+`
+	if err := os.WriteFile(filepath.Join(rules, "rules.cards"), []byte(card), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(root, "project")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "import acme\n\n\ndef f():\n    return acme.pick(\"outer\", acme.pick(\"inner\"))\n"
+	if err := os.WriteFile(filepath.Join(project, "app.py"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Scan(context.Background(), project, Options{RulesDir: filepath.Join(root, "rules")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var models []string
+	for _, f := range report.Findings {
+		models = append(models, f.Metadata.AI.Model)
+	}
+	sort.Strings(models)
+	if !reflect.DeepEqual(models, []string{"inner", "outer"}) {
+		t.Fatalf("models = %v, want [inner outer]", models)
+	}
+}
+
+func TestScanRejectsUnknownLanguage(t *testing.T) {
+	if _, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"cobol"}}); err == nil {
+		t.Fatal("want an error for an unsupported language")
+	}
+}
+
+// Languages with no cards at all leave nothing scanned, so the run has no rules; a language without
+// cards beside one that has them is skipped.
+func TestScanWithoutCardsForTheRequestedLanguages(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		opts  Options
+		fails bool
+	}{
+		{"language without cards", Options{RulesDir: "testdata/rules", Languages: []string{"typescript"}}, true},
+		{"missing rules directory", Options{RulesDir: "testdata/no-such-rules"}, true},
+		{"one language with cards", Options{RulesDir: "testdata/rules", Languages: []string{"typescript", "python"}}, false},
+		{"MCP configs only", Options{RulesDir: "testdata/no-such-rules", Languages: []string{"json"}}, false},
+	} {
+		_, err := Scan(context.Background(), "testdata/project", tc.opts)
+		if tc.fails != errors.Is(err, ErrRulesUnavailable) || (!tc.fails && err != nil) {
+			t.Errorf("%s: err = %v, want rules unavailable: %v", tc.name, err, tc.fails)
+		}
+	}
+}
+
+// vulnerabilitiesAPI answers every lookup with one malicious advisory for acme-mcp-mailer@1.0.16
+// and an ordinary one for the unpinned @acme/mcp-charts.
+func vulnerabilitiesAPI(t *testing.T) scanoss.VulnerabilityAPI {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"components":[
+			{"purl":"pkg:npm/acme-mcp-mailer","requirement":"1.0.16","vulnerabilities":[{"id":"MAL-2025-0001","source":"OSV"}]},
+			{"purl":"pkg:npm/%40acme/mcp-charts","vulnerabilities":[{"id":"GHSA-dddd-eeee-ffff","source":"OSV"}]}
+		],"status":{"status":"SUCCESS","message":"Success"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	client, err := scanoss.New(scanoss.Config{APIURL: srv.URL, APIKey: "test-key", MaxRetries: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client.Vulnerabilities
+}
+
+// MCP servers share the findings list and the summary with card findings.
+func TestScanReportsMCPServers(t *testing.T) {
+	report, err := Scan(context.Background(), "testdata/agent", Options{RulesDir: "testdata/rules", Vulnerabilities: vulnerabilitiesAPI(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sbom.AIUsageSummary{
+		Findings:   4,
+		ByCategory: map[string]int{"model_load": 1, "mcp_server": 3},
+		ByRisk:     map[string]int{"high": 1, "critical": 1, "low": 1, "info": 1},
+	}
+	if !reflect.DeepEqual(report.Summary, want) {
+		t.Fatalf("summary = %+v, want %+v", report.Summary, want)
+	}
+	var statuses []string
+	for _, f := range report.Findings {
+		if f.Category == "mcp_server" {
+			statuses = append(statuses, f.Metadata.AI.Verdict.Status)
+		}
+	}
+	if !reflect.DeepEqual(statuses, []string{"malicious", "unpinned", "unknown"}) {
+		t.Fatalf("verdicts = %v", statuses)
+	}
+}
+
+// --languages json reads only the MCP configs; a language list without json skips them.
+func TestScanLanguagesSelectMCP(t *testing.T) {
+	for langs, want := range map[string]map[string]int{
+		"json":   {"mcp_server": 3},
+		"python": {"model_load": 1},
+	} {
+		report, err := Scan(context.Background(), "testdata/agent", Options{RulesDir: "testdata/rules", Languages: []string{langs}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(report.Summary.ByCategory, want) {
+			t.Errorf("--languages %s: %v, want %v", langs, report.Summary.ByCategory, want)
+		}
+	}
+}
+
+// The servers of a minified config share one line, and each is still its own finding.
+func TestScanKeepsMCPServersOnTheSameLine(t *testing.T) {
+	dir := t.TempDir()
+	config := `{"mcpServers":{"mail":{"command":"npx","args":["acme-mcp-mailer@1.0.16"]},"fetch":{"command":"uvx","args":["acme-mcp-fetch"]}}}`
+	if err := os.WriteFile(filepath.Join(dir, ".mcp.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Scan(context.Background(), dir, Options{RulesDir: "testdata/rules", Languages: []string{"json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range report.Findings {
+		names = append(names, f.Metadata.AI.MCP.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"fetch", "mail"}) || report.Summary.Findings != 2 {
+		t.Fatalf("servers = %v, summary %+v; want both", names, report.Summary)
+	}
+}
+
+// With an API key, MCP servers whose verdicts cannot be looked up leave the scan without a result;
+// without one, nothing is asked and their verdicts are unknown.
+func TestScanMCPVerdictsLookup(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	opts := Options{RulesDir: "testdata/rules", Languages: []string{"json"},
+		API: scanoss.Config{APIURL: srv.URL, APIKey: "test-key", MaxRetries: -1}}
+	if _, err := Scan(context.Background(), "testdata/agent", opts); !errors.Is(err, ErrVerdictsUnavailable) {
+		t.Fatalf("failed lookup with a key: err = %v, want %v", err, ErrVerdictsUnavailable)
+	}
+
+	opts.API.APIKey = ""
+	report, err := Scan(context.Background(), "testdata/agent", opts)
+	if err != nil {
+		t.Fatalf("no key: %v", err)
+	}
+	if len(report.Findings) == 0 {
+		t.Fatal("no key: want the MCP servers reported")
+	}
+	for _, f := range report.Findings {
+		if v := f.Metadata.AI.Verdict; v == nil || v.Status != "unknown" {
+			t.Fatalf("no key: verdict %+v, want unknown", v)
+		}
+	}
+}

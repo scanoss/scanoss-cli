@@ -24,9 +24,7 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
-	"log/slog"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -87,16 +85,10 @@ func runSbom(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("error reading input: %w", err)
 	}
 
-	inv, _, err := identifyAndParse(data) // input format is detected; the target is --format
+	// The input format is detected; the target is --format.
+	out, err := sbom.Convert(data, sbom.Format(target))
 	if err != nil {
 		return err
-	}
-
-	warnDroppedLayers(target, inv)
-
-	out, err := sbom.Generate(inv, sbom.Format(target))
-	if err != nil {
-		return fmt.Errorf("error generating %s output: %w", target, err)
 	}
 
 	outputFile, _ := cmd.Flags().GetString("output")
@@ -106,45 +98,4 @@ func runSbom(cmd *cobra.Command, args []string) error {
 	}
 	defer func() { _ = writer.Close() }()
 	return writer.Write(out)
-}
-
-// warnDroppedLayers warns, once per layer, when the target format cannot represent data
-// present in the inventory. SPDX 2.3 has no vulnerability model, so vulnerabilities are
-// dropped when converting to spdx.
-func warnDroppedLayers(target string, inv sbom.Inventory) {
-	if target == config.FormatSPDX && len(inv.Vulnerabilities) > 0 {
-		slog.Warn("spdx cannot represent vulnerabilities; omitted from the SPDX document",
-			"dropped", len(inv.Vulnerabilities))
-	}
-}
-
-// identifyAndParse detects the input format from content and parses it into a neutral Inventory,
-// returning the detected format (raw/cyclonedx/spdx). It is the shared input reader for the `sbom`
-// and `enrich` commands, so both agree on what each shape means. CycloneDX and SPDX are recognized
-// by their unambiguous markers; anything else is treated as the scanoss raw inventory (the `scan`
-// raw output envelope) and parsed with sbom.ParseRaw. A verbatim v3 scan result — whose
-// `components` are an object keyed by url_hash, not the inventory's array — is not an accepted
-// input and fails to parse (that raw API shape belongs to the SDK, not to these commands).
-func identifyAndParse(data []byte) (sbom.Inventory, string, error) {
-	var probe struct {
-		BOMFormat   string `json:"bomFormat"`
-		SPDXVersion string `json:"spdxVersion"`
-	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return sbom.Inventory{}, "", fmt.Errorf("input is not valid JSON: %w", err)
-	}
-	switch {
-	case probe.BOMFormat == "CycloneDX":
-		inv, err := sbom.ParseCycloneDX(data)
-		return inv, config.FormatCycloneDX, err
-	case probe.SPDXVersion != "":
-		inv, err := sbom.ParseSPDX(data)
-		return inv, config.FormatSPDX, err
-	default:
-		inv, err := sbom.ParseRaw(data)
-		if err != nil {
-			return sbom.Inventory{}, "", fmt.Errorf("unrecognized input: not a scanoss raw inventory, CycloneDX, or SPDX document: %w", err)
-		}
-		return inv, config.FormatRaw, nil
-	}
 }

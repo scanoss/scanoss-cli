@@ -30,6 +30,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/scanoss/scanoss.go/internal/config"
+	"github.com/scanoss/scanoss.go/pkg/sbom"
 	"github.com/scanoss/scanoss.go/pkg/scanpipeline"
 )
 
@@ -91,10 +92,11 @@ func runEnrich(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("error reading input: %w", err)
 	}
-	inv, inputFormat, err := identifyAndParse(data)
+	doc, err := sbom.Parse(data)
 	if err != nil {
 		return err
 	}
+	inv, inputFormat := doc.Inventory, doc.Format
 
 	// Output format defaults to the input's; --format overrides (converting in the same pass).
 	outputFormat, _ := cmd.Flags().GetString("format")
@@ -133,5 +135,5 @@ func runEnrich(cmd *cobra.Command, args []string) error {
 		warnf("Enrichment incomplete: %v", enrichErr)
 	}
 
-	return emitInventory(cmd, inv, args[0])
+	return emitInventory(cmd, inv, doc.AIUsage, args[0])
 }

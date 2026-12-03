@@ -1,0 +1,49 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: openai
+  coordinates: [openai]
+  version_range: ">=1.0,<4.0"
+  description: The client objects of the OpenAI SDK, read from openai 3.63 at runtime.
+contracts:
+  - {method: openai.OpenAI, arity: 0, return: {type: openai.OpenAI, confidence: high}, role: factory}
+  - {method: openai.OpenAI.<init>, arity: 0, return: {type: openai.OpenAI, confidence: high}, role: factory}
+  - {method: openai.AsyncOpenAI, arity: 0, return: {type: openai.AsyncOpenAI, confidence: high}, role: factory}
+  - {method: openai.AsyncOpenAI.<init>, arity: 0, return: {type: openai.AsyncOpenAI, confidence: high}, role: factory}
+  - {method: openai.AzureOpenAI, arity: 0, return: {type: openai.AzureOpenAI, confidence: high}, role: factory}
+  - {method: openai.AzureOpenAI.<init>, arity: 0, return: {type: openai.AzureOpenAI, confidence: high}, role: factory}
+  - {method: openai.AsyncAzureOpenAI, arity: 0, return: {type: openai.AsyncAzureOpenAI, confidence: high}, role: factory}
+  - {method: openai.AsyncAzureOpenAI.<init>, arity: 0, return: {type: openai.AsyncAzureOpenAI, confidence: high}, role: factory}
+attributes:
+  - {name: openai.OpenAI.chat, type: openai.resources.chat.chat.Chat}
+  - {name: openai.resources.chat.chat.Chat.completions, type: openai.resources.chat.completions.completions.Completions}
+  - {name: openai.OpenAI.responses, type: openai.resources.responses.responses.Responses}
+  - {name: openai.OpenAI.embeddings, type: openai.resources.embeddings.Embeddings}
+  - {name: openai.OpenAI.images, type: openai.resources.images.Images}
+  - {name: openai.OpenAI.beta, type: openai.resources.beta.beta.Beta}
+  - {name: openai.resources.beta.beta.Beta.chat, type: openai.resources.chat.chat.Chat}
+  - {name: openai.AsyncOpenAI.chat, type: openai.resources.chat.chat.AsyncChat}
+  - {name: openai.resources.chat.chat.AsyncChat.completions, type: openai.resources.chat.completions.completions.AsyncCompletions}
+  - {name: openai.AsyncOpenAI.responses, type: openai.resources.responses.responses.AsyncResponses}
+  - {name: openai.AsyncOpenAI.embeddings, type: openai.resources.embeddings.AsyncEmbeddings}
+  - {name: openai.AsyncOpenAI.images, type: openai.resources.images.AsyncImages}
+  - {name: openai.AsyncOpenAI.beta, type: openai.resources.beta.beta.AsyncBeta}
+  - {name: openai.resources.beta.beta.AsyncBeta.chat, type: openai.resources.chat.chat.AsyncChat}
+hierarchy:
+  openai.AsyncAzureOpenAI: [openai.AsyncOpenAI]
+  openai.AsyncOpenAI: [builtins.object]
+  openai.AzureOpenAI: [openai.OpenAI]
+  openai.OpenAI: [builtins.object]
+  openai.resources.beta.beta.AsyncBeta: [builtins.object]
+  openai.resources.beta.beta.Beta: [builtins.object]
+  openai.resources.chat.chat.AsyncChat: [builtins.object]
+  openai.resources.chat.chat.Chat: [builtins.object]
+  openai.resources.chat.completions.completions.AsyncCompletions: [builtins.object]
+  openai.resources.chat.completions.completions.Completions: [builtins.object]
+  openai.resources.embeddings.AsyncEmbeddings: [builtins.object]
+  openai.resources.embeddings.Embeddings: [builtins.object]
+  openai.resources.images.AsyncImages: [builtins.object]
+  openai.resources.images.Images: [builtins.object]
+  openai.resources.responses.responses.AsyncResponses: [builtins.object]
+  openai.resources.responses.responses.Responses: [builtins.object]
+  builtins.object: []

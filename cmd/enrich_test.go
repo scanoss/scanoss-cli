@@ -34,6 +34,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/scanoss/scanoss.go/internal/config"
+	"github.com/scanoss/scanoss.go/pkg/sbom"
 )
 
 // rawInput is a scanoss raw inventory (the scan raw output envelope) with one component.
@@ -74,7 +75,8 @@ func runEnrichTest(t *testing.T, input string, flags map[string]string, include 
 	return runEnrich(c, []string{input})
 }
 
-func TestIdentifyAndParse(t *testing.T) {
+// The enrich input is detected by content.
+func TestEnrichInputFormat(t *testing.T) {
 	cases := []struct {
 		name, input, wantFormat string
 		wantErr                 bool
@@ -88,7 +90,8 @@ func TestIdentifyAndParse(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, format, err := identifyAndParse([]byte(tc.input))
+			doc, err := sbom.Parse([]byte(tc.input))
+			format := doc.Format
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected an error, got format %q", format)
@@ -96,7 +99,7 @@ func TestIdentifyAndParse(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("identifyAndParse: %v", err)
+				t.Fatalf("sbom.Parse: %v", err)
 			}
 			if format != tc.wantFormat {
 				t.Errorf("got format %q, want %q", format, tc.wantFormat)
