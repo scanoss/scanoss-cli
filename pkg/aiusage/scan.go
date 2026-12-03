@@ -244,7 +244,12 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 func buildGraph(root, ecosystem string, includeTests bool) (*callgraph.CallGraph, error) {
 	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests))
 	builder := callgraph.NewBuilderForEcosystem(ecosystem, parser)
-	builder.SetSkipMatcher(skip.NewDefaultMatcher())
+	patterns := skip.DefaultPatterns()
+	if !includeTests {
+		// The parser only drops test files by name; test folders need the skip patterns.
+		patterns = skip.WithDefaultTestPatterns(patterns)
+	}
+	builder.SetSkipMatcher(skip.NewMatcher(patterns, true))
 	if resolver := callgraph.NewTypeResolverForEcosystem(ecosystem, javaruntime.Config{}); resolver != nil {
 		builder.SetTypeResolver(resolver)
 	}
