@@ -5,23 +5,48 @@ version: 2
 project_name: scanoss
 
 builds:
+  # reach parses source with tree-sitter (C), so the CLI needs cgo. Linux and
+  # Windows cross-compile with zig cc; macOS builds natively from
+  # .goreleaser.darwin.yaml on a macOS runner.
   - id: scanoss
     main: ./cmd/scanoss-cli
     binary: scanoss-cli
     env:
-      - CGO_ENABLED=0
-    goos: [linux, darwin, windows]
+      - CGO_ENABLED=1
+    goos: [linux, windows]
     goarch: [amd64, arm64, arm]
     goarm: ["7"]
     ignore:
-      # We only ship arm/v7 on Linux; macOS and Windows are amd64/arm64 only.
-      - goos: darwin
-        goarch: arm
+      # We only ship arm/v7 on Linux.
       - goos: windows
         goarch: arm
     mod_timestamp: "{{ .CommitTimestamp }}"
     ldflags:
       - -s -w -X github.com/scanoss/scanoss.go/internal/version.version={{ .Tag }}
+    overrides:
+      # Static musl binaries run on any Linux, distroless/static included.
+      - goos: linux
+        goarch: amd64
+        env: [CC=zig cc -target x86_64-linux-musl, CXX=zig c++ -target x86_64-linux-musl]
+        ldflags:
+          - -s -w -X github.com/scanoss/scanoss.go/internal/version.version={{ .Tag }} -linkmode external -extldflags -static
+      - goos: linux
+        goarch: arm64
+        env: [CC=zig cc -target aarch64-linux-musl, CXX=zig c++ -target aarch64-linux-musl]
+        ldflags:
+          - -s -w -X github.com/scanoss/scanoss.go/internal/version.version={{ .Tag }} -linkmode external -extldflags -static
+      - goos: linux
+        goarch: arm
+        goarm: "7"
+        env: [CC=zig cc -target arm-linux-musleabihf, CXX=zig c++ -target arm-linux-musleabihf]
+        ldflags:
+          - -s -w -X github.com/scanoss/scanoss.go/internal/version.version={{ .Tag }} -linkmode external -extldflags -static
+      - goos: windows
+        goarch: amd64
+        env: [CC=zig cc -target x86_64-windows-gnu, CXX=zig c++ -target x86_64-windows-gnu]
+      - goos: windows
+        goarch: arm64
+        env: [CC=zig cc -target aarch64-windows-gnu, CXX=zig c++ -target aarch64-windows-gnu]
 
   # HarmonyOS (OpenHarmony) runs the Linux arm64 binary; published under its own
   # name so users find it. Same artifact as scanoss-cli-linux-arm64.
@@ -29,12 +54,14 @@ builds:
     main: ./cmd/scanoss-cli
     binary: scanoss-cli
     env:
-      - CGO_ENABLED=0
+      - CGO_ENABLED=1
+      - CC=zig cc -target aarch64-linux-musl
+      - CXX=zig c++ -target aarch64-linux-musl
     goos: [linux]
     goarch: [arm64]
     mod_timestamp: "{{ .CommitTimestamp }}"
     ldflags:
-      - -s -w -X github.com/scanoss/scanoss.go/internal/version.version={{ .Tag }}
+      - -s -w -X github.com/scanoss/scanoss.go/internal/version.version={{ .Tag }} -linkmode external -extldflags -static
 
 archives:
   - id: cli
@@ -52,22 +79,6 @@ archives:
 
 checksum:
   name_template: "checksums.txt"
-
-# Unsigned macOS binaries are blocked by Gatekeeper when downloaded through a
-# browser. Skipped when the signing secrets are absent (forks, local runs).
-notarize:
-  macos:
-    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
-      ids: [scanoss]
-      sign:
-        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
-        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
-      notarize:
-        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
-        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
-        key: "{{ .Env.MACOS_NOTARY_KEY }}"
-        wait: true
-        timeout: 20m
 
 changelog:
   use: git

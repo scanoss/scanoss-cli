@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ai-usage` reports where source code uses AI:** the model and provider of each AI SDK call,
+  model loads that can run code, and LLM output reaching a shell, `eval` or SQL, in Python,
+  JavaScript and TypeScript. The raw output gains an `ai_usage` section (`schema_version` 2.2).
+- **Each finding says whether it runs:** `reachable` from an `entry_point` (a framework route,
+  a `main`, top-level code), `unreachable` or `unknown`. `--reachability=false` skips the walk.
+- **`ai-usage` lists the MCP servers that MCP client configs launch,** judged `malicious`,
+  `vulnerable`, `unpinned` (no version), `clean` or `unknown` by the SCANOSS vulnerabilities API.
+  A lookup that fails with an API key ends the run with exit code 1.
+- **`-f cyclonedx` writes an AIBOM, and `--fail-on` gates a build on it:** `--fail-on high` exits
+  with code 2 when a finding has that risk or higher.
+- **`scan --include ai` adds the same `ai_usage` section to a scan;** `--reachability` is off by
+  default there.
+- **`ai-usage` types the client objects of the SDKs its rules cover,** so a model call on a
+  client is found whether the client is a local, a module-level object, a `self` field or built
+  on the same line; two different findings of one rule on one line are both reported.
+- **AI rules are downloaded with the API key and cached encrypted;** without a key, or without
+  rules for the requested languages, the run exits with code 3. `--rules-dir` uses local rules.
+- **`--max-stale-age`, `--strict` and `--no-cache` control the rules cache as in crypto-finder;**
+  `--max-stale-age 0` never uses an expired copy. An interrupted run removes the unpacked rules.
+- **`sbom` and `enrich` keep a raw document's `ai_usage`,** so a converted AIBOM matches the one
+  `ai-usage` writes.
+- **Go programs get the same report from `pkg/aiusage`:** `Scan(ctx, dir, Options)` loads the
+  rules itself, and `Render` writes the raw document or the AIBOM.
+
 ## [0.20.0] - 2026-11-27
 
 ### Added
