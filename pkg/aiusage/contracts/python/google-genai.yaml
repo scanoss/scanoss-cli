@@ -15,10 +15,12 @@ attributes:
   - {name: google.genai.client.Client.aio, type: google.genai.client.AsyncClient}
   - {name: google.genai.client.AsyncClient.models, type: google.genai.models.AsyncModels}
   - {name: google.genai.client.Client.chats, type: google.genai.chats.Chats}
+  - {name: google.genai.client.AsyncClient.chats, type: google.genai.chats.AsyncChats}
 hierarchy:
   google.genai.chats.Chats: [builtins.object]
   google.genai.client.AsyncClient: [builtins.object]
   google.genai.client.Client: [builtins.object]
   google.genai.models.AsyncModels: [builtins.object]
   google.genai.models.Models: [builtins.object]
+  google.genai.chats.AsyncChats: [builtins.object]
   builtins.object: []
