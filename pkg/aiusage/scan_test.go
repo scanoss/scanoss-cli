@@ -66,6 +66,34 @@ func TestScanReportsTypedFindings(t *testing.T) {
 	}
 }
 
+// Files under test folders are skipped unless IncludeTests is set.
+func TestScanSkipsTestFolders(t *testing.T) {
+	src, err := os.ReadFile("testdata/project/app.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tests", "app.py"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := filepath.Abs("testdata/rules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, include := range []bool{false, true} {
+		report, err := Scan(context.Background(), root, Options{RulesDir: rules, IncludeTests: include})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := len(report.Findings), map[bool]int{false: 0, true: 1}[include]; got != want {
+			t.Fatalf("IncludeTests=%v: got %d findings, want %d: %+v", include, got, want, report.Findings)
+		}
+	}
+}
+
 func TestScanRejectsUnknownLanguage(t *testing.T) {
 	if _, err := Scan(context.Background(), "testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"cobol"}}); err == nil {
 		t.Fatal("want an error for an unsupported language")
