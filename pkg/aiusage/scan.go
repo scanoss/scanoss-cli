@@ -44,7 +44,6 @@ import (
 	"github.com/scanoss/reach/skip"
 
 	aicontracts "github.com/scanoss/scanoss.go/pkg/aiusage/contracts"
-
 	"github.com/scanoss/scanoss.go/pkg/aiusage/mcp"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 	"github.com/scanoss/scanoss.go/pkg/scanoss"
