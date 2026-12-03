@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   into 1 MiB blocks at any byte, and a 1 MiB block of small files held more files than
   api.scanoss.com accepts in one request (128). Blocks are now cut where a file record starts
   and hold at most `DefaultScanChunkFiles` (128) records; `WithChunkFiles` changes the limit.
+- **A server with a lower file limit no longer fails a scan.** When the server refuses a block
+  with `413` and names its limit (`max_files`, or `burst_capacity` for a token-bucket tenant),
+  the SDK splits that block to the limit and uploads the pieces, once. Any other `413` still
+  fails the scan with a `*StatusError`.
 
 ## [0.21.0] - 2026-12-03
 

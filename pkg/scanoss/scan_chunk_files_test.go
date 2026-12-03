@@ -26,6 +26,7 @@ package scanoss
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -156,6 +157,49 @@ func TestScanWithChunkFiles(t *testing.T) {
 	f.assertBlocks(t, wfp, 40, DefaultScanChunkBytes)
 	if got := len(f.accepted); got != 8 {
 		t.Errorf("blocks = %d, want 8 (300 files at 40 a block)", got)
+	}
+}
+
+// A server whose limit is below the client's re-splits the refused block to the limit it
+// names, so a lower limit never fails a scan.
+func TestScanResplitsBlockOnServerFileLimit(t *testing.T) {
+	wfp := tinyWFP(300)
+	f := &fileCapServer{maxFiles: 50}
+	if err := f.scan(t, wfp); err != nil {
+		t.Fatalf("a server limit of 50 files failed the scan: %v", err)
+	}
+	f.assertBlocks(t, wfp, 50, DefaultScanChunkBytes)
+	if f.rejected == 0 {
+		t.Error("no block was refused, so the re-split never ran")
+	}
+}
+
+func TestScanFileLimitRefusedAfterResplit(t *testing.T) {
+	f := &fileCapServer{maxFiles: 50, rejectAlways: true}
+	err := f.scan(t, tinyWFP(300))
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("err = %v, want the server's 413", err)
+	}
+	if !strings.Contains(err.Error(), "50-file limit") {
+		t.Errorf("err = %v, want it to name the server's 50-file limit", err)
+	}
+	if f.rejected > 3+6 {
+		t.Errorf("%d POSTs refused; each block is re-split once, not retried in a loop", f.rejected)
+	}
+}
+
+func TestScanTooLargeWithoutFileLimitFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error":"WFP too large","message":"WFP is 9 bytes, over the limit"}`,
+			http.StatusRequestEntityTooLarge)
+	}))
+	t.Cleanup(srv.Close)
+	c := mustNew(t, Config{APIURL: srv.URL})
+	_, err := c.Scan.WFP(context.Background(), []byte(tinyWFP(3)))
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("err = %v, want the server's 413", err)
 	}
 }
 

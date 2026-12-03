@@ -27,6 +27,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -441,7 +442,7 @@ func (s scanService) uploadChunks(ctx context.Context, scanID string, r io.Reade
 					continue
 				default:
 				}
-				if err := s.c.uploadChunk(ctx, scanID, r, rng[0], rng[1], size, query); err != nil {
+				if err := s.uploadBlock(ctx, scanID, r, rng, size, query); err != nil {
 					errCh <- err
 					cancel()
 					continue
@@ -463,6 +464,55 @@ func (s scanService) uploadChunks(ctx context.Context, scanID string, r io.Reade
 		}
 	}
 	return nil
+}
+
+// uploadBlock uploads one block. When the server refuses it for holding more files than
+// its per-request limit, it re-splits the block to the limit the server names and uploads
+// the pieces, once: a server whose limit is below the client's still completes the scan.
+// The pieces cover the same bytes at the same offsets, so the server assembles the same WFP.
+func (s scanService) uploadBlock(ctx context.Context, scanID string, r io.ReaderAt, rng [2]int64, total int64, query url.Values) error {
+	err := s.c.uploadChunk(ctx, scanID, r, rng[0], rng[1], total, query)
+	limit, ok := serverFileLimit(err)
+	if !ok {
+		return err
+	}
+	n := rng[1] - rng[0] + 1
+	pieces, perr := wfpBlocks(io.NewSectionReader(r, rng[0], n), n, n, limit)
+	if perr != nil {
+		return fmt.Errorf("%w (re-reading the block to split it: %v)", err, perr)
+	}
+	if len(pieces) < 2 {
+		return fmt.Errorf("server refused a block already within its %d-file limit: %w", limit, err)
+	}
+	logging.Debug("server refused a block over its file limit; re-splitting it",
+		"scanID", scanID, "maxFiles", limit, "pieces", len(pieces))
+	for _, p := range pieces {
+		if err := s.c.uploadChunk(ctx, scanID, r, rng[0]+p[0], rng[0]+p[1], total, query); err != nil {
+			return fmt.Errorf("block re-split to the server's %d-file limit: %w", limit, err)
+		}
+	}
+	return nil
+}
+
+// serverFileLimit reads the per-request file limit from a 413 "WFP too large" answer. The
+// gateway names it max_files, or burst_capacity for a token_bucket tenant. ok is false for
+// any other error, including a 413 that names no file limit.
+func serverFileLimit(err error) (limit int, ok bool) {
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusRequestEntityTooLarge {
+		return 0, false
+	}
+	var body struct {
+		MaxFiles      int `json:"max_files"`
+		BurstCapacity int `json:"burst_capacity"`
+	}
+	if json.Unmarshal([]byte(statusErr.Body), &body) != nil {
+		return 0, false
+	}
+	if body.MaxFiles > 0 {
+		return body.MaxFiles, true
+	}
+	return body.BurstCapacity, body.BurstCapacity > 0
 }
 
 // wfpFileTag starts the line that opens each file record of a WFP.
