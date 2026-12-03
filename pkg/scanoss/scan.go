@@ -27,6 +27,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -85,11 +86,18 @@ var serviceScan = Service{Name: "scan", endpoint: "/v3/wfp/scan"}
 // DefaultScanChunkBytes is the WFP upload block size (1 MiB).
 const DefaultScanChunkBytes = 1 << 20
 
+// DefaultScanChunkFiles is the most WFP file records one upload block carries. The
+// api.scanoss.com gateway refuses a request that holds more files than the tenant's
+// per-request cap, 128 unless configured otherwise, and a 1 MiB block of small files
+// holds more than that.
+const DefaultScanChunkFiles = 128
+
 // ScanOption configures a single scan (Folder / Files / WFP).
 type ScanOption func(*scanOptions)
 
 type scanOptions struct {
 	chunkBytes int64          // WFP upload block size
+	chunkFiles int            // most file records per upload block
 	filters    filter.Options // file collection filters (Folder only)
 
 	// root is what WFP paths are labelled relative to. No option sets it today, so Files
@@ -118,6 +126,7 @@ const enableWFP2Param = "enable_wfp2"
 func resolveScanOptions(opts []ScanOption) scanOptions {
 	o := scanOptions{
 		chunkBytes: DefaultScanChunkBytes,
+		chunkFiles: DefaultScanChunkFiles,
 		// The profile, not a hand-built equivalent: the two agree today only because the default
 		// size bounds happen to be an int's zero value, so a change to either would silently leave
 		// a scan filtering differently from everything else that uses the scanning profile.
@@ -143,6 +152,17 @@ func WithChunkBytes(n int) ScanOption {
 	return func(o *scanOptions) {
 		if n > 0 {
 			o.chunkBytes = int64(n)
+		}
+	}
+}
+
+// WithChunkFiles sets the most WFP file records one upload block carries (default
+// DefaultScanChunkFiles). Blocks are cut where a record starts, so a block is bounded by
+// both this and WithChunkBytes. Values <= 0 are ignored.
+func WithChunkFiles(n int) ScanOption {
+	return func(o *scanOptions) {
+		if n > 0 {
+			o.chunkFiles = n
 		}
 	}
 }
@@ -355,7 +375,10 @@ func (s scanService) upload(ctx context.Context, r io.ReaderAt, size int64, o sc
 	}
 	scanID := id.String()
 
-	ranges := chunkRanges(size, o.chunkBytes)
+	ranges, err := wfpBlocks(r, size, o.chunkBytes, o.chunkFiles)
+	if err != nil {
+		return "", fmt.Errorf("reading the WFP: %w", err)
+	}
 	logging.Debug("uploading WFP chunks", "scanID", scanID, "chunks", len(ranges))
 	prog := &chunkProgress{r: o.reporter, total: len(ranges)}
 	if err := s.uploadChunks(ctx, scanID, r, size, ranges, o.uploadQuery(), prog); err != nil {
@@ -419,7 +442,7 @@ func (s scanService) uploadChunks(ctx context.Context, scanID string, r io.Reade
 					continue
 				default:
 				}
-				if err := s.c.uploadChunk(ctx, scanID, r, rng[0], rng[1], size, query); err != nil {
+				if err := s.uploadBlock(ctx, scanID, r, rng, size, query); err != nil {
 					errCh <- err
 					cancel()
 					continue
@@ -441,6 +464,128 @@ func (s scanService) uploadChunks(ctx context.Context, scanID string, r io.Reade
 		}
 	}
 	return nil
+}
+
+// uploadBlock uploads one block. When the server refuses it for holding more files than
+// its per-request limit, it re-splits the block to the limit the server names and uploads
+// the pieces, once: a server whose limit is below the client's still completes the scan.
+// The pieces cover the same bytes at the same offsets, so the server assembles the same WFP.
+func (s scanService) uploadBlock(ctx context.Context, scanID string, r io.ReaderAt, rng [2]int64, total int64, query url.Values) error {
+	err := s.c.uploadChunk(ctx, scanID, r, rng[0], rng[1], total, query)
+	limit, ok := serverFileLimit(err)
+	if !ok {
+		return err
+	}
+	n := rng[1] - rng[0] + 1
+	pieces, perr := wfpBlocks(io.NewSectionReader(r, rng[0], n), n, n, limit)
+	if perr != nil {
+		return fmt.Errorf("%w (re-reading the block to split it: %v)", err, perr)
+	}
+	if len(pieces) < 2 {
+		return fmt.Errorf("server refused a block already within its %d-file limit: %w", limit, err)
+	}
+	logging.Debug("server refused a block over its file limit; re-splitting it",
+		"scanID", scanID, "maxFiles", limit, "pieces", len(pieces))
+	for _, p := range pieces {
+		if err := s.c.uploadChunk(ctx, scanID, r, rng[0]+p[0], rng[0]+p[1], total, query); err != nil {
+			return fmt.Errorf("block re-split to the server's %d-file limit: %w", limit, err)
+		}
+	}
+	return nil
+}
+
+// serverFileLimit reads the per-request file limit from a 413 "WFP too large" answer. The
+// gateway names it max_files, or burst_capacity for a token_bucket tenant. ok is false for
+// any other error, including a 413 that names no file limit.
+func serverFileLimit(err error) (limit int, ok bool) {
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusRequestEntityTooLarge {
+		return 0, false
+	}
+	var body struct {
+		MaxFiles      int `json:"max_files"`
+		BurstCapacity int `json:"burst_capacity"`
+	}
+	if json.Unmarshal([]byte(statusErr.Body), &body) != nil {
+		return 0, false
+	}
+	if body.MaxFiles > 0 {
+		return body.MaxFiles, true
+	}
+	return body.BurstCapacity, body.BurstCapacity > 0
+}
+
+// wfpFileTag starts the line that opens each file record of a WFP.
+var wfpFileTag = []byte("file=")
+
+// wfpBlocks plans the upload blocks of a WFP: [off,end] (inclusive) byte ranges that tile
+// [0,size), cut only where a file record starts, each holding at most maxFiles records and
+// at most maxBytes bytes. A record larger than maxBytes is cut by bytes alone. Bytes before
+// the first record count as no file. maxBytes <= 0 and maxFiles <= 0 set no limit.
+func wfpBlocks(r io.ReaderAt, size, maxBytes int64, maxFiles int) ([][2]int64, error) {
+	if size <= 0 {
+		return nil, nil
+	}
+	if maxBytes <= 0 {
+		maxBytes = size
+	}
+	starts, err := wfpRecordStarts(r, size)
+	if err != nil {
+		return nil, err
+	}
+	prefix := len(starts) == 0 || starts[0] > 0
+	bounds := starts
+	if prefix {
+		bounds = append([]int64{0}, starts...)
+	}
+	bounds = append(bounds, size)
+
+	var blocks [][2]int64
+	cur, files := int64(0), 0
+	for i := 0; i < len(bounds)-1; i++ {
+		start, end := bounds[i], bounds[i+1]
+		if start > cur && ((maxFiles > 0 && files >= maxFiles) || end-cur > maxBytes) {
+			blocks = append(blocks, [2]int64{cur, start - 1})
+			cur, files = start, 0
+		}
+		if end-cur > maxBytes {
+			for _, piece := range chunkRanges(end-start, maxBytes) {
+				blocks = append(blocks, [2]int64{start + piece[0], start + piece[1]})
+			}
+			cur, files = end, 0
+			continue
+		}
+		if i > 0 || !prefix {
+			files++
+		}
+	}
+	if cur < size {
+		blocks = append(blocks, [2]int64{cur, size - 1})
+	}
+	return blocks, nil
+}
+
+// wfpRecordStarts returns the offset of every line of the WFP that opens a file record.
+func wfpRecordStarts(r io.ReaderAt, size int64) ([]int64, error) {
+	br := bufio.NewReaderSize(io.NewSectionReader(r, 0, size), 64<<10)
+	var starts []int64
+	var off int64
+	lineStart := true
+	for {
+		line, err := br.ReadSlice('\n')
+		if lineStart && bytes.HasPrefix(line, wfpFileTag) {
+			starts = append(starts, off)
+		}
+		off += int64(len(line))
+		lineStart = err == nil
+		switch {
+		case err == nil, errors.Is(err, bufio.ErrBufferFull):
+		case errors.Is(err, io.EOF):
+			return starts, nil
+		default:
+			return nil, err
+		}
+	}
 }
 
 // chunkRanges splits a payload of total bytes into [off,end] (inclusive) blocks
