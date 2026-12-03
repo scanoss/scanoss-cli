@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with code 2 when a finding has that risk or higher.
 - **`scan --include ai` adds the same `ai_usage` section to a scan;** `--reachability` is off by
   default there.
+- **`ai-usage` types the client objects of the SDKs its rules cover,** so a model call on a
+  client is found whether the client is a local, a module-level object, a `self` field or built
+  on the same line; two different findings of one rule on one line are both reported.
 - **AI rules are downloaded with the API key and cached encrypted;** without a key, or without
   rules for the requested languages, the run exits with code 3. `--rules-dir` uses local rules.
 - **`--max-stale-age`, `--strict` and `--no-cache` control the rules cache as in crypto-finder;**

@@ -14,6 +14,10 @@ contracts:
   - {method: anthropic.AnthropicBedrock.<init>, arity: 0, return: {type: anthropic.AnthropicBedrock, confidence: high}, role: factory}
   - {method: anthropic.AnthropicVertex, arity: 0, return: {type: anthropic.AnthropicVertex, confidence: high}, role: factory}
   - {method: anthropic.AnthropicVertex.<init>, arity: 0, return: {type: anthropic.AnthropicVertex, confidence: high}, role: factory}
+  - {method: anthropic.AsyncAnthropicBedrock, arity: 0, return: {type: anthropic.AsyncAnthropicBedrock, confidence: high}, role: factory}
+  - {method: anthropic.AsyncAnthropicBedrock.<init>, arity: 0, return: {type: anthropic.AsyncAnthropicBedrock, confidence: high}, role: factory}
+  - {method: anthropic.AsyncAnthropicVertex, arity: 0, return: {type: anthropic.AsyncAnthropicVertex, confidence: high}, role: factory}
+  - {method: anthropic.AsyncAnthropicVertex.<init>, arity: 0, return: {type: anthropic.AsyncAnthropicVertex, confidence: high}, role: factory}
 attributes:
   - {name: anthropic.Anthropic.messages, type: anthropic.resources.messages.messages.Messages}
   - {name: anthropic.resources.messages.messages.Messages.with_raw_response, type: anthropic.resources.messages.messages.MessagesWithRawResponse}
@@ -27,6 +31,16 @@ attributes:
   - {name: anthropic.AsyncAnthropic.completions, type: anthropic.resources.completions.AsyncCompletions}
   - {name: anthropic.AnthropicBedrock.messages, type: anthropic.resources.messages.messages.Messages}
   - {name: anthropic.AnthropicVertex.messages, type: anthropic.resources.messages.messages.Messages}
+  - {name: anthropic.AnthropicBedrock.beta, type: anthropic.lib.bedrock._beta.Beta}
+  - {name: anthropic.AsyncAnthropicBedrock.messages, type: anthropic.resources.messages.messages.AsyncMessages}
+  - {name: anthropic.AsyncAnthropicBedrock.beta, type: anthropic.lib.bedrock._beta.AsyncBeta}
+  - {name: anthropic.AnthropicVertex.beta, type: anthropic.lib.vertex._beta.Beta}
+  - {name: anthropic.AsyncAnthropicVertex.messages, type: anthropic.resources.messages.messages.AsyncMessages}
+  - {name: anthropic.AsyncAnthropicVertex.beta, type: anthropic.lib.vertex._beta.AsyncBeta}
+  - {name: anthropic.lib.bedrock._beta.Beta.messages, type: anthropic.lib.bedrock._beta_messages.Messages}
+  - {name: anthropic.lib.bedrock._beta.AsyncBeta.messages, type: anthropic.lib.bedrock._beta_messages.AsyncMessages}
+  - {name: anthropic.lib.vertex._beta.Beta.messages, type: anthropic.lib.vertex._beta_messages.Messages}
+  - {name: anthropic.lib.vertex._beta.AsyncBeta.messages, type: anthropic.lib.vertex._beta_messages.AsyncMessages}
 hierarchy:
   anthropic.Anthropic: [builtins.object]
   anthropic.AnthropicBedrock: [builtins.object]
@@ -42,4 +56,14 @@ hierarchy:
   anthropic.resources.messages.messages.AsyncMessagesWithRawResponse: [builtins.object]
   anthropic.resources.messages.messages.Messages: [builtins.object]
   anthropic.resources.messages.messages.MessagesWithRawResponse: [builtins.object]
+  anthropic.AsyncAnthropicBedrock: [builtins.object]
+  anthropic.AsyncAnthropicVertex: [builtins.object]
+  anthropic.lib.bedrock._beta.Beta: [builtins.object]
+  anthropic.lib.bedrock._beta.AsyncBeta: [builtins.object]
+  anthropic.lib.vertex._beta.Beta: [builtins.object]
+  anthropic.lib.vertex._beta.AsyncBeta: [builtins.object]
+  anthropic.lib.bedrock._beta_messages.Messages: [builtins.object]
+  anthropic.lib.bedrock._beta_messages.AsyncMessages: [builtins.object]
+  anthropic.lib.vertex._beta_messages.Messages: [builtins.object]
+  anthropic.lib.vertex._beta_messages.AsyncMessages: [builtins.object]
   builtins.object: []
