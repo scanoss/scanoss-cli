@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-03
+
 ### Fixed
 
 - **A scan of many small files no longer fails with `413 WFP too large`.** The upload cut the WFP
