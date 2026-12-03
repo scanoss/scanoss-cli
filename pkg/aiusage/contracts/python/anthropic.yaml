@@ -1,0 +1,45 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: anthropic
+  coordinates: [anthropic]
+  version_range: ">=0.3,<3.0"
+  description: The client objects of the Anthropic SDK, read from anthropic 2.16 at runtime; completions is the legacy text completions resource of earlier versions.
+contracts:
+  - {method: anthropic.Anthropic, arity: 0, return: {type: anthropic.Anthropic, confidence: high}, role: factory}
+  - {method: anthropic.Anthropic.<init>, arity: 0, return: {type: anthropic.Anthropic, confidence: high}, role: factory}
+  - {method: anthropic.AsyncAnthropic, arity: 0, return: {type: anthropic.AsyncAnthropic, confidence: high}, role: factory}
+  - {method: anthropic.AsyncAnthropic.<init>, arity: 0, return: {type: anthropic.AsyncAnthropic, confidence: high}, role: factory}
+  - {method: anthropic.AnthropicBedrock, arity: 0, return: {type: anthropic.AnthropicBedrock, confidence: high}, role: factory}
+  - {method: anthropic.AnthropicBedrock.<init>, arity: 0, return: {type: anthropic.AnthropicBedrock, confidence: high}, role: factory}
+  - {method: anthropic.AnthropicVertex, arity: 0, return: {type: anthropic.AnthropicVertex, confidence: high}, role: factory}
+  - {method: anthropic.AnthropicVertex.<init>, arity: 0, return: {type: anthropic.AnthropicVertex, confidence: high}, role: factory}
+attributes:
+  - {name: anthropic.Anthropic.messages, type: anthropic.resources.messages.messages.Messages}
+  - {name: anthropic.resources.messages.messages.Messages.with_raw_response, type: anthropic.resources.messages.messages.MessagesWithRawResponse}
+  - {name: anthropic.Anthropic.beta, type: anthropic.resources.beta.beta.Beta}
+  - {name: anthropic.resources.beta.beta.Beta.messages, type: anthropic.resources.beta.messages.messages.Messages}
+  - {name: anthropic.Anthropic.completions, type: anthropic.resources.completions.Completions}
+  - {name: anthropic.AsyncAnthropic.messages, type: anthropic.resources.messages.messages.AsyncMessages}
+  - {name: anthropic.resources.messages.messages.AsyncMessages.with_raw_response, type: anthropic.resources.messages.messages.AsyncMessagesWithRawResponse}
+  - {name: anthropic.AsyncAnthropic.beta, type: anthropic.resources.beta.beta.AsyncBeta}
+  - {name: anthropic.resources.beta.beta.AsyncBeta.messages, type: anthropic.resources.beta.messages.messages.AsyncMessages}
+  - {name: anthropic.AsyncAnthropic.completions, type: anthropic.resources.completions.AsyncCompletions}
+  - {name: anthropic.AnthropicBedrock.messages, type: anthropic.resources.messages.messages.Messages}
+  - {name: anthropic.AnthropicVertex.messages, type: anthropic.resources.messages.messages.Messages}
+hierarchy:
+  anthropic.Anthropic: [builtins.object]
+  anthropic.AnthropicBedrock: [builtins.object]
+  anthropic.AnthropicVertex: [builtins.object]
+  anthropic.AsyncAnthropic: [builtins.object]
+  anthropic.resources.beta.beta.AsyncBeta: [builtins.object]
+  anthropic.resources.beta.beta.Beta: [builtins.object]
+  anthropic.resources.beta.messages.messages.AsyncMessages: [builtins.object]
+  anthropic.resources.beta.messages.messages.Messages: [builtins.object]
+  anthropic.resources.completions.AsyncCompletions: [builtins.object]
+  anthropic.resources.completions.Completions: [builtins.object]
+  anthropic.resources.messages.messages.AsyncMessages: [builtins.object]
+  anthropic.resources.messages.messages.AsyncMessagesWithRawResponse: [builtins.object]
+  anthropic.resources.messages.messages.Messages: [builtins.object]
+  anthropic.resources.messages.messages.MessagesWithRawResponse: [builtins.object]
+  builtins.object: []

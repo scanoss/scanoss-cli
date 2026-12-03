@@ -31,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
@@ -91,6 +92,52 @@ func TestScanSkipsTestFolders(t *testing.T) {
 		if got, want := len(report.Findings), map[bool]int{false: 0, true: 1}[include]; got != want {
 			t.Fatalf("IncludeTests=%v: got %d findings, want %d: %+v", include, got, want, report.Findings)
 		}
+	}
+}
+
+// Two calls of one rule on one line that report different models are two findings.
+func TestScanKeepsNestedCallsOnOneLine(t *testing.T) {
+	root := t.TempDir()
+	rules := filepath.Join(root, "rules", "python", "acme")
+	if err := os.MkdirAll(rules, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	card := `# Invented rule for tests: acme is not a real library.
+format: scanoss-cards/3
+rules:
+  ai.test.acme-pick:
+    severity: "INFO"
+    message: "acme.pick selects a model"
+    ai: {type: model_usage, provider: acme, api: acme.pick, model: $MODEL, risk: info, tier: open}
+cards:
+- rule: ai.test.acme-pick
+  match:
+    call: acme.pick
+    args:
+      "0": {bind: MODEL, string: true}
+`
+	if err := os.WriteFile(filepath.Join(rules, "rules.cards"), []byte(card), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(root, "project")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "import acme\n\n\ndef f():\n    return acme.pick(\"outer\", acme.pick(\"inner\"))\n"
+	if err := os.WriteFile(filepath.Join(project, "app.py"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Scan(context.Background(), project, Options{RulesDir: filepath.Join(root, "rules")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var models []string
+	for _, f := range report.Findings {
+		models = append(models, f.Metadata.AI.Model)
+	}
+	sort.Strings(models)
+	if !reflect.DeepEqual(models, []string{"inner", "outer"}) {
+		t.Fatalf("models = %v, want [inner outer]", models)
 	}
 }
 
