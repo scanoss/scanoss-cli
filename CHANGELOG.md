@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A scan of many small files no longer fails with `413 WFP too large`.** The upload cut the WFP
+  into 1 MiB blocks at any byte, and a 1 MiB block of small files held more files than
+  api.scanoss.com accepts in one request (128). Blocks are now cut where a file record starts
+  and hold at most `DefaultScanChunkFiles` (128) records; `WithChunkFiles` changes the limit.
+
 ## [0.21.0] - 2026-12-03
 
 ### Added
