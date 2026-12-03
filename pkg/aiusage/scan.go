@@ -43,6 +43,8 @@ import (
 	"github.com/scanoss/reach/javaruntime"
 	"github.com/scanoss/reach/skip"
 
+	aicontracts "github.com/scanoss/scanoss.go/pkg/aiusage/contracts"
+
 	"github.com/scanoss/scanoss.go/pkg/aiusage/mcp"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 	"github.com/scanoss/scanoss.go/pkg/scanoss"
@@ -242,6 +244,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 }
 
 func buildGraph(root, ecosystem string, includeTests bool) (*callgraph.CallGraph, error) {
+	aicontracts.Install()
 	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests))
 	builder := callgraph.NewBuilderForEcosystem(ecosystem, parser)
 	patterns := skip.DefaultPatterns()
@@ -305,12 +308,15 @@ func newReport(rules []sbom.AIRuleset, findings []sbom.AIUsageFinding) *sbom.AIU
 		Summary:      sbom.AIUsageSummary{ByCategory: map[string]int{}, ByRisk: map[string]int{}},
 		Findings:     []sbom.AIUsageFinding{},
 	}
-	for i, f := range findings {
-		// Servers of a minified config share a line: each is its own finding.
-		if prev := findings[max(i-1, 0)]; i > 0 && f.RuleID == prev.RuleID && f.File == prev.File && f.Line == prev.Line &&
-			mcpServerName(f) == mcpServerName(prev) {
+	seen := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		// Only an identical finding is a duplicate: two calls of one rule on a
+		// line (a nested call, the servers of a minified config) are two.
+		key, err := json.Marshal(f)
+		if err == nil && seen[string(key)] {
 			continue
 		}
+		seen[string(key)] = true
 		out.Findings = append(out.Findings, f)
 		out.Summary.Findings++
 		out.Summary.ByCategory[f.Category]++

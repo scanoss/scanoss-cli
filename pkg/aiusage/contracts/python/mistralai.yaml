@@ -1,0 +1,18 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: mistralai
+  coordinates: [mistralai]
+  version_range: ">=1.0,<4.0"
+  description: The client objects of the Mistral SDK, read from mistralai 3.11 at runtime (mistralai.Mistral before 3.0, mistralai.client.Mistral since).
+contracts:
+  - {method: mistralai.Mistral, arity: 0, return: {type: mistralai.client.sdk.Mistral, confidence: high}, role: factory}
+  - {method: mistralai.Mistral.<init>, arity: 0, return: {type: mistralai.client.sdk.Mistral, confidence: high}, role: factory}
+  - {method: mistralai.client.Mistral, arity: 0, return: {type: mistralai.client.sdk.Mistral, confidence: high}, role: factory}
+  - {method: mistralai.client.Mistral.<init>, arity: 0, return: {type: mistralai.client.sdk.Mistral, confidence: high}, role: factory}
+attributes:
+  - {name: mistralai.client.sdk.Mistral.chat, type: mistralai.client.chat.Chat}
+hierarchy:
+  mistralai.client.chat.Chat: [builtins.object]
+  mistralai.client.sdk.Mistral: [builtins.object]
+  builtins.object: []

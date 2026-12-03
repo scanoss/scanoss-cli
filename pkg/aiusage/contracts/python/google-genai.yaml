@@ -1,0 +1,24 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: google-genai
+  coordinates: [google-genai]
+  version_range: ">=1.0,<4.0"
+  description: The client objects of the Google Gen AI SDK, read from google-genai 3.7 at runtime.
+contracts:
+  - {method: google.genai.Client, arity: 0, return: {type: google.genai.client.Client, confidence: high}, role: factory}
+  - {method: google.genai.Client.<init>, arity: 0, return: {type: google.genai.client.Client, confidence: high}, role: factory}
+  - {method: google.genai.client.Client, arity: 0, return: {type: google.genai.client.Client, confidence: high}, role: factory}
+  - {method: google.genai.client.Client.<init>, arity: 0, return: {type: google.genai.client.Client, confidence: high}, role: factory}
+attributes:
+  - {name: google.genai.client.Client.models, type: google.genai.models.Models}
+  - {name: google.genai.client.Client.aio, type: google.genai.client.AsyncClient}
+  - {name: google.genai.client.AsyncClient.models, type: google.genai.models.AsyncModels}
+  - {name: google.genai.client.Client.chats, type: google.genai.chats.Chats}
+hierarchy:
+  google.genai.chats.Chats: [builtins.object]
+  google.genai.client.AsyncClient: [builtins.object]
+  google.genai.client.Client: [builtins.object]
+  google.genai.models.AsyncModels: [builtins.object]
+  google.genai.models.Models: [builtins.object]
+  builtins.object: []
