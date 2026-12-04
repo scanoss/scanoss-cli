@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-04
+
 ### Added
 
 - **`ai-usage` reports an `agent_tool` finding only when an agent tool runs it.** A shell, file or
