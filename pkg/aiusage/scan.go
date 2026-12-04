@@ -222,7 +222,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 		return nil, fmt.Errorf("match cards: %w", err)
 	}
 	var reach *reachability
-	if opts.Reachability {
+	if opts.Reachability || hasCategory(ruleMeta, CategoryAgentTool) {
 		reach = newReachability(root, ecosystem, graph)
 	}
 	out := make([]sbom.AIUsageFinding, 0, len(matched))
@@ -233,7 +233,15 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 		if err != nil {
 			return nil, err
 		}
-		if reach != nil {
+		switch {
+		case finding.Category == CategoryAgentTool:
+			// The call is only an agent tool finding when a tool runs it.
+			entry := reach.toolEntry(f.Caller)
+			if entry == nil {
+				continue
+			}
+			finding.Reachability, finding.EntryPoint = sbom.AIReachable, entry
+		case opts.Reachability:
 			v := reach.of(f.Caller)
 			finding.Reachability, finding.EntryPoint = v.status, v.entry
 		}
@@ -260,6 +268,19 @@ func buildGraph(root, ecosystem string, includeTests bool) (*callgraph.CallGraph
 		return nil, fmt.Errorf("build call graph: %w", err)
 	}
 	return graph, nil
+}
+
+// CategoryAgentTool is a dangerous call (shell, eval, file write, network) an agent tool runs.
+const CategoryAgentTool = "agent_tool"
+
+// hasCategory reports whether a rule of the ruleset reports category.
+func hasCategory(ruleMeta map[string]map[string]any, category string) bool {
+	for _, meta := range ruleMeta {
+		if meta["type"] == category {
+			return true
+		}
+	}
+	return false
 }
 
 func newFinding(ruleID, file string, line int, meta map[string]any) (sbom.AIUsageFinding, error) {

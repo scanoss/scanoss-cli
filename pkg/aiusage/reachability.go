@@ -108,6 +108,41 @@ func (r *reachability) trace(callerKey string) verdict {
 	return verdict{status: sbom.AIReachable, entry: &sbom.AIEntryPoint{File: r.relative(head.FilePath), Line: line, Kind: kind, Route: route}}
 }
 
+// agentToolFrameworks are the reach entry-point frameworks whose entries are tools an agent calls.
+var agentToolFrameworks = map[string]bool{"langchain": true, "mcp": true, "openai-agents": true, "crewai": true}
+
+// maxToolChains bounds the chains searched for one that starts at an agent tool.
+const maxToolChains = 32
+
+// toolEntry returns the agent tool the function callerKey runs from, or nil when no chain
+// starts at one: an agent_tool finding is a dangerous call a model can trigger through a tool.
+func (r *reachability) toolEntry(callerKey string) *sbom.AIEntryPoint {
+	fn := r.graph.Functions[callerKey]
+	if fn == nil {
+		return nil
+	}
+	if mark, ok := r.tracer.EntryPoint(fn, nil); ok && agentToolFrameworks[mark.Framework] {
+		return &sbom.AIEntryPoint{File: r.relative(fn.FilePath), Line: fn.StartLine, Kind: entryKind(string(mark.Kind), mark.Framework, mark.HTTP)}
+	}
+	trace := r.tracer.TraceBackCondensed(fn.ID, nil, 0, maxToolChains)
+	for _, chain := range trace.Chains {
+		if len(chain.Steps) == 0 || chain.RootKind != callgraph.RootKindFrameworkEntry {
+			continue
+		}
+		head := chain.Steps[0]
+		decl := r.graph.Functions[head.Function.String()]
+		if decl == nil || !agentToolFrameworks[decl.EntryFramework] {
+			continue
+		}
+		line := head.Line
+		if decl.StartLine > 0 {
+			line = decl.StartLine
+		}
+		return &sbom.AIEntryPoint{File: r.relative(head.FilePath), Line: line, Kind: entryKind(string(chain.RootKind), decl.EntryFramework, decl.EntryHTTP)}
+	}
+	return nil
+}
+
 // entryKind names an entry point by its framework, as flask_route or celery_entry: _route for
 // an HTTP route's handler, _entry for another framework entry point. Without a framework it is
 // reach's root kind (main, framework_entry).
