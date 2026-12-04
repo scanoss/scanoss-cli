@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ai-usage` reports an `agent_tool` finding only when an agent tool runs it.** A shell, file or
+  HTTP call matched by an `agent_tool` rule is kept when a LangChain, MCP, OpenAI Agents or CrewAI
+  tool reaches it, with that tool as entry point; the same call elsewhere is not reported. (#189)
+
 ## [0.21.1] - 2026-12-03
 
 ### Fixed

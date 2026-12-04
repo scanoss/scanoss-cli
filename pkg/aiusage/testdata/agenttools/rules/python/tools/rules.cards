@@ -1,0 +1,11 @@
+# Invented rule for tests.
+format: scanoss-cards/3
+rules:
+  ai.test.agent-tool-shell:
+    severity: "INFO"
+    message: "An agent tool runs a shell command"
+    ai: {type: agent_tool, api: subprocess.run, risk: critical, owasp: LLM06, cwe: [CWE-78], tier: open}
+cards:
+- rule: ai.test.agent-tool-shell
+  match:
+    call: [subprocess.run, os.system]
