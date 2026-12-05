@@ -1,0 +1,12 @@
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-markupsafe:
+    severity: MEDIUM
+    message: "markupsafe < 2.1: escape bypass"
+    purl: pkg:pypi/markupsafe
+    affected: [{introduced: "0", fixed: "2.1.0"}]
+    targets:
+      - {function: "markupsafe.escape", role: trigger}
+    vuln:
+      id: GHSA-test-markupsafe
+cards: []

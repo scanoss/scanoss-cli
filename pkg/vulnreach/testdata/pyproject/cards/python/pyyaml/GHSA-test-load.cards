@@ -1,0 +1,14 @@
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-load:
+    severity: HIGH
+    message: "PyYAML < 5.4: yaml.load with an unsafe Loader constructs arbitrary objects"
+    purl: pkg:pypi/pyyaml
+    affected: [{introduced: "0", fixed: "5.4"}]
+    targets:
+      - {function: "yaml.constructor.make_python_instance", role: root_cause}
+      - {function: "yaml.load", role: trigger}
+    vuln:
+      id: GHSA-test-load
+      aliases: [CVE-2099-0001]
+cards: []

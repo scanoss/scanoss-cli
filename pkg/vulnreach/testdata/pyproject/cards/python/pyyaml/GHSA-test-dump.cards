@@ -1,0 +1,14 @@
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-dump:
+    severity: MEDIUM
+    message: "PyYAML < 5.4: yaml.dump_all resolves names to objects"
+    purl: pkg:pypi/pyyaml
+    affected: [{introduced: "0", fixed: "5.4"}]
+    targets:
+      - {function: "yaml.constructor.make_python_name", role: root_cause}
+      - {function: "yaml.dump_all", role: trigger}
+    vuln:
+      id: GHSA-test-dump
+      aliases: [CVE-2099-0002]
+cards: []
