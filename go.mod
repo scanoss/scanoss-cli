@@ -25,6 +25,7 @@ require (
 )
 
 require (
+	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/dlclark/regexp2 v1.11.5 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
@@ -55,3 +56,7 @@ require (
 	golang.org/x/text v0.43.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
+
+// TEMPORARY: the vulnreach package of reach is not released yet. This replace must become a
+// version of github.com/scanoss/reach (and go.sum must follow) once reach tags it.
+replace github.com/scanoss/reach => ../reach-vulnreach
