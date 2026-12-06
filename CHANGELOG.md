@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `vulnerabilities reach` builds each dependency's call graph with the
+  dependency as the project of its own build, as the mining service does for
+  stored graphs. Before, a Python dependency was read as a versioned dependency
+  of nothing, so its re-exports and wildcard imports were not resolved:
+  - `requests.get` did not lead to `requests.api.request`, which gave
+    `unknown/unresolved_dispatch`.
+  - `yaml.safe_load` passed no Loader to `yaml.load`, which gave `conditional`
+    instead of `unreachable/conditions_not_met`.
+- Linked reach v0.51.0:
+  - Python classes bound by a wildcard import resolve as arguments.
+  - A Go project checked out below a `testdata` directory keeps its `main`
+    entry point, so code that only uncalled functions reach is
+    `unknown/only_from_uncalled_code` again.
+
 ### Changed
 
 - Linked reach v0.49.0. AWS Lambda handlers count as entry points for crypto and

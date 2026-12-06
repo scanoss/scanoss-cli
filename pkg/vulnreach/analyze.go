@@ -255,9 +255,14 @@ func buildFragments(ctx context.Context, root, eco string, deps []appreach.Depen
 	return fragments, callSites, statuses, nil
 }
 
-// dependencyFragment is the graph fragment of one dependency, built from its source.
+// dependencyFragment is the graph fragment of one dependency, built from its source. The
+// dependency is the project of its own build, as when the mining service builds the stored
+// graph: a versioned package is read as a dependency of the project instead (its re-exports
+// and wildcard imports are not resolved), so its fragment would differ from the stored one.
 func dependencyFragment(eco string, key engine.ComponentKey, src Located, includeTests bool) (engine.Fragment, error) {
-	graph, err := buildGraph(eco, src.Dir, []callgraph.PackageDir{src.packageDir()}, nil, nil, includeTests)
+	pkg := src.packageDir()
+	pkg.Version = ""
+	graph, err := buildGraph(eco, src.Dir, []callgraph.PackageDir{pkg}, nil, nil, includeTests)
 	if err != nil {
 		return engine.Fragment{}, err
 	}

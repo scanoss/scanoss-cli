@@ -16,7 +16,7 @@ jars), runs `scanoss-cli vulnerabilities reach` on every project and compares th
 | go-jwt5 | jwt/v5 v5.2.1, GO-2025-3553 | reachable | the `#v5` rule of the card (every affected package gets a rule) |
 | go-jwt5-chained | same | reachable | `jwt.NewParser().ParseUnverified(...)`: a method on a call result (reach#77) |
 | py-reach | pyyaml 5.3.1, GHSA-8q59-q68h-6hv4 | reachable | `yaml.load(..., Loader=FullLoader)` |
-| py-reach | requests 2.30.0, GHSA-j8r2-6x86-q33q | unknown | the card names `Session.rebuild_proxies`, defined on `SessionRedirectMixin`; a partial card fails closed |
+| py-reach | requests 2.30.0, GHSA-j8r2-6x86-q33q | conditional | `requests.get` reaches the `requests.api.request` trigger; the card's `allow_redirects` condition arrives through `**kwargs`, so no constant decides it |
 | py-unreach | pyyaml 5.3.1 | reachable | **over-report**: `safe_load` calls `yaml.load`, a trigger with no `Loader` condition on the card |
 | py-unreach | requests 2.30.0 | unknown | not imported at all, but the card is partial |
 | java-reach | unboundid-ldapsdk 3.2.0, GHSA-qwq9-8rpf-8mp7; vertx-web 3.9.3, GHSA-vjw7-6gfq-6wf5 | reachable | `LDAPConnection.bind`, `StaticHandler.create` |
