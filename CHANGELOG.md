@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Linked reach v0.49.0. AWS Lambda handlers count as entry points for crypto and
+  vulnerability reachability. This covers functions that a `serverless.yml` or
+  AWS SAM template names, Java `RequestHandler`, Go `lambda.Start`, and
+  Powertools for AWS Lambda.
+
 ### Added
 
 - **`vulnerabilities reach <path>` says which known vulnerabilities your code can reach.** It
