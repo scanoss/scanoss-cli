@@ -42,6 +42,9 @@ const (
 	vexVerdictProp = "scanoss:reachability"
 	vexReasonProp  = "scanoss:reachability_reason"
 	vexChainProp   = "scanoss:call_chain"
+	// vexRulesVersionProp, on the document, is the vulnerability rules version the SCANOSS API
+	// answered with in online mode.
+	vexRulesVersionProp = "scanoss:vuln_rules_version"
 )
 
 // vexAnalysis maps a verdict to the CycloneDX VEX analysis it is reported as. ok is false for a
@@ -85,6 +88,10 @@ func renderVEX(report *Report, project string) (string, error) {
 			Type: cdx.ComponentTypeApplication, Name: config.AppName, Version: config.AppVersion,
 		}}},
 		Component: &cdx.Component{BOMRef: project, Type: cdx.ComponentTypeApplication, Name: project},
+	}
+
+	if report.VulnRulesVersion != "" {
+		bom.Metadata.Properties = &[]cdx.Property{{Name: vexRulesVersionProp, Value: report.VulnRulesVersion}}
 	}
 
 	var comps []cdx.Component

@@ -25,14 +25,14 @@ package vulnreach
 
 import (
 	"context"
-	"errors"
+	"strings"
 	"testing"
 )
 
-// Without a rules directory the run has no cards: --ruleset is not served yet, and says so; a
+// Without a rules directory the run downloads the ruleset, which needs an API key; a
 // directory with no valid card is an error, since a run with nothing to match would read as clean.
 func TestLoadCards(t *testing.T) {
-	if _, _, err := LoadCards(context.Background(), Rules{Ruleset: "vulnerabilities@latest"}); !errors.Is(err, ErrRemoteRulesNotServed) || !IsRulesUnavailable(err) {
+	if _, _, err := LoadCards(context.Background(), Rules{Ruleset: "vulnerabilities@latest"}); !IsRulesUnavailable(err) || !strings.Contains(err.Error(), "API key required") {
 		t.Errorf("ruleset: %v", err)
 	}
 	if _, _, err := LoadCards(context.Background(), Rules{Dir: t.TempDir()}); !IsRulesUnavailable(err) {

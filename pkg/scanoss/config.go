@@ -127,6 +127,10 @@ func (cfg Config) requestHeader() (http.Header, error) {
 	return header, nil
 }
 
+// UserAgent returns the User-Agent the SDK sends: product, when given, then "scanoss.go/<version>".
+// It is for packages that call API endpoints outside the Client, such as pkg/vulnreach.
+func UserAgent(product string) string { return userAgent(product) }
+
 func userAgent(product string) string {
 	sdk := "scanoss.go/" + strings.TrimPrefix(version.Version(), "v")
 	if product = strings.TrimSpace(product); product != "" {

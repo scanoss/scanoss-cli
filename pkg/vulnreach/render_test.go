@@ -178,3 +178,20 @@ func TestVEXOfPythonProject(t *testing.T) {
 		}
 	}
 }
+
+// The rules version the server answered with is recorded in the JSON report and on the VEX document.
+func TestRulesVersionRecorded(t *testing.T) {
+	report := sample()
+	report.VulnRulesVersion = "vulnerabilities@v9"
+	out, err := Render(report, FormatJSON, "demo")
+	if err != nil || !strings.Contains(out, `"vuln_rules_version": "vulnerabilities@v9"`) {
+		t.Errorf("json: %v\n%s", err, out)
+	}
+	out, err = Render(report, FormatVEX, "demo")
+	if err != nil || !strings.Contains(out, "scanoss:vuln_rules_version") || !strings.Contains(out, "vulnerabilities@v9") {
+		t.Errorf("vex: %v\n%s", err, out)
+	}
+	if out, _ := Render(sample(), FormatVEX, "demo"); strings.Contains(out, "vuln_rules_version") {
+		t.Error("an offline report names a rules version")
+	}
+}

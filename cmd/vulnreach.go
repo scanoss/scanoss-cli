@@ -24,11 +24,11 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -38,6 +38,9 @@ import (
 	"github.com/scanoss/scanoss.go/pkg/sbom/depsource"
 	"github.com/scanoss/scanoss.go/pkg/vulnreach"
 )
+
+// onlineTimeout bounds the reachability request, body transfer included.
+const onlineTimeout = 15 * time.Minute
 
 var vulnReachCmd = &cobra.Command{
 	Use:   "reach <path>",
@@ -69,16 +72,31 @@ its virtual environment: what the declared distributions require there, at the i
 versions. An npm project without a lockfile is read from node_modules/.package-lock.json. Only resolved members and exactly pinned versions are analyzed; a declared range
 nothing resolves is listed as not analyzed.
 
-The vulnerability cards come from --rules-dir. Downloading them with --ruleset needs the
-server side, which is not available yet.
+The vulnerability cards come from --rules-dir, or from the ruleset the SCANOSS API serves
+(--ruleset, default vulnerabilities@latest; needs an API key: --api-key, SCANOSS_API_KEY or
+"config set api_key").
+
+Modes:
+  --offline (default)    everything is decided on this machine, from the dependency sources
+                         found here.
+  --offline=false        the dependencies and the call sites of your code (never the source) are
+                         sent to the SCANOSS API (--api-url, --api-key), which holds the call
+                         graphs of published dependency versions and answers for them. The
+                         dependencies it holds no data for are decided on this machine as
+                         above; --no-offline-fallback leaves them unknown instead. The cards
+                         are still loaded, for that local answer. The online endpoint is not in
+                         production yet: use it against an API that serves it.
 
 Examples:
   # Table of verdicts, with a local directory of vulnerability cards
   scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards
 
-  # CycloneDX 1.6 VEX, failing the build on a reachable advisory
-  scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards \
-    --format cyclonedx-vex --output vex.json --fail-on reachable
+  # With the cards the API serves, failing the build on a reachable advisory
+  scanoss-cli vulnerabilities reach ./my-project --api-key $SCANOSS_API_KEY --fail-on reachable
+
+  # CycloneDX 1.6 VEX, the API answering for the dependencies it knows
+  scanoss-cli vulnerabilities reach ./my-project --offline=false --format cyclonedx-vex \
+    --output vex.json
 
 Exit codes: 0 ok, 1 error, 2 a verdict at or above --fail-on, 3 vulnerability cards unavailable.`,
 	Args: cobra.ExactArgs(1),
@@ -88,9 +106,10 @@ Exit codes: 0 ok, 1 error, 2 a verdict at or above --fail-on, 3 vulnerability ca
 func init() {
 	vulnerabilitiesCmd.AddCommand(vulnReachCmd)
 	fs := vulnReachCmd.Flags()
-	fs.String("rules-dir", "", "Directory of vulnerability card files (required in this version)")
-	fs.String("ruleset", "", "Vulnerability ruleset to download, name@version (not served yet: fails)")
-	fs.Bool("offline", true, "Analyze on this machine from local dependency sources (the only mode in this version)")
+	fs.String("rules-dir", "", "Directory of vulnerability card files (default: download the ruleset)")
+	fs.String("ruleset", "", "Vulnerability ruleset to download, name@version (default vulnerabilities@latest; needs an API key)")
+	fs.Bool("offline", true, "Analyze on this machine from local dependency sources; --offline=false asks the SCANOSS API (--api-url, --api-key) first and sends it the dependencies and your call sites, never source")
+	fs.Bool("no-offline-fallback", false, "With --offline=false: do not analyze locally the dependencies the API holds no data for; report them unknown (dependency_without_graph)")
 	fs.StringP("format", "f", string(vulnreach.FormatTable), "Output format: table, json, cyclonedx-vex")
 	fs.String("fail-on", "", "Exit with code 2 when a verdict is this or more severe: reachable, conditional, unknown")
 	fs.Int("max-chains", 5, "Call chains to keep for each advisory")
@@ -110,14 +129,13 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return usageError(cmd, "%v", err)
 	}
-	if offline, _ := cmd.Flags().GetBool("offline"); !offline {
-		return errors.New("--offline=false: the online mode needs the vulnerability reachability API, which is not available yet")
+	offline, _ := cmd.Flags().GetBool("offline")
+	noFallback, _ := cmd.Flags().GetBool("no-offline-fallback")
+	if offline && noFallback {
+		return usageError(cmd, "--no-offline-fallback needs --offline=false")
 	}
 	rulesDir, _ := cmd.Flags().GetString("rules-dir")
 	ruleset, _ := cmd.Flags().GetString("ruleset")
-	if rulesDir == "" && ruleset == "" {
-		return usageError(cmd, "--rules-dir is required: vulnerability rulesets are not served yet")
-	}
 	if ruleset != "" && rulesDir != "" {
 		return usageError(cmd, "--ruleset and --rules-dir are exclusive")
 	}
@@ -137,7 +155,22 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("path is not a directory: %s", args[0])
 	}
 
-	cards, release, err := vulnreach.LoadCards(cmd.Context(), vulnreach.Rules{Dir: rulesDir, Ruleset: ruleset})
+	api, err := apiConfig(cmd)
+	if err != nil {
+		return err
+	}
+	var client *vulnreach.Client
+	if !offline {
+		onlineCfg := api
+		if onlineCfg.Timeout == 0 {
+			// The call sites of a large project make a large request, and the answer carries chains.
+			onlineCfg.Timeout = onlineTimeout
+		}
+		if client, err = vulnreach.NewClient(onlineCfg); err != nil {
+			return err
+		}
+	}
+	cards, release, err := vulnreach.LoadCards(cmd.Context(), vulnreach.Rules{Dir: rulesDir, Ruleset: ruleset, API: api})
 	if err != nil {
 		if vulnreach.IsRulesUnavailable(err) {
 			return &exitError{code: rulesets.ExitCode, err: err}
@@ -157,12 +190,18 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 
 	ctx, cancel := createCancellableContext()
 	defer cancel()
-	report, err := vulnreach.Analyze(ctx, root, closure, vulnreach.Options{
-		Cards: cards, MaxChains: maxChains, IncludeTests: includeTests,
-		Sources: sources,
-	})
+	analysis := vulnreach.Options{Cards: cards, MaxChains: maxChains, IncludeTests: includeTests, Sources: sources}
+	var report *vulnreach.Report
+	if offline {
+		report, err = vulnreach.Analyze(ctx, root, closure, analysis)
+	} else {
+		report, err = vulnreach.AnalyzeOnline(ctx, root, closure, analysis, vulnreach.OnlineOptions{Client: client, NoOfflineFallback: noFallback})
+	}
 	if err != nil {
 		return err
+	}
+	if st := report.Online; st != nil {
+		infof("Dependencies answered by the API: %d, on this machine: %d, without data: %d", st.ServerDependencies, st.LocalDependencies, st.WithoutData)
 	}
 	out, err := vulnreach.Render(report, format, filepath.Base(root))
 	if err != nil {
