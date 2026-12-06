@@ -9,7 +9,7 @@ go-jwt5-chained golang/github.com/golang-jwt/jwt/v5@v5.2.1 GO-2025-3553 reachabl
 py-reach pypi/pyyaml@5.3.1 GHSA-8q59-q68h-6hv4 reachable -
 py-reach pypi/requests@2.30.0 GHSA-j8r2-6x86-q33q conditional -
 py-unreach pypi/pyyaml@5.3.1 GHSA-8q59-q68h-6hv4 reachable -
-py-unreach pypi/requests@2.30.0 GHSA-j8r2-6x86-q33q unknown partial_card
+py-unreach pypi/requests@2.30.0 GHSA-j8r2-6x86-q33q unreachable -
 java-reach maven/com.unboundid/unboundid-ldapsdk@3.2.0 GHSA-qwq9-8rpf-8mp7 reachable -
 java-reach maven/io.vertx/vertx-web@3.9.3 GHSA-vjw7-6gfq-6wf5 reachable -
 java-unreach maven/com.unboundid/unboundid-ldapsdk@3.2.0 GHSA-qwq9-8rpf-8mp7 unreachable -
