@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Linked reach v0.52.0 for `vulnerabilities reach`:
+  - A card target naming an inherited method resolves to the base class that
+    defines it, such as requests' `Session.rebuild_proxies`.
+  - A dependency that no code calls into is `unreachable` with reason
+    `dependency_not_entered`, also when its card is partial.
+
 ### Fixed
 
 - `vulnerabilities reach` builds each dependency's call graph with the
