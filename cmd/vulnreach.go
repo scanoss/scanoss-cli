@@ -66,7 +66,7 @@ project's virtual environment or --python-packages (Python), Cargo's registry so
 (Rust), and -sources.jar files of the local Maven repository (Java). A dependency whose source
 is missing is unknown. A Python project without a lockfile takes the rest of its closure from
 its virtual environment: what the declared distributions require there, at the installed
-versions. Only resolved members and exactly pinned versions are analyzed; a declared range
+versions. An npm project without a lockfile is read from node_modules/.package-lock.json. Only resolved members and exactly pinned versions are analyzed; a declared range
 nothing resolves is listed as not analyzed.
 
 The vulnerability cards come from --rules-dir. Downloading them with --ruleset needs the

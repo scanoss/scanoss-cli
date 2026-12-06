@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   require (Requires-Dist), at its installed version. A declared range takes the installed
   version. Before, a `requirements.txt` project analyzed only what it listed: requests'
   urllib3, idna, certifi and charset-normalizer were never looked at.
+- `vulnerabilities reach` reads an npm project without a lockfile from
+  `node_modules/.package-lock.json`, the record npm 7 and later keep of an install: the
+  installed versions, their edges, no dev dependencies. Before, every `package.json` range was
+  listed as not analyzed.
 
 ### Changed
 

@@ -89,3 +89,29 @@ func TestCompleteFromInstalledKeepsALockfileClosure(t *testing.T) {
 		t.Errorf("closure = %+v, want it unchanged", got)
 	}
 }
+
+// A package.json without a lockfile declares ranges. npm (7 and later) records what it installed
+// in node_modules/.package-lock.json: the closure takes it from there, with its edges, without
+// the dev dependencies, and the declared ranges are resolved.
+func TestCompleteFromInstalledNode(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, "package.json"), `{"name":"app","dependencies":{"express":"^4.18.0"},"devDependencies":{"jest":"^29.0.0"}}`)
+	put(t, filepath.Join(root, "node_modules", ".package-lock.json"), `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+		"node_modules/express":{"version":"4.19.2","dependencies":{"body-parser":"1.20.2"}},
+		"node_modules/body-parser":{"version":"1.20.2"},
+		"node_modules/jest":{"version":"29.7.0","dev":true}}}`)
+	in := Closure{Skipped: []Skipped{
+		{Purl: "pkg:npm/express", Version: "^4.18.0", Reason: SkipUnpinned},
+	}}
+	got := CompleteFromInstalled(root, in, SourceOptions{})
+	want := []appreach.Dependency{
+		{Purl: "pkg:npm/body-parser", Version: "1.20.2"},
+		{Purl: "pkg:npm/express", Version: "4.19.2", Direct: true, Requires: []string{"pkg:npm/body-parser"}},
+	}
+	if !reflect.DeepEqual(got.Dependencies, want) {
+		t.Errorf("dependencies =\n%+v\nwant\n%+v", got.Dependencies, want)
+	}
+	if len(got.Skipped) != 0 {
+		t.Errorf("skipped = %+v", got.Skipped)
+	}
+}

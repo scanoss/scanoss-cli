@@ -25,6 +25,8 @@ package vulnreach
 
 import (
 	"bufio"
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,15 +34,25 @@ import (
 
 	"github.com/scanoss/reach/appreach"
 	pkgpurl "github.com/scanoss/reach/purl"
+
+	"github.com/scanoss/scanoss.go/pkg/sbom/depsource"
 )
 
 // CompleteFromInstalled adds to closure what the project's installed environment holds beyond
-// its manifests. A Python project resolved from flat manifests (requirements.txt: direct
-// distributions, no edges) gains every distribution of its virtual environment that the direct
-// ones require, transitively by Requires-Dist, at its installed version; a direct requirement
-// pinned by no manifest takes its installed version. A closure a lockfile resolved is returned
-// as is. Reading the environment downloads and runs nothing.
+// its manifests, for an ecosystem no lockfile resolved:
+//   - Python, from flat manifests (requirements.txt: direct distributions, no edges): every
+//     distribution of the virtual environment that the direct ones require, transitively by
+//     Requires-Dist, at its installed version; a direct requirement pinned by no manifest takes
+//     its installed version.
+//   - npm, from package.json ranges: what node_modules/.package-lock.json, the record npm 7 and
+//     later keep of an install, holds, with its edges and without dev dependencies.
+//
+// Reading the environment downloads and runs nothing.
 func CompleteFromInstalled(root string, closure Closure, opts SourceOptions) Closure {
+	return completeNode(root, completePython(root, closure, opts))
+}
+
+func completePython(root string, closure Closure, opts SourceOptions) Closure {
 	if !flatPython(closure) {
 		return closure
 	}
@@ -199,4 +211,113 @@ func requiresDist(path string) []string {
 		}
 	}
 	return out
+}
+
+// completeNode replaces the npm members of a closure no npm lockfile resolved with what
+// node_modules/.package-lock.json records. That file has no entry for the project itself, so
+// the project's package.json supplies it, and the result is read as the package-lock.json it
+// then is.
+func completeNode(root string, closure Closure) Closure {
+	if !flatNode(closure) {
+		return closure
+	}
+	hidden, err := os.ReadFile(filepath.Join(root, "node_modules", ".package-lock.json")) // #nosec G304 -- inside the scanned project
+	if err != nil {
+		return closure
+	}
+	manifest, err := os.ReadFile(filepath.Join(root, "package.json")) // #nosec G304 -- inside the scanned project
+	if err != nil {
+		return closure
+	}
+	lock, ok := lockWithProject(hidden, manifest)
+	if !ok {
+		return closure
+	}
+	dir, err := os.MkdirTemp("", "scanoss-vulnreach-npm-")
+	if err != nil {
+		return closure
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if os.WriteFile(filepath.Join(dir, "package-lock.json"), lock, 0o600) != nil {
+		return closure
+	}
+	inv, failed := depsource.Inventory(context.Background(), dir, []string{"package-lock.json"}, depsource.Options{})
+	if len(failed) > 0 {
+		return closure
+	}
+	installed := ClosureOf(inv)
+	if len(installed.Dependencies) == 0 {
+		return closure
+	}
+	var out Closure
+	for _, d := range closure.Dependencies {
+		if !isNpm(d.Purl) {
+			out.Dependencies = append(out.Dependencies, d)
+		}
+	}
+	resolved := map[string]bool{}
+	for _, d := range installed.Dependencies {
+		if isNpm(d.Purl) {
+			out.Dependencies = append(out.Dependencies, d)
+			resolved[d.Purl] = true
+		}
+	}
+	for _, s := range closure.Skipped {
+		if !resolved[s.Purl] {
+			out.Skipped = append(out.Skipped, s)
+		}
+	}
+	slices.SortFunc(out.Dependencies, func(a, b appreach.Dependency) int { return strings.Compare(a.Purl, b.Purl) })
+	return out
+}
+
+// flatNode reports whether the closure's npm members come from package.json alone: some are
+// there or skipped as unpinned, and none has edges or is transitive.
+func flatNode(c Closure) bool {
+	found := false
+	for _, d := range c.Dependencies {
+		if !isNpm(d.Purl) {
+			continue
+		}
+		if !d.Direct || len(d.Requires) > 0 {
+			return false
+		}
+		found = true
+	}
+	for _, s := range c.Skipped {
+		found = found || (isNpm(s.Purl) && s.Reason == SkipUnpinned)
+	}
+	return found
+}
+
+func isNpm(purl string) bool { return strings.HasPrefix(purl, "pkg:npm/") }
+
+// lockWithProject adds the project's entry, "" in packages, to an npm hidden lockfile, built
+// from the package.json's dependency declarations.
+func lockWithProject(hidden, manifest []byte) ([]byte, bool) {
+	var lock map[string]json.RawMessage
+	var pkg map[string]json.RawMessage
+	if json.Unmarshal(hidden, &lock) != nil || json.Unmarshal(manifest, &pkg) != nil {
+		return nil, false
+	}
+	var packages map[string]json.RawMessage
+	if json.Unmarshal(lock["packages"], &packages) != nil || packages == nil {
+		return nil, false
+	}
+	project := map[string]json.RawMessage{}
+	for _, field := range []string{"name", "version", "dependencies", "devDependencies", "optionalDependencies", "peerDependencies"} {
+		if v, ok := pkg[field]; ok {
+			project[field] = v
+		}
+	}
+	entry, err := json.Marshal(project)
+	if err != nil {
+		return nil, false
+	}
+	packages[""] = entry
+	if lock["packages"], err = json.Marshal(packages); err != nil {
+		return nil, false
+	}
+	out, err := json.Marshal(lock)
+	return out, err == nil
 }
