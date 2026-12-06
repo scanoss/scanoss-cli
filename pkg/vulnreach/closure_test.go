@@ -202,3 +202,12 @@ func TestSkippedVerdicts(t *testing.T) {
 		t.Errorf("verdicts = %+v", got)
 	}
 }
+
+// The go toolchain declares the standard library at "go1.x"; it is pinned at "1.x", the version
+// advisories name.
+func TestClosureOfGoStdlib(t *testing.T) {
+	got := ClosureOf(sbom.Inventory{Components: []sbom.Component{comp("pkg:golang/stdlib", "go1.25.0", "transitive")}})
+	if len(got.Skipped) != 0 || len(got.Dependencies) != 1 || got.Dependencies[0].Version != "1.25.0" {
+		t.Errorf("closure = %+v", got)
+	}
+}

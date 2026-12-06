@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--toolchain maven`: `pom.xml` is resolved with `mvn dependency:tree`, which gives the
+  transitive dependencies a `pom.xml` only declares. Like `go` for `go.mod`, it is on by default
+  when `mvn` is on PATH, in `scan --include deps`, `dependencies --extract-local` and
+  `vulnerabilities reach`. `--toolchain none` turns every tool off.
+- `vulnerabilities reach` takes `--toolchain` and uses the same defaults. Before, it read
+  lockfiles and manifests only, so a Maven project without a lockfile analyzed its direct
+  dependencies alone: vertx-core, which vertx-web pulls in, was never looked at.
+  The Go standard library that the go toolchain declares (`go1.x`) is matched at `1.x`, the
+  version advisories name.
+
 ### Changed
 
 - Linked reach v0.52.0 for `vulnerabilities reach`:

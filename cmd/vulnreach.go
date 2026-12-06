@@ -45,10 +45,12 @@ var vulnReachCmd = &cobra.Command{
 	Long: `The reach command answers, for each advisory that affects a dependency of the project:
 does the project's code reach the vulnerable code, and under which conditions?
 
-It resolves the dependencies and their versions (lockfiles where they exist), keeps the
-vulnerability cards whose package and affected versions match, builds the call graph of the
-project and of the dependency sources found on this machine, and stitches them. Nothing is
-downloaded or run.
+It resolves the dependencies and their versions, keeps the vulnerability cards whose package
+and affected versions match, builds the call graph of the project and of the dependency
+sources found on this machine, and stitches them. Dependencies come from lockfiles; a go.mod
+or pom.xml is resolved with go or mvn when they are on PATH (see --toolchain), which may reach
+the module proxy or your Maven repositories. With --toolchain none nothing is downloaded or
+run.
 
 Verdicts (CycloneDX VEX state in parentheses):
   reachable    a call chain from the project reaches the flaw (exploitable)
@@ -62,8 +64,8 @@ Verdicts (CycloneDX VEX state in parentheses):
 Dependency sources are read from: node_modules (npm), the Go module cache or vendor/, the
 project's virtual environment or --python-packages (Python), Cargo's registry source or vendor/
 (Rust), and -sources.jar files of the local Maven repository (Java). A dependency whose source
-is missing is unknown. Only lockfile members and exactly pinned versions are analyzed; a
-declared range with no lockfile is listed as not analyzed.
+is missing is unknown. Only resolved members and exactly pinned versions are analyzed; a
+declared range nothing resolves is listed as not analyzed.
 
 The vulnerability cards come from --rules-dir. Downloading them with --ruleset needs the
 server side, which is not available yet.
@@ -92,6 +94,7 @@ func init() {
 	fs.Int("max-chains", 5, "Call chains to keep for each advisory")
 	fs.StringSlice("python-packages", nil, "Virtual environments or site-packages directories to read installed Python distributions from")
 	fs.Bool("include-tests", false, "Also read test files, of the project and of its dependencies")
+	fs.StringSlice("toolchain", nil, toolchainFlagHelp)
 }
 
 func runVulnReach(cmd *cobra.Command, args []string) error {
@@ -192,7 +195,11 @@ func resolveClosure(cmd *cobra.Command, root string) (vulnreach.Closure, error) 
 	if len(files) == 0 {
 		warnf("no dependency manifest or lockfile found under %s", root)
 	}
-	inv, failed := depsource.Inventory(cmd.Context(), root, files, depsource.Options{})
+	opts, err := depsourceOptions(cmd)
+	if err != nil {
+		return vulnreach.Closure{}, usageError(cmd, "%v", err)
+	}
+	inv, failed := depsource.Inventory(cmd.Context(), root, files, opts)
 	for path, readErr := range failed {
 		warnf("failed to read %s: %v", path, readErr)
 	}
