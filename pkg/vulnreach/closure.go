@@ -85,7 +85,7 @@ func ClosureOf(inv sbom.Inventory) Closure {
 		for _, ev := range c.Evidence {
 			direct = direct || ev.MatchType == "declared"
 		}
-		entries = append(entries, entry{purl, strings.TrimSpace(c.Version), direct})
+		entries = append(entries, entry{purl, closureVersion(purl, c.Version), direct})
 	}
 	requires := map[string][]string{}
 	for _, root := range inv.Dependencies {
@@ -147,6 +147,19 @@ func canonicalPurl(purl string) string {
 		return p.String()
 	}
 	return purl
+}
+
+// goStdlibPurl is the Go standard library, which the go toolchain resolution declares at its Go
+// version spelled "go1.26.11"; advisories (OSV) spell it "1.26.11".
+const goStdlibPurl = "pkg:golang/stdlib"
+
+// closureVersion is the version the analysis matches cards against.
+func closureVersion(purl, version string) string {
+	version = strings.TrimSpace(version)
+	if purl == goStdlibPurl {
+		version = strings.TrimPrefix(version, "go")
+	}
+	return version
 }
 
 // isPinned reports whether v names one version: it starts with a digit, or a v and a digit, and

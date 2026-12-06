@@ -75,9 +75,11 @@ var dependenciesCmd = &cobra.Command{
    When a go is on PATH, go.mod is resolved by running "go list" and
    "go mod graph", which gives the transitive edges go.mod alone cannot. That
    reaches the module proxy with your environment and needs a go at least as
-   new as the module's go directive; if go fails, go.mod is read on its own and
-   a warning says why. --toolchain none reads go.mod only, with no network
-   access.
+   new as the module's go directive. When mvn is on PATH, pom.xml is resolved
+   with "mvn dependency:tree", which gives the transitive dependencies a
+   pom.xml only declares, from your Maven repositories. If a tool fails, the
+   manifest is read on its own and a warning says why. --toolchain none reads
+   the manifests only, with no network access.
 
 2. API MODE (--purl):
    Queries the SCANOSS API for component dependencies (direct or transitive).
