@@ -2,6 +2,8 @@ go-reach golang/github.com/golang-jwt/jwt@v3.2.2+incompatible GO-2025-3553 reach
 go-reach golang/gopkg.in/yaml.v3@v3.0.0-20210107192922-496545a6307b GO-2022-0603 reachable -
 go-unreach golang/github.com/golang-jwt/jwt@v3.2.2+incompatible GO-2025-3553 unreachable -
 go-unreach golang/gopkg.in/yaml.v3@v3.0.0-20210107192922-496545a6307b GO-2022-0603 unreachable -
+go-dead golang/github.com/golang-jwt/jwt@v3.2.2+incompatible GO-2025-3553 unknown only_from_uncalled_code
+go-dead golang/gopkg.in/yaml.v3@v3.0.0-20210107192922-496545a6307b GO-2022-0603 unreachable -
 go-jwt5 golang/github.com/golang-jwt/jwt/v5@v5.2.1 GO-2025-3553 reachable -
 go-jwt5-chained golang/github.com/golang-jwt/jwt/v5@v5.2.1 GO-2025-3553 reachable -
 py-reach pypi/pyyaml@5.3.1 GHSA-8q59-q68h-6hv4 reachable -

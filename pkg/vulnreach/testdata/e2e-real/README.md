@@ -12,6 +12,7 @@ jars), runs `scanoss-cli vulnerabilities reach` on every project and compares th
 | go-reach | jwt v3.2.2, GO-2025-3553 | reachable | `jwt.Parse` reaches `ParseWithClaims` |
 | go-reach | yaml.v3, GO-2022-0603 | reachable | calls `yaml.Unmarshal` |
 | go-unreach | same two | unreachable | only signs tokens and writes YAML |
+| go-dead | same two | jwt unknown (`only_from_uncalled_code`), yaml unreachable | parses tokens only in `deadVerify`, which `main` never calls |
 | go-jwt5 | jwt/v5 v5.2.1, GO-2025-3553 | reachable | the `#v5` rule of the card (every affected package gets a rule) |
 | go-jwt5-chained | same | reachable | `jwt.NewParser().ParseUnverified(...)`: a method on a call result (reach#77) |
 | py-reach | pyyaml 5.3.1, GHSA-8q59-q68h-6hv4 | reachable | `yaml.load(..., Loader=FullLoader)` |

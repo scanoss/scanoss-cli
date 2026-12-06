@@ -745,7 +745,9 @@ Verdicts and their VEX statement: `reachable` is `exploitable`; `unreachable` is
 justification `code_not_reachable`; `conditional` and `unknown` are `in_triage`; `not_analyzed` has no
 statement. The analysis fails closed: a dependency whose source is not on the machine, a card that is
 partial, or a target matched by name only is `unknown` (reason `dependency_without_graph`,
-`partial_card`, `lenient_target_resolution`, ...), never `unreachable`.
+`partial_card`, `lenient_target_resolution`, ...), never `unreachable`. An advisory reached only from
+functions your entry points never call (dead code) is `unknown` with reason `only_from_uncalled_code`,
+with its chains, when the project has a recognized entry point (`main`, a framework handler).
 
 Dependencies are resolved from lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
 `go.mod`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, ...) with their edges, and from
