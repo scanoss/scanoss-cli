@@ -1,0 +1,16 @@
+go-reach golang/github.com/golang-jwt/jwt@v3.2.2+incompatible GO-2025-3553 reachable -
+go-reach golang/gopkg.in/yaml.v3@v3.0.0-20210107192922-496545a6307b GO-2022-0603 reachable -
+go-unreach golang/github.com/golang-jwt/jwt@v3.2.2+incompatible GO-2025-3553 unreachable -
+go-unreach golang/gopkg.in/yaml.v3@v3.0.0-20210107192922-496545a6307b GO-2022-0603 unreachable -
+go-dead golang/github.com/golang-jwt/jwt@v3.2.2+incompatible GO-2025-3553 unknown only_from_uncalled_code
+go-dead golang/gopkg.in/yaml.v3@v3.0.0-20210107192922-496545a6307b GO-2022-0603 unreachable -
+go-jwt5 golang/github.com/golang-jwt/jwt/v5@v5.2.1 GO-2025-3553 reachable -
+go-jwt5-chained golang/github.com/golang-jwt/jwt/v5@v5.2.1 GO-2025-3553 reachable -
+py-reach pypi/pyyaml@5.3.1 GHSA-8q59-q68h-6hv4 reachable -
+py-reach pypi/requests@2.30.0 GHSA-j8r2-6x86-q33q unknown unresolved_dispatch
+py-unreach pypi/pyyaml@5.3.1 GHSA-8q59-q68h-6hv4 reachable -
+py-unreach pypi/requests@2.30.0 GHSA-j8r2-6x86-q33q unknown partial_card
+java-reach maven/com.unboundid/unboundid-ldapsdk@3.2.0 GHSA-qwq9-8rpf-8mp7 reachable -
+java-reach maven/io.vertx/vertx-web@3.9.3 GHSA-vjw7-6gfq-6wf5 reachable -
+java-unreach maven/com.unboundid/unboundid-ldapsdk@3.2.0 GHSA-qwq9-8rpf-8mp7 unreachable -
+java-unreach maven/io.vertx/vertx-web@3.9.3 GHSA-vjw7-6gfq-6wf5 unreachable -

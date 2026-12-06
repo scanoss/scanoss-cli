@@ -14,7 +14,7 @@ installation, see the [README](README.md).
 - [SBOM (`sbom`)](#sbom-sbom)
 - [Enrich (`enrich`)](#enrich-enrich)
 - [Dependencies (`dependencies`)](#dependencies-dependencies)
-- [Decoration commands](#decoration-commands)
+- [Decoration commands](#decoration-commands) (including `vulnerabilities reach`)
 - [`scanoss.json` reference](#scanossjson-reference)
 - [Default values](#default-values)
 - [Go SDK](#go-sdk)
@@ -717,6 +717,56 @@ The `--input` file is either newline-delimited `purl[,requirement]`, or JSON
 scanoss-cli vulnerabilities --purl 'pkg:github/scanoss/engine' --api-key "$SCANOSS_API_KEY"
 scanoss-cli vulnerabilities cpes --purl 'pkg:github/scanoss/engine' --api-key "$SCANOSS_API_KEY"
 ```
+
+#### `vulnerabilities reach <path>` — does the project reach the vulnerable code?
+
+For each advisory that affects a dependency of the project, decides whether the project's code
+reaches the vulnerable code, on this machine and without the API. This version works from a local
+directory of vulnerability cards (`--rules-dir`); `--ruleset` (download) is wired but fails until
+the server serves the `vulnerabilities` domain, and `--offline=false` is refused for the same reason.
+
+```bash
+scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards
+scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards \
+  --format cyclonedx-vex --output vex.json --fail-on reachable
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--rules-dir` | (required) | Directory of vulnerability card files (`scanoss-cards/3`) |
+| `--format`, `-f` | `table` | `table`, `json` or `cyclonedx-vex` (CycloneDX 1.6) |
+| `--output`, `-o` | stdout | Output file |
+| `--fail-on` | off | Exit 2 when a verdict is `reachable`, or `conditional` or worse, or `unknown` or worse |
+| `--max-chains` | `5` | Call chains kept per advisory (the table prints the shortest) |
+| `--python-packages` | none | Extra virtual environments or site-packages to read installed Python distributions from |
+| `--include-tests` | off | Also read test files |
+
+Verdicts and their VEX statement: `reachable` is `exploitable`; `unreachable` is `not_affected` with
+justification `code_not_reachable`; `conditional` and `unknown` are `in_triage`; `not_analyzed` has no
+statement. The analysis fails closed: a dependency whose source is not on the machine, a card that is
+partial, or a target matched by name only is `unknown` (reason `dependency_without_graph`,
+`partial_card`, `lenient_target_resolution`, ...), never `unreachable`. An advisory reached only from
+functions your entry points never call (dead code) is `unknown` with reason `only_from_uncalled_code`,
+with its chains, when the project has a recognized entry point (`main`, a framework handler).
+
+Dependencies are resolved from lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
+`go.mod`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, ...) with their edges, and from
+manifests no lockfile covers. Only exact versions are analyzed: a range with no lockfile pin
+(`requests>=2`, `^4.17`) or a second version of a package is listed as not analyzed, and is `unknown`
+when a card names the package. Maven `pom.xml` and Gradle files are flat-parsed (declared, no
+transitive closure) unless a `gradle.lockfile` exists.
+
+Where the dependency source comes from (nothing is downloaded or run):
+
+| Ecosystem | Source |
+|-----------|--------|
+| npm | `node_modules` of the project (nested, scoped, and the pnpm store) |
+| Go | the module cache (`go env GOMODCACHE`), else `vendor/` |
+| Python | the project's `.venv`, `venv`, `$VIRTUAL_ENV` and `--python-packages`: the `.py`/`.pyi` files each distribution's `RECORD` lists |
+| Rust | `$CARGO_HOME/registry/src` (run `cargo fetch` first), else `vendor/` |
+| Java | `-sources.jar` in `~/.m2/repository` (Gradle's cache and Maven settings are not read) |
+
+Other ecosystems (NuGet, Ruby, ...) have no source lookup: their dependencies are `unknown`.
 
 ### `cryptography` — `algorithms` (default), `algorithms-range`, `versions-range`, `hints`, `hints-range`
 

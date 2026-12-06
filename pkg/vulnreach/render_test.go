@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+/*
+ * Copyright (c) 2026, SCANOSS
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package vulnreach
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	cdx "github.com/CycloneDX/cyclonedx-go"
+	engine "github.com/scanoss/reach/vulnreach"
+)
+
+func sample() *Report {
+	chain := []engine.Chain{
+		{Target: "yaml.load", Frames: []engine.Frame{{Name: "main.a"}, {Name: "main.b"}, {Name: "yaml.load"}}},
+		{Target: "yaml.load", Frames: []engine.Frame{{Name: "main.a"}, {Name: "yaml.load"}}},
+	}
+	report := &Report{Summary: map[engine.Verdict]int{}, Verdicts: []engine.AdvisoryVerdict{
+		{Purl: "pkg:pypi/pyyaml", Version: "5.3.1", Advisory: "GHSA-r", Aliases: []string{"CVE-1"}, Severity: "HIGH", Verdict: engine.Reachable, CallChains: chain},
+		{Purl: "pkg:pypi/pyyaml", Version: "5.3.1", Advisory: "GHSA-u", Severity: "MEDIUM", Verdict: engine.Unreachable},
+		{Purl: "pkg:pypi/pyyaml", Version: "5.3.1", Advisory: "GHSA-c", Verdict: engine.Conditional, Reason: "conditions_undetermined"},
+		{Purl: "pkg:pypi/six", Version: "1.0", Advisory: "GHSA-k", Severity: "weird", Verdict: engine.Unknown, Reason: engine.ReasonDependencyWithoutGraph},
+		{Purl: "pkg:pypi/six", Version: "1.0", Advisory: "GHSA-n", Verdict: engine.NotAnalyzed, Reason: engine.ReasonNoCard},
+	}}
+	for _, v := range report.Verdicts {
+		report.Summary[v.Verdict]++
+	}
+	return report
+}
+
+// Each verdict maps to its VEX state: reachable is exploitable, unreachable is not affected for
+// code that is not reachable, conditional and unknown stay in triage, and not_analyzed says
+// nothing.
+func TestVEXMapping(t *testing.T) {
+	for _, tc := range []struct {
+		verdict       engine.Verdict
+		state         cdx.ImpactAnalysisState
+		justification cdx.ImpactAnalysisJustification
+		ok            bool
+	}{
+		{engine.Reachable, cdx.IASExploitable, "", true},
+		{engine.Unreachable, cdx.IASNotAffected, cdx.IAJCodeNotReachable, true},
+		{engine.Conditional, cdx.IASInTriage, "", true},
+		{engine.Unknown, cdx.IASInTriage, "", true},
+		{engine.NotAnalyzed, "", "", false},
+	} {
+		a, ok := vexAnalysis(engine.AdvisoryVerdict{Verdict: tc.verdict})
+		if ok != tc.ok || a.State != tc.state || a.Justification != tc.justification {
+			t.Errorf("%s: %+v ok=%v", tc.verdict, a, ok)
+		}
+	}
+}
+
+func TestRenderVEX(t *testing.T) {
+	out, err := Render(sample(), FormatVEX, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom cdx.BOM
+	if err := cdx.NewBOMDecoder(strings.NewReader(out), cdx.BOMFileFormatJSON).Decode(&bom); err != nil {
+		t.Fatalf("not CycloneDX: %v", err)
+	}
+	if bom.SpecVersion != cdx.SpecVersion1_6 {
+		t.Errorf("spec version = %v", bom.SpecVersion)
+	}
+	if bom.Vulnerabilities == nil || len(*bom.Vulnerabilities) != 4 {
+		t.Fatalf("vulnerabilities = %+v", bom.Vulnerabilities)
+	}
+	states := map[string]cdx.ImpactAnalysisState{}
+	for _, v := range *bom.Vulnerabilities {
+		states[v.ID] = v.Analysis.State
+		if v.ID == "GHSA-n" {
+			t.Error("not_analyzed has a statement")
+		}
+		if v.ID == "GHSA-r" {
+			if !strings.Contains(v.Analysis.Detail, "main.a -> yaml.load") || strings.Contains(v.Analysis.Detail, "main.b") {
+				t.Errorf("detail is not the shortest chain: %q", v.Analysis.Detail)
+			}
+			if (*v.Affects)[0].Ref != "pkg:pypi/pyyaml@5.3.1" {
+				t.Errorf("affects = %+v", *v.Affects)
+			}
+		}
+	}
+	want := map[string]cdx.ImpactAnalysisState{"GHSA-r": cdx.IASExploitable, "GHSA-u": cdx.IASNotAffected, "GHSA-c": cdx.IASInTriage, "GHSA-k": cdx.IASInTriage}
+	for id, state := range want {
+		if states[id] != state {
+			t.Errorf("%s: state %q, want %q", id, states[id], state)
+		}
+	}
+	if !bytes.Contains([]byte(out), []byte(`"justification": "code_not_reachable"`)) {
+		t.Error("no code_not_reachable justification")
+	}
+}
+
+func TestRenderTable(t *testing.T) {
+	out, err := Render(sample(), FormatTable, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"DEPENDENCY", "pypi/pyyaml@5.3.1", "GHSA-r", "reachable", "main.a -> yaml.load", "dependency_without_graph", "summary: 1 reachable, 1 conditional, 1 unknown, 1 unreachable, 1 not_analyzed"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("table lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderJSON(t *testing.T) {
+	out, err := Render(sample(), FormatJSON, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back struct {
+		Verdicts []struct{ Advisory, Verdict string }
+		Summary  map[string]int
+	}
+	if err := json.Unmarshal([]byte(out), &back); err != nil || len(back.Verdicts) != 5 || back.Summary["reachable"] != 1 {
+		t.Errorf("%v %+v", err, back)
+	}
+}
+
+// Each --fail-on level fails on its verdict and every one more severe.
+func TestFailOn(t *testing.T) {
+	report := sample()
+	for level, want := range map[FailOn]int{"": 0, FailOnReachable: 1, FailOnConditional: 2, FailOnUnknown: 3} {
+		if got := level.Count(report); got != want {
+			t.Errorf("%q: %d, want %d", level, got, want)
+		}
+	}
+	if _, err := ParseFailOn("high"); err == nil {
+		t.Error("an unknown level was accepted")
+	}
+	if _, err := ParseFormat("sarif"); err == nil {
+		t.Error("an unknown format was accepted")
+	}
+}
+
+// On a project the engine analyzed, the VEX carries each verdict as its state.
+func TestVEXOfPythonProject(t *testing.T) {
+	out, err := Render(analyzeFixture(t, "pyproject"), FormatVEX, "pyproject")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom cdx.BOM
+	if err := cdx.NewBOMDecoder(strings.NewReader(out), cdx.BOMFileFormatJSON).Decode(&bom); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]cdx.ImpactAnalysisState{}
+	for _, v := range *bom.Vulnerabilities {
+		got[v.ID] = v.Analysis.State
+	}
+	want := map[string]cdx.ImpactAnalysisState{"GHSA-test-load": cdx.IASExploitable, "GHSA-test-dump": cdx.IASNotAffected, "GHSA-test-markupsafe": cdx.IASInTriage}
+	for id, state := range want {
+		if got[id] != state {
+			t.Errorf("%s: %q, want %q", id, got[id], state)
+		}
+	}
+}

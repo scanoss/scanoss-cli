@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+/*
+ * Copyright (c) 2026, SCANOSS
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package vulnreach
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rs/zerolog"
+	engine "github.com/scanoss/reach/vulnreach"
+
+	"github.com/scanoss/scanoss.go/pkg/sbom/depsource"
+)
+
+func TestMain(m *testing.M) {
+	// reach logs every graph it builds at info through zerolog's global logger.
+	zerolog.SetGlobalLevel(zerolog.WarnLevel)
+	os.Exit(m.Run())
+}
+
+// analyzeFixture runs the whole offline pipeline on a testdata project: its manifests are
+// resolved, its dependency sources are read from the project's own virtual environment, and its
+// cards come from the fixture's cards directory. Nothing is downloaded.
+func analyzeFixture(t *testing.T, name string) *Report {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, manifest := range []string{"requirements.txt", "go.mod", "package.json"} {
+		if matches, _ := filepath.Glob(filepath.Join(root, manifest)); len(matches) > 0 {
+			files = append(files, matches...)
+		}
+	}
+	inv, failed := depsource.Inventory(context.Background(), root, depsource.Select(files), depsource.Options{})
+	if len(failed) != 0 {
+		t.Fatalf("manifests failed: %v", failed)
+	}
+	cards, err := engine.LoadDir(filepath.Join(root, "cards"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards.Invalid) != 0 {
+		t.Fatalf("invalid cards: %v", cards.Invalid)
+	}
+	report, err := Analyze(context.Background(), root, ClosureOf(inv), Options{Cards: cards, Sources: SourceOptions{GoModCache: filepath.Join(root, "..", "gomodcache")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func verdictOf(t *testing.T, report *Report, advisory string) engine.AdvisoryVerdict {
+	t.Helper()
+	for _, v := range report.Verdicts {
+		if v.Advisory == advisory {
+			return v
+		}
+	}
+	t.Fatalf("no verdict for %s in %+v", advisory, report.Verdicts)
+	return engine.AdvisoryVerdict{}
+}
+
+// A Python project that loads YAML with an unsafe Loader: the load advisory is reachable through
+// the project's own call chain; the dump_all advisory is in the installed PyYAML but the project
+// never calls it, so it is unreachable; the advisory fixed before the installed version is no
+// finding; markupsafe is declared and not installed, so its advisory is unknown and says why.
+func TestAnalyzePythonProject(t *testing.T) {
+	report := analyzeFixture(t, "pyproject")
+
+	load := verdictOf(t, report, "GHSA-test-load")
+	if load.Verdict != engine.Reachable || len(load.CallChains) == 0 {
+		t.Errorf("load: %+v", load)
+	}
+	dump := verdictOf(t, report, "GHSA-test-dump")
+	if dump.Verdict != engine.Unreachable {
+		t.Errorf("dump_all: %+v", dump)
+	}
+	ms := verdictOf(t, report, "GHSA-test-markupsafe")
+	if ms.Verdict != engine.Unknown || ms.Reason != engine.ReasonDependencyWithoutGraph {
+		t.Errorf("markupsafe: %+v", ms)
+	}
+	for _, v := range report.Verdicts {
+		if v.Advisory == "GHSA-test-fixed" {
+			t.Errorf("an advisory fixed before the installed version is a finding: %+v", v)
+		}
+	}
+	if len(report.NotAffectedVersion) != 1 || report.NotAffectedVersion[0].Advisory != "GHSA-test-fixed" {
+		t.Errorf("not affected by version = %+v", report.NotAffectedVersion)
+	}
+}
+
+// A Go project calling a vendored-in-the-module-cache dependency: Decode reaches the flaw
+// through the project's main; Render is in the module but never called.
+func TestAnalyzeGoProject(t *testing.T) {
+	report := analyzeFixture(t, "goproject")
+	if v := verdictOf(t, report, "GHSA-test-go-decode"); v.Verdict != engine.Reachable || len(v.CallChains) == 0 {
+		t.Errorf("decode: %+v", v)
+	}
+	if v := verdictOf(t, report, "GHSA-test-go-render"); v.Verdict != engine.Unreachable {
+		t.Errorf("render: %+v", v)
+	}
+}

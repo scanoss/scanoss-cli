@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MIT
+/*
+ * Copyright (c) 2026, SCANOSS
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package vulnreach
+
+import (
+	"strings"
+
+	"github.com/scanoss/reach/fragbuild"
+)
+
+// purlType is the type of a purl: "pypi" for "pkg:pypi/pyyaml@5.3".
+func purlType(purl string) string {
+	rest := strings.TrimPrefix(purl, "pkg:")
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		return strings.ToLower(rest[:i])
+	}
+	return ""
+}
+
+// graphEcosystems maps a purl type to the call-graph ecosystem that parses its sources.
+var graphEcosystems = map[string]string{
+	"pypi":   fragbuild.EcosystemPython,
+	"npm":    fragbuild.EcosystemNode,
+	"golang": fragbuild.EcosystemGo,
+	"maven":  fragbuild.EcosystemJava,
+	"cargo":  fragbuild.EcosystemRust,
+}
+
+// graphEcosystem is the call-graph ecosystem of a purl, "" when none parses it.
+func graphEcosystem(purl string) string { return graphEcosystems[purlType(purl)] }

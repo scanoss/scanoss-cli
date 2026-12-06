@@ -105,6 +105,7 @@ Stdout stays reserved for results, so logs never corrupt `--output` or piped JSO
 |---------|---------|
 | `scan <path>` | Fingerprint a folder/file, scan against the SCANOSS v3 API, and output results (`--format raw`/`spdx`/`cyclonedx`; opt into dependency/vuln/license/crypto/geo/ai layers with `--include`; opt into flagging likely false-positive snippet matches with `--classify-snippets`). |
 | `ai-usage <path>` | Report where source code uses AI (models and providers, unsafe model loads, LLM output reaching a shell/eval/SQL, MCP servers with their vulnerability verdict), as `raw` or a CycloneDX AIBOM. |
+| `vulnerabilities reach <path>` | Decide, offline from a local directory of vulnerability cards, whether the project reaches the vulnerable code of each advisory that affects a dependency; table, JSON or CycloneDX VEX. |
 | `scan wfp <wfp>` | Scan a pre-generated WFP file (no fingerprinting). |
 | `wfp <path>` | Generate WFP fingerprints only (no upload). |
 | `results <scan-id>` | Resume or poll a scan by its id. |
