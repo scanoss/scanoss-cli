@@ -64,8 +64,10 @@ Verdicts (CycloneDX VEX state in parentheses):
 Dependency sources are read from: node_modules (npm), the Go module cache or vendor/, the
 project's virtual environment or --python-packages (Python), Cargo's registry source or vendor/
 (Rust), and -sources.jar files of the local Maven repository (Java). A dependency whose source
-is missing is unknown. Only resolved members and exactly pinned versions are analyzed; a
-declared range nothing resolves is listed as not analyzed.
+is missing is unknown. A Python project without a lockfile takes the rest of its closure from
+its virtual environment: what the declared distributions require there, at the installed
+versions. Only resolved members and exactly pinned versions are analyzed; a declared range
+nothing resolves is listed as not analyzed.
 
 The vulnerability cards come from --rules-dir. Downloading them with --ruleset needs the
 server side, which is not available yet.
@@ -149,13 +151,15 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	sources := vulnreach.SourceOptions{PythonDirs: pythonDirs}
+	closure = vulnreach.CompleteFromInstalled(root, closure, sources)
 	infof("Dependencies resolved: %d (not analyzed: %d)", len(closure.Dependencies), len(closure.Skipped))
 
 	ctx, cancel := createCancellableContext()
 	defer cancel()
 	report, err := vulnreach.Analyze(ctx, root, closure, vulnreach.Options{
 		Cards: cards, MaxChains: maxChains, IncludeTests: includeTests,
-		Sources: vulnreach.SourceOptions{PythonDirs: pythonDirs},
+		Sources: sources,
 	})
 	if err != nil {
 		return err
