@@ -12,13 +12,13 @@ if [ -z "$cli" ]; then
 	(cd "$here/../../../.." && go build -o "$cli" ./cmd/scanoss-cli)
 fi
 
-for p in go-reach go-unreach go-jwt5; do (cd "$here/projects/$p" && GOTOOLCHAIN=local go mod download); done
+for p in go-reach go-unreach go-jwt5 go-jwt5-chained; do (cd "$here/projects/$p" && GOTOOLCHAIN=local go mod download); done
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install -q -r "$here/projects/py-reach/requirements.txt"
 for p in java-reach java-unreach; do (cd "$here/projects/$p" && mvn -q -B dependency:sources >/dev/null); done
 
 got=$work/got.txt
-for p in go-reach go-unreach go-jwt5 py-reach py-unreach java-reach java-unreach; do
+for p in go-reach go-unreach go-jwt5 go-jwt5-chained py-reach py-unreach java-reach java-unreach; do
 	extra=()
 	[[ $p == py-* ]] && extra=(--python-packages "$work/venv")
 	(cd "$here/projects/$p" && "$cli" vulnerabilities reach . --rules-dir "$here/cards" "${extra[@]}") |

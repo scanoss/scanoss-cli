@@ -13,6 +13,7 @@ jars), runs `scanoss-cli vulnerabilities reach` on every project and compares th
 | go-reach | yaml.v3, GO-2022-0603 | reachable | calls `yaml.Unmarshal` |
 | go-unreach | same two | unreachable | only signs tokens and writes YAML |
 | go-jwt5 | jwt/v5 v5.2.1, GO-2025-3553 | reachable | the `#v5` rule of the card (every affected package gets a rule) |
+| go-jwt5-chained | same | reachable | `jwt.NewParser().ParseUnverified(...)`: a method on a call result (reach#77) |
 | py-reach | pyyaml 5.3.1, GHSA-8q59-q68h-6hv4 | reachable | `yaml.load(..., Loader=FullLoader)` |
 | py-reach | requests 2.30.0, GHSA-j8r2-6x86-q33q | unknown | the card names `Session.rebuild_proxies`, defined on `SessionRedirectMixin`; a partial card fails closed |
 | py-unreach | pyyaml 5.3.1 | reachable | **over-report**: `safe_load` calls `yaml.load`, a trigger with no `Loader` condition on the card |
