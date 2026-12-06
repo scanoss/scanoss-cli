@@ -46,16 +46,8 @@ const DefaultRuleset = "vulnerabilities@latest"
 // RulesDomain is the API path segment vulnerability rulesets are served under.
 const RulesDomain = "vulnerabilities"
 
-// remoteRulesServed is false until the SCANOSS API serves the vulnerabilities domain. Until
-// then a run needs a local rules directory, and --ruleset fails with ErrRemoteRulesNotServed.
-const remoteRulesServed = false
-
-var (
-	// ErrRulesUnavailable is matched by every error that leaves a run without cards.
-	ErrRulesUnavailable = rulesets.ErrUnavailable
-	// ErrRemoteRulesNotServed is a request for a ruleset the API does not serve yet.
-	ErrRemoteRulesNotServed = fmt.Errorf("%w: vulnerability rulesets are not served by the SCANOSS API yet; use --rules-dir with a local directory of vulnerability cards", ErrRulesUnavailable)
-)
+// ErrRulesUnavailable is matched by every error that leaves a run without cards.
+var ErrRulesUnavailable = rulesets.ErrUnavailable
 
 // Rules choose where the vulnerability cards come from.
 type Rules struct {
@@ -72,15 +64,13 @@ type Rules struct {
 	Strict   bool
 }
 
-// LoadCards returns the cards of Rules.Dir, or of the ruleset the API serves, and a function
+// LoadCards returns the cards of Rules.Dir, or of the ruleset the API serves (it needs an API
+// key), and a function
 // that releases what was downloaded. A directory that holds no valid card is an error: a run
 // with nothing to match would read as clean.
 func LoadCards(ctx context.Context, r Rules) (*engine.CardSet, func(), error) {
 	dir, release := r.Dir, func() {}
 	if dir == "" {
-		if !remoteRulesServed {
-			return nil, nil, ErrRemoteRulesNotServed
-		}
 		rs, err := fetchRuleset(ctx, r)
 		if err != nil {
 			return nil, nil, err
@@ -126,7 +116,7 @@ func hasCardFiles(dir string) bool {
 
 func fetchRuleset(ctx context.Context, r Rules) (*rulesets.Ruleset, error) {
 	if r.API.APIKey == "" {
-		return nil, fmt.Errorf("%w: API key required", ErrRulesUnavailable)
+		return nil, fmt.Errorf("%w: API key required for the vulnerability rules: set --api-key or SCANOSS_API_KEY, or use --rules-dir", ErrRulesUnavailable)
 	}
 	ref := r.Ruleset
 	if ref == "" {

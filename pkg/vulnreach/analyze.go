@@ -59,6 +59,12 @@ type Options struct {
 	IncludeTests bool
 	// Workers bound the dependency graphs built at once (default 4).
 	Workers int
+	// Only, when not nil, restricts the analysis to the dependencies it names (versionless
+	// purls): only their advisories are answered, and graphs are built only for them and for
+	// the dependencies that lead to them. The closure, and so its edges, stays whole, which is
+	// what keeps the stitch correct. Unpinned dependencies are still answered. An empty, non-nil
+	// set answers none of the closure.
+	Only map[string]bool
 }
 
 // GraphStatus says whether a dependency the analysis needed has a call graph. A dependency
@@ -84,6 +90,13 @@ type Report struct {
 	Graphs []GraphStatus `json:"graphs,omitempty"`
 	// InvalidCards are the cards that failed validation. They are not analyzed.
 	InvalidCards []string `json:"invalid_cards,omitempty"`
+	// VulnRulesVersion is the version of the vulnerability cards the SCANOSS API answered
+	// with, in online mode. It covers the verdicts the server gave; those answered locally
+	// come from the cards the run loaded.
+	VulnRulesVersion string `json:"vuln_rules_version,omitempty"`
+	// Online records how the online mode answered: how many dependencies the server and this
+	// machine each answered. Nil in offline mode.
+	Online *OnlineStats `json:"online,omitempty"`
 }
 
 // Analyze answers, for each advisory with a card that applies to a dependency of closure,
@@ -104,16 +117,7 @@ func Analyze(ctx context.Context, root string, closure Closure, opts Options) (*
 	for _, invalid := range opts.Cards.Invalid {
 		report.InvalidCards = append(report.InvalidCards, invalid.Error())
 	}
-	groups := map[string][]appreach.Dependency{}
-	for _, d := range closure.Dependencies {
-		eco := graphEcosystem(d.Purl)
-		groups[eco] = append(groups[eco], d)
-	}
-	ecosystems := make([]string, 0, len(groups))
-	for eco := range groups {
-		ecosystems = append(ecosystems, eco)
-	}
-	sort.Strings(ecosystems)
+	groups, ecosystems := groupByEcosystem(closure.Dependencies)
 	for _, eco := range ecosystems {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -134,9 +138,26 @@ func Analyze(ctx context.Context, root string, closure Closure, opts Options) (*
 	return report, nil
 }
 
-// analyzeGroup runs the engine over the dependencies of one ecosystem and adds its verdicts.
-func analyzeGroup(ctx context.Context, report *Report, root, eco string, deps []appreach.Dependency, sources *Sources, opts Options) error {
-	// Edges to another ecosystem are no route the project's call graph can follow.
+// groupByEcosystem splits the closure by the call-graph ecosystem of its members ("" for those
+// no parser covers), and returns the ecosystems sorted.
+func groupByEcosystem(deps []appreach.Dependency) (map[string][]appreach.Dependency, []string) {
+	groups := map[string][]appreach.Dependency{}
+	for _, d := range deps {
+		eco := graphEcosystem(d.Purl)
+		groups[eco] = append(groups[eco], d)
+	}
+	ecosystems := make([]string, 0, len(groups))
+	for eco := range groups {
+		ecosystems = append(ecosystems, eco)
+	}
+	sort.Strings(ecosystems)
+	return groups, ecosystems
+}
+
+// normalizeGroup returns deps of one ecosystem as the engine takes them: with the edges that
+// leave the ecosystem dropped, since no route of the project's call graph follows them, and
+// with every member direct when the manifests declare none, which can only add routes.
+func normalizeGroup(deps []appreach.Dependency) []appreach.Dependency {
 	deps = slices.Clone(deps)
 	inGroup := map[string]bool{}
 	for _, d := range deps {
@@ -145,15 +166,36 @@ func analyzeGroup(ctx context.Context, report *Report, root, eco string, deps []
 	for i := range deps {
 		deps[i].Requires = slices.DeleteFunc(slices.Clone(deps[i].Requires), func(p string) bool { return !inGroup[p] })
 	}
-	// The engine needs one direct dependency; a group with none the manifests declare (a closure
-	// whose only edges are lockfile ones) is analyzed as if every member were direct, which can
-	// only add routes.
+	// The engine needs one direct dependency; a group with none the manifests declare is
+	// analyzed as if every member were direct.
 	if !slices.ContainsFunc(deps, func(d appreach.Dependency) bool { return d.Direct }) {
 		for i := range deps {
 			deps[i].Direct = true
 		}
 	}
+	return deps
+}
 
+// restrictCards keeps the cards whose package is one of only.
+func restrictCards(cards *engine.CardSet, only map[string]bool) *engine.CardSet {
+	out := &engine.CardSet{Invalid: cards.Invalid, Matcher: cards.Matcher}
+	for _, c := range cards.Cards {
+		if only[canonicalPurl(c.PURL)] {
+			out.Cards = append(out.Cards, c)
+		}
+	}
+	return out
+}
+
+// analyzeGroup runs the engine over the dependencies of one ecosystem and adds its verdicts.
+func analyzeGroup(ctx context.Context, report *Report, root, eco string, deps []appreach.Dependency, sources *Sources, opts Options) error {
+	deps = normalizeGroup(deps)
+	if opts.Only != nil {
+		opts.Cards = restrictCards(opts.Cards, opts.Only)
+		if len(opts.Cards.Cards) == 0 {
+			return nil
+		}
+	}
 	candidates := Select(deps, opts.Cards)
 	in := engine.Input{Dependencies: deps, Cards: opts.Cards, MaxChains: opts.MaxChains,
 		CallSites: &gf.GraphFragmentExport{SchemaVersion: gf.SchemaVersion}}

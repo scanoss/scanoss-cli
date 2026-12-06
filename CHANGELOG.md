@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `vulnerabilities reach --offline=false`: the online mode. The pinned dependencies and the call
+  sites of the project (never the source files) are posted to
+  `/v3/vulnerabilities/reachability/application` with the API URL, key, proxy and CA settings the
+  other commands use; the verdicts of every dependency the server answers are taken as they come,
+  and the ones it holds no data for are decided on the machine, building graphs only for them and
+  for the dependencies that lead to them. `--no-offline-fallback` leaves them `unknown` instead.
+  The summary counts the merged verdicts and the server's `vuln_rules_version` is recorded in the
+  JSON report and the VEX document. `--offline` stays the default until the endpoint is in
+  production.
+- `vulnerabilities reach` downloads the vulnerability ruleset the API now serves
+  (`--ruleset`, default `vulnerabilities@latest`, needs an API key) when no `--rules-dir` is given.
+  Before, the flag failed as not served.
+- Link reach v0.53.0.
+
 - `--toolchain maven`: `pom.xml` is resolved with `mvn dependency:tree`, which gives the
   transitive dependencies a `pom.xml` only declares. Like `go` for `go.mod`, it is on by default
   when `mvn` is on PATH, in `scan --include deps`, `dependencies --extract-local` and

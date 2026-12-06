@@ -26,12 +26,15 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
+	engine "github.com/scanoss/reach/vulnreach"
 )
 
 const vulnReachFixtures = "../pkg/vulnreach/testdata"
@@ -128,19 +131,23 @@ func TestVulnReachWithoutSourceIsUnknown(t *testing.T) {
 	}
 }
 
-// The rules must come from --rules-dir in this version: --ruleset is not served yet and says so
-// with exit code 3, a missing flag and a directory with no cards fail too, and so does online mode.
+// The rules come from --rules-dir or, with none, from the ruleset the API serves, which needs a
+// key (exit code 3 without one). A directory with no cards fails too, and so does online mode
+// against the default endpoint without a key.
 func TestVulnReachRulesAndModes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SCANOSS_API_KEY", "")
 	project := filepath.Join(vulnReachFixtures, "pyproject")
 	for name, tc := range map[string]struct {
 		argv []string
 		code int
 		want string
 	}{
-		"ruleset":       {[]string{"--ruleset", "vulnerabilities@latest"}, 3, "not served"},
-		"no rules":      {nil, 1, "--rules-dir is required"},
+		"ruleset":       {[]string{"--ruleset", "vulnerabilities@latest"}, 3, "API key required"},
+		"no rules":      {nil, 3, "API key required"},
 		"empty dir":     {[]string{"--rules-dir", t.TempDir()}, 3, "no vulnerability cards"},
-		"online":        {[]string{"--rules-dir", project, "--offline=false"}, 1, "not available yet"},
+		"online no key": {[]string{"--rules-dir", project, "--offline=false"}, 1, "API key required"},
+		"fallback flag": {[]string{"--rules-dir", project, "--no-offline-fallback"}, 1, "needs --offline=false"},
 		"bad format":    {[]string{"--rules-dir", project, "--format", "sarif"}, 1, "unsupported format"},
 		"bad fail-on":   {[]string{"--rules-dir", project, "--fail-on", "high"}, 1, "unsupported --fail-on"},
 		"both sources":  {[]string{"--rules-dir", project, "--ruleset", "x"}, 1, "exclusive"},
@@ -150,6 +157,68 @@ func TestVulnReachRulesAndModes(t *testing.T) {
 		if err == nil || exitCodeOf(err) != tc.code || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want exit code %d and %q", name, err, tc.code, tc.want)
 		}
+	}
+}
+
+// --offline=false posts the closure and the call sites to --api-url with --api-key, and the
+// verdicts it gets back are rendered and checked against --fail-on like the offline ones. The
+// server says it has no data for PyYAML, which is then answered here: reachable, with its chain.
+func TestVulnReachOnline(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var requests int
+	var key, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		key, path = r.Header.Get("x-api-key"), r.URL.Path
+		var req engine.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SchemaVersion != "1" || req.CallSites == nil {
+			t.Errorf("request: %+v, %v", req, err)
+		}
+		var deps []engine.DependencyDTO
+		for _, d := range req.Dependencies {
+			dto := engine.DependencyDTO{Purl: d.Purl, Version: d.Version, Direct: d.Direct, InfoCode: engine.InfoReady, Advisories: []engine.AdvisoryVerdict{}}
+			if strings.HasSuffix(d.Purl, "pyyaml") {
+				dto.InfoCode = engine.InfoNoInfo
+			}
+			deps = append(deps, dto)
+		}
+		_ = json.NewEncoder(w).Encode(engine.Response{SchemaVersion: "1", VulnRulesVersion: "vulnerabilities@v9", Dependencies: deps,
+			InfoCode: engine.InfoReady, Status: engine.OKStatus(engine.InfoReady)})
+	}))
+	defer srv.Close()
+
+	out, err := vulnReach(t, "pyproject", "--offline=false", "--api-url", srv.URL, "--api-key", "s3cret", "--format", "json", "--fail-on", "reachable")
+	if exitCodeOf(err) != 2 {
+		t.Errorf("err = %v, want exit code 2", err)
+	}
+	if requests != 1 || key != "s3cret" || path != "/v3/vulnerabilities/reachability/application" {
+		t.Errorf("requests = %d, key = %q, path = %q", requests, key, path)
+	}
+	var report struct {
+		Verdicts []struct{ Advisory, Verdict string }
+		Summary  map[string]int
+		Rules    string `json:"vuln_rules_version"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	if report.Summary["reachable"] != 1 || report.Summary["unreachable"] != 1 || report.Rules != "vulnerabilities@v9" {
+		t.Errorf("report = %+v", report)
+	}
+
+	// Without the fallback PyYAML stays unknown, and --fail-on unknown fails on it.
+	out, err = vulnReach(t, "pyproject", "--offline=false", "--no-offline-fallback", "--api-url", srv.URL, "--format", "json", "--fail-on", "unknown")
+	if exitCodeOf(err) != 2 || strings.Contains(out, `"reachable"`) || !strings.Contains(out, `"dependency_without_graph"`) {
+		t.Errorf("no fallback: %v\n%s", err, out)
+	}
+
+	// A server that refuses the request is an error, not a clean report.
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(engine.ErrorResponse(engine.InfoInvalidRequest, "dependencies: empty"))
+	}))
+	defer refuse.Close()
+	if _, err := vulnReach(t, "pyproject", "--offline=false", "--api-url", refuse.URL); err == nil || !strings.Contains(err.Error(), "INVALID_REQUEST") {
+		t.Errorf("refused: %v", err)
 	}
 }
 

@@ -721,19 +721,42 @@ scanoss-cli vulnerabilities cpes --purl 'pkg:github/scanoss/engine' --api-key "$
 #### `vulnerabilities reach <path>` — does the project reach the vulnerable code?
 
 For each advisory that affects a dependency of the project, decides whether the project's code
-reaches the vulnerable code, on this machine and without the API. This version works from a local
-directory of vulnerability cards (`--rules-dir`); `--ruleset` (download) is wired but fails until
-the server serves the `vulnerabilities` domain, and `--offline=false` is refused for the same reason.
+reaches the vulnerable code. The vulnerability cards come from `--rules-dir` (a local directory)
+or, without it, from the ruleset the SCANOSS API serves (`--ruleset`, default
+`vulnerabilities@latest`), which needs an API key (`--api-key`, `SCANOSS_API_KEY` or
+`config set api_key`; exit code 3 without one).
+
+Two modes:
+
+- `--offline` (default): everything is decided on this machine, from the dependency sources found
+  here.
+- `--offline=false`: the pinned dependencies and the call sites of your code (never the source
+  files) are posted to `<api-url>/v3/vulnerabilities/reachability/application`, with the same API
+  key, proxy and CA settings as the other commands. The API holds the call graphs of published
+  dependency versions and answers for every dependency it has one for. The ones it holds no data
+  for are decided on this machine, as in the offline mode, building graphs only for them and for
+  the dependencies that lead to them; with `--no-offline-fallback` they stay `unknown` (reason
+  `dependency_without_graph`) instead. The summary counts the merged verdicts, and the rules version
+  the server used is recorded as `vuln_rules_version` in the JSON report and as the
+  `scanoss:vuln_rules_version` property of the VEX document. A refused request (`INVALID_REQUEST`,
+  `UNSUPPORTED_SCHEMA`), an HTTP error or a network failure ends the run with exit code 1.
+  The endpoint is not in production yet, so the default stays `--offline`.
 
 ```bash
 scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards
 scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards \
   --format cyclonedx-vex --output vex.json --fail-on reachable
+# cards from the API, verdicts from the API where it has data
+scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 ```
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--rules-dir` | (required) | Directory of vulnerability card files (`scanoss-cards/3`) |
+| `--rules-dir` | none | Directory of vulnerability card files (`scanoss-cards/3`); without it the ruleset is downloaded |
+| `--ruleset` | `vulnerabilities@latest` | Ruleset to download, `name@version` (needs an API key) |
+| `--offline` | `true` | `false` asks the SCANOSS API first (see above) |
+| `--no-offline-fallback` | off | With `--offline=false`: leave the dependencies the API has no data for `unknown` instead of analyzing them here |
+| `--api-url`, `--api-key`, `--proxy`, `--ca-cert` | as other commands | API endpoint and credentials |
 | `--format`, `-f` | `table` | `table`, `json` or `cyclonedx-vex` (CycloneDX 1.6) |
 | `--output`, `-o` | stdout | Output file |
 | `--fail-on` | off | Exit 2 when a verdict is `reachable`, or `conditional` or worse, or `unknown` or worse |
