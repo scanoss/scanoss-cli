@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`vulnerabilities reach <path>` says which known vulnerabilities your code can reach.** It
+  resolves the pinned dependency closure, reads each dependency's source from this machine (npm
+  `node_modules`, Go module cache or vendor, Python venv, Cargo registry or vendor, Maven `~/.m2`
+  sources jars), and gives one verdict per dependency and advisory: `reachable`, `conditional`,
+  `unknown`, `unreachable` or `not_analyzed`, with call chains. Output as a table, JSON or
+  CycloneDX 1.6 VEX; `--fail-on` sets the exit status. Fail-closed: anything the analysis cannot
+  prove is never `unreachable`. Rulesets from the API (`--ruleset`) come with the server side.
+
 ## [0.22.0] - 2026-12-04
 
 ### Added
