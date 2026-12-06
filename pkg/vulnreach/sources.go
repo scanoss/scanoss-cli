@@ -292,7 +292,12 @@ func (s *Sources) vendoredGoModule(module, version string) (dir, path string) {
 func goModCache(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "go", "env", "GOMODCACHE").Output() // #nosec G204 -- fixed command
+	cmd := exec.CommandContext(ctx, "go", "env", "GOMODCACHE") // #nosec G204 -- fixed command
+	// Outside any module and with the installed toolchain: a go.mod asking for a newer Go would
+	// otherwise make the go command download that toolchain just to print a path.
+	cmd.Dir = os.TempDir()
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
