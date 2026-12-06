@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unknown`, `unreachable` or `not_analyzed`, with call chains. Output as a table, JSON or
   CycloneDX 1.6 VEX; `--fail-on` sets the exit status. Fail-closed: anything the analysis cannot
   prove is never `unreachable`. Rulesets from the API (`--ruleset`) come with the server side.
+  Checked end to end on Go, Python and Java projects with real vulnerable dependencies
+  (`pkg/vulnreach/testdata/e2e-real/run.sh`).
 
 ## [0.22.0] - 2026-12-04
 

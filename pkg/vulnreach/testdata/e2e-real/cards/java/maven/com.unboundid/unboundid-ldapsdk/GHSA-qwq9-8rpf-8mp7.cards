@@ -1,0 +1,43 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-qwq9-8rpf-8mp7:
+    severity: CRITICAL
+    message: 'com.unboundid:unboundid-ldapsdk: Weak Password Requirements in UnboundID LDAP SDK'
+    purl: pkg:maven/com.unboundid/unboundid-ldapsdk
+    affected:
+      - introduced: 1.1.0
+        fixed: 4.0.5
+    targets:
+      - function: com.unboundid.ldap.sdk.(SimpleBindRequest).process#2
+        role: root_cause
+        as_generated: com.unboundid.ldap.sdk.SimpleBindRequest.process
+        resolution: normalized
+      - function: com.unboundid.ldap.sdk.(LDAPConnection).bind#1
+        role: trigger
+        as_generated: com.unboundid.ldap.sdk.LDAPConnection.bind
+        resolution: overloads
+      - function: com.unboundid.ldap.sdk.(LDAPConnection).bind#2
+        role: trigger
+        as_generated: com.unboundid.ldap.sdk.LDAPConnection.bind
+        resolution: overloads
+    vuln:
+      id: GHSA-qwq9-8rpf-8mp7
+      aliases:
+        - CVE-2018-1000134
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2023-11-08T03:59:35Z"
+      fix_commits:
+        - pingidentity/ldapsdk@801111d8b5c732266a5dbd4b3bb0b6c7b94d7afb
+        - pingidentity/ldapsdk@8471904a02438c03965d21367890276bc25fa5a6
+      validated_against: pkg:maven/com.unboundid/unboundid-ldapsdk@3.2.0
+      partial: false
+      unvalidated: false
+      confidence: medium
+      inputs:
+        - 'Informational: the bind must be synchronous (LDAPConnection.bind rather than bindAsync) and the SimpleBindRequest must carry a non-empty bind DN with a null/empty password, and the target directory server must not perform additional empty-password validation (RFC 4513 5.1.1). The engine cannot express these as gating arg_value conditions because the empty password is often produced by a one-argument SimpleBindRequest constructor or a variable, and the server-side behavior is outside user code.'
+      exploitability_summary: Applications in the affected range (< 4.0.5) that bind synchronously with LDAPConnection.bind() using a SimpleBindRequest containing a DN but no password are not rejected by the SDK even when LDAPConnectionOptions.bindWithDNRequiresPassword() is enabled; if the directory server accepts an empty-password (anonymous) bind for that DN, an attacker can impersonate any valid user.
+cards: []

@@ -1,0 +1,59 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-8q59-q68h-6hv4:
+    severity: CRITICAL
+    message: 'pyyaml: Improper Input Validation in PyYAML'
+    purl: pkg:pypi/pyyaml
+    affected:
+      - introduced: "0"
+        fixed: "5.4"
+    targets:
+      - function: yaml.constructor.(FullConstructor).construct_python_object_new
+        role: root_cause
+        as_generated: yaml.constructor.FullConstructor.construct_python_object_new
+        resolution: normalized
+      - function: yaml.constructor.(FullConstructor).construct_python_object
+        role: root_cause
+        as_generated: yaml.constructor.FullConstructor.construct_python_object
+        resolution: normalized
+      - function: yaml.constructor.(FullConstructor).construct_python_module
+        role: root_cause
+        as_generated: yaml.constructor.FullConstructor.construct_python_module
+        resolution: normalized
+      - function: yaml.constructor.(FullConstructor).set_python_instance_state
+        role: root_cause
+        as_generated: yaml.constructor.FullConstructor.set_python_instance_state
+        resolution: normalized
+      - function: yaml.full_load
+        role: trigger
+        as_generated: yaml.full_load
+        resolution: exact
+      - function: yaml.full_load_all
+        role: trigger
+        as_generated: yaml.full_load_all
+        resolution: exact
+      - function: yaml.load
+        role: trigger
+        as_generated: yaml.load
+        resolution: exact
+    vuln:
+      id: GHSA-8q59-q68h-6hv4
+      aliases:
+        - CVE-2020-14343
+        - PYSEC-2021-142
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2026-02-04T03:33:10Z"
+      fix_commits:
+        - yaml/pyyaml@a001f2782501ad2d24986959f0239a354675f9dc
+      validated_against: pkg:pypi/pyyaml@5.3.1
+      partial: false
+      unvalidated: false
+      confidence: low
+      inputs:
+        - 'Informational: the YAML document fed to full_load/FullLoader must be attacker-controlled and contain a ''!!python/object/new:'' (or ''!!python/object:'' / ''!!python/module:'') tag; trusted, internally generated documents cannot trigger the constructors. No configuration flag, loader option or opt-in call is required to reach the vulnerable code.'
+      exploitability_summary: Any application that parses untrusted YAML with yaml.full_load / yaml.full_load_all (equivalently yaml.load(..., Loader=yaml.FullLoader)) on PyYAML < 5.4 runs the FullConstructor python/object/new, python/object and python/module constructors that this fix relocated to UnsafeConstructor; a single crafted tag such as !!python/object/new:os.system executes arbitrary code during construction. No extra configuration or opt-in is needed - reaching full_load with attacker-controlled input is sufficient.
+cards: []

@@ -1,0 +1,51 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-j8r2-6x86-q33q:
+    severity: MEDIUM
+    message: 'requests: Unintended leak of Proxy-Authorization header in requests'
+    purl: pkg:pypi/requests
+    affected:
+      - introduced: 2.3.0
+        fixed: 2.31.0
+    targets:
+      - function: requests.sessions.Session.rebuild_proxies
+        role: root_cause
+        resolved: false
+        reason: symbol_not_found
+      - function: requests.sessions.Session.resolve_redirects
+        role: trigger
+        resolved: false
+        reason: symbol_not_found
+      - function: requests.api.request
+        role: trigger
+        as_generated: requests.api.request
+        resolution: exact
+    conditions:
+      arg_value:
+        target: requests.api.request
+        keyword: allow_redirects
+        in:
+          - "True"
+    vuln:
+      id: GHSA-j8r2-6x86-q33q
+      aliases:
+        - CVE-2023-32681
+        - PYSEC-2023-74
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2026-09-10T03:50:01Z"
+      fix_commits:
+        - psf/requests@74ea7cf7a6a27a4eeb2ae24e162bcc942a6706d5
+      validated_against: pkg:pypi/requests@2.30.0
+      partial: true
+      unvalidated: false
+      confidence: low
+      inputs:
+        - 'INFORMATIONAL (runtime, not statically derivable): the request must go through a proxy whose URL carries credentials in the userinfo component (e.g. http://user:pass@proxy:8080), supplied via the proxies= argument, Session.proxies, or HTTP_PROXY/HTTPS_PROXY/ALL_PROXY environment variables. rebuild_proxies only attaches Proxy-Authorization when it can parse a username and password out of the proxy URL, so plain proxies never trigger the leak.'
+        - 'INFORMATIONAL (runtime): the redirect must land on a destination where the header reaches the origin server, i.e. HTTP->HTTPS (leak) or HTTPS->HTTPS (leak). HTTPS->HTTP and HTTP->HTTP chains do not leak because the proxy strips the header for plain HTTP forwarded requests.'
+        - 'INFORMATIONAL: affected range is requests >= 2.3.0 and < 2.31.0; custom adapters that relied on the old rebuild_proxies behaviour may change behaviour after upgrading.'
+      exploitability_summary: Any requests call that follows a redirect while using a credentialed proxy reaches Session.rebuild_proxies, which pre-2.31.0 reattached the Proxy-Authorization header to the redirected request even for HTTPS targets, leaking proxy credentials to the destination host over the TLS tunnel. Exploitation therefore additionally requires a proxy URL embedding username:password and an HTTP->HTTPS or HTTPS->HTTPS redirect; disabling redirects (allow_redirects=False) is the documented non-upgrade mitigation.
+cards: []

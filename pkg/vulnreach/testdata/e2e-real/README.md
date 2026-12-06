@@ -1,0 +1,23 @@
+# End-to-end run on real dependencies
+
+Small projects with real, vulnerable dependencies, each in two forms: one that calls the vulnerable
+code (`*-reach`) and one that uses the same dependency without calling it (`*-unreach`). `cards/`
+holds the cards the generator wrote for those advisories on 2026-12-06 (vuln_rules), validated
+against the stored graphs. `run.sh` downloads the dependencies (Go modules, PyPI wheels, Maven sources
+jars), runs `scanoss-cli vulnerabilities reach` on every project and compares the verdicts with
+`expected.txt`. It needs `go`, `python3` and `mvn`, and is not part of `go test`.
+
+| Project | Dependency, advisory | Expected | Why |
+|---|---|---|---|
+| go-reach | jwt v3.2.2, GO-2025-3553 | reachable | `jwt.Parse` reaches `ParseWithClaims` |
+| go-reach | yaml.v3, GO-2022-0603 | reachable | calls `yaml.Unmarshal` |
+| go-unreach | same two | unreachable | only signs tokens and writes YAML |
+| go-jwt5 | jwt/v5 v5.2.1, GO-2025-3553 | reachable | the `#v5` rule of the card (every affected package gets a rule) |
+| py-reach | pyyaml 5.3.1, GHSA-8q59-q68h-6hv4 | reachable | `yaml.load(..., Loader=FullLoader)` |
+| py-reach | requests 2.30.0, GHSA-j8r2-6x86-q33q | unknown | the card names `Session.rebuild_proxies`, defined on `SessionRedirectMixin`; a partial card fails closed |
+| py-unreach | pyyaml 5.3.1 | reachable | **over-report**: `safe_load` calls `yaml.load`, a trigger with no `Loader` condition on the card |
+| py-unreach | requests 2.30.0 | unknown | not imported at all, but the card is partial |
+| java-reach | unboundid-ldapsdk 3.2.0, GHSA-qwq9-8rpf-8mp7; vertx-web 3.9.3, GHSA-vjw7-6gfq-6wf5 | reachable | `LDAPConnection.bind`, `StaticHandler.create` |
+| java-unreach | same two | unreachable | parses DNs, routes without a static handler |
+
+GHSA-6757-jp84-gxfx (pyyaml, fixed in 5.3.1) is in `cards/` and must not apply to 5.3.1.
