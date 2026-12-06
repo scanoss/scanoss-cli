@@ -517,10 +517,11 @@ func extractJavaSources(jar, dir string) error {
 		if f.FileInfo().IsDir() || !strings.HasSuffix(f.Name, ".java") {
 			continue
 		}
-		dest := filepath.Join(dir, filepath.FromSlash(f.Name))
-		if rel, err := filepath.Rel(dir, dest); err != nil || strings.HasPrefix(rel, "..") {
-			continue // a path that would leave dir
+		name := filepath.FromSlash(f.Name)
+		if strings.Contains(f.Name, "..") || !filepath.IsLocal(name) {
+			continue // a path that would leave dir (zip slip)
 		}
+		dest := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
 			return err
 		}
