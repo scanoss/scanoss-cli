@@ -11,6 +11,7 @@ installation, see the [README](README.md).
 - [Scanning (`scan`)](#scanning-scan)
 - [Resuming a scan (`results`)](#resuming-a-scan-results)
 - [AI usage (`ai-usage`)](#ai-usage-ai-usage)
+- [Binary scan (`binary scan`)](#binary-scan-binary-scan)
 - [SBOM (`sbom`)](#sbom-sbom)
 - [Enrich (`enrich`)](#enrich-enrich)
 - [Dependencies (`dependencies`)](#dependencies-dependencies)
@@ -585,6 +586,93 @@ Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP confi
 `--include-tests`, `--reachability`, `-f, --format` (`raw`/`cyclonedx`/`aibom`), `-o, --output`,
 `--fail-on`, `--ruleset`, `--rules-dir`, `--no-remote-rules`, `--no-cache`, `--max-stale-age`,
 `--strict`, plus the auth and TLS flags.
+
+## Binary scan (`binary scan`)
+
+Identify the open source components inside compiled binaries. `binary scan` reads ELF files on
+this machine, reduces each to hashes, and asks the SCANOSS API which components and versions hold
+them. **Only hashes are sent**: never a string, a symbol name or a byte of a binary.
+
+```bash
+# One executable
+scanoss-cli binary scan ./bin/server --api-key "$SCANOSS_API_KEY"
+
+# A directory tree (searched recursively), written to a file
+scanoss-cli binary scan ./firmware-root --api-key "$SCANOSS_API_KEY" --output binaries.json
+
+# A container image (docker save), as a CycloneDX BOM
+docker save myapp:latest -o myapp.tar
+scanoss-cli binary scan myapp.tar --api-key "$SCANOSS_API_KEY" --format cyclonedx --output myapp.cdx.json
+```
+
+The input is an ELF file, a directory, or a container image tarball (`.tar`): the layers are
+applied in order and the files of the final filesystem are scanned. Files that are not ELF are
+skipped (the count is logged and kept in the JSON as `skipped_files`). Symbolic links and `.git`
+directories are not followed.
+
+What is hashed, per ELF file (hash versions `codesig-1` and `binsig-1`, sent with every request):
+
+| Hashes | Source |
+|--------|--------|
+| `codesig` | Code signatures of the functions of an x86-64 executable, stripped or not. |
+| `strings` | Hashes of the binary's string literals. |
+| `tables` | Hashes of windows over its constant tables. |
+
+Binaries whose code cannot be signed (other architectures, and Go binaries, which carry no
+unwind tables) still contribute their strings and tables. Each hash is 8 bytes, written as 16
+lowercase hex digits. Files are sent in batches (`--batch-size`, default 20 files per request; a
+request also holds at most 400000 hashes).
+
+What a binary states about itself is read locally, with no request, and reported as `metadata`:
+today the Go toolchain and the modules of a Go build info (`go-buildinfo`).
+
+Flags (besides the [API flags](#authentication--endpoints)):
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `-f, --format` | `json` | `json` or `cyclonedx` |
+| `--batch-size` | `20` | Most files identified in one API request |
+| `-o, --output` | stdout | Output file |
+
+JSON output, one entry per ELF file:
+
+```json
+{
+  "format": "scanoss-binary-scan/1",
+  "codesig_version": "codesig-1",
+  "binsig_version": "binsig-1",
+  "kb": {"tables": "<generation>"},
+  "artifacts": [
+    {
+      "path": "usr/bin/foo",
+      "components": [
+        {
+          "purl": "pkg:github/openssl/openssl",
+          "version": "3.0.13",
+          "versions": ["3.0.13"],
+          "evidence": {"codesig_specific": 412, "strings_specific": 57, "tables": 3, "score": 61.5},
+          "confidence": "present"
+        }
+      ],
+      "metadata": [
+        {"via": "go-buildinfo", "name": "stdlib", "version": "1.25.0", "purl": "pkg:golang/stdlib@1.25.0", "exact": true}
+      ]
+    }
+  ],
+  "skipped_files": 12
+}
+```
+
+`version` is set when the evidence singles out one release. When it does not, `version` is
+absent and `versions` lists the candidate releases (an empty list means unknown): the scan never
+states a version the evidence does not support. `path` is relative to the input (for an image,
+the path inside the image).
+
+CycloneDX output (1.6) has one component per purl and version, with `evidence.occurrences` listing
+the files it was found in. A component without a single version has no version in its purl, and
+its candidate releases are in the `scanoss:candidate_versions` property; `scanoss:confidence`,
+`scanoss:score`, `scanoss:evidence` and `scanoss:identified_via` carry the rest. Metadata claims
+that have a purl are listed too, with `scanoss:identified_via` naming where they were read.
 
 ## SBOM (`sbom`)
 
