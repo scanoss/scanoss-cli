@@ -617,11 +617,17 @@ What is hashed, per ELF file (hash versions `codesig-1` and `binsig-1`, sent wit
 | `codesig` | Code signatures of the functions of an x86-64 executable, stripped or not. |
 | `strings` | Hashes of the binary's string literals. |
 | `tables` | Hashes of windows over its constant tables. |
+| `version_strings` | A literal followed by a version number, as the binary prints it ("OpenSSL " then `3.0.13`): the hash of the literal and the number, `{"hash": "<16 hex>", "version": "3.0.13"}`. The API keeps the ones it indexes as candidate versions. |
 
 Binaries whose code cannot be signed (other architectures, and Go binaries, which carry no
 unwind tables) still contribute their strings and tables. Each hash is 8 bytes, written as 16
 lowercase hex digits. Files are sent in batches (`--batch-size`, default 20 files per request; a
 request also holds at most 400000 hashes).
+
+The API takes at most 500000 hashes for one file. A file with more is sent truncated, keeping
+all code signatures first, then tables, then strings, then version strings, each in sorted order
+so the cut is the same on every run. A warning is printed, the JSON entry has `"truncated": true`,
+and the CycloneDX occurrence of that file carries `truncated` in its `additionalContext`.
 
 What a binary states about itself is read locally, with no request, and reported as `metadata`:
 today the Go toolchain and the modules of a Go build info (`go-buildinfo`).
@@ -645,6 +651,7 @@ JSON output, one entry per ELF file:
   "artifacts": [
     {
       "path": "usr/bin/foo",
+      "truncated": true,
       "components": [
         {
           "purl": "pkg:github/openssl/openssl",
