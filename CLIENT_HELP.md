@@ -723,7 +723,7 @@ scanoss-cli vulnerabilities cpes --purl 'pkg:github/scanoss/engine' --api-key "$
 For each advisory that affects a dependency of the project, decides whether the project's code
 reaches the vulnerable code. The vulnerability cards come from `--rules-dir` (a local directory)
 or, without it, from the ruleset the SCANOSS API serves (`--ruleset`, default
-`vulnerabilities@latest`), which needs an API key (`--api-key`, `SCANOSS_API_KEY` or
+`vuln-cards@latest`), which needs an API key (`--api-key`, `SCANOSS_API_KEY` or
 `config set api_key`; exit code 3 without one).
 
 Two modes:
@@ -753,7 +753,7 @@ scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--rules-dir` | none | Directory of vulnerability card files (`scanoss-cards/3`); without it the ruleset is downloaded |
-| `--ruleset` | `vulnerabilities@latest` | Ruleset to download, `name@version` (needs an API key) |
+| `--ruleset` | `vuln-cards@latest` | Ruleset to download, `name@version` (needs an API key) |
 | `--offline` | `true` | `false` asks the SCANOSS API first (see above) |
 | `--no-offline-fallback` | off | With `--offline=false`: leave the dependencies the API has no data for `unknown` instead of analyzing them here |
 | `--api-url`, `--api-key`, `--proxy`, `--ca-cert` | as other commands | API endpoint and credentials |

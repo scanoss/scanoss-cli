@@ -41,7 +41,7 @@ import (
 )
 
 // DefaultRuleset is the ruleset a run downloads when Rules.Ruleset is empty.
-const DefaultRuleset = "vulnerabilities@latest"
+const DefaultRuleset = "vuln-cards@latest"
 
 // RulesDomain is the API path segment vulnerability rulesets are served under.
 const RulesDomain = "vulnerabilities"
