@@ -12,6 +12,7 @@ require (
 	github.com/package-url/packageurl-go v0.1.6
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/rs/zerolog v1.34.0
+	github.com/scanoss/binscan v0.0.0-20261207112421-8f70bdf639e3
 	github.com/scanoss/scanoss.api-sdk v0.31.0
 	github.com/scanoss/snippets-classifier v0.2.0
 	github.com/spdx/tools-golang v0.5.7
@@ -31,6 +32,7 @@ require (
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06 // indirect
 	github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82 // indirect
+	golang.org/x/arch v0.33.0 // indirect
 )
 
 require (
