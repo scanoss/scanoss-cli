@@ -87,6 +87,8 @@ type RequestArtifact struct {
 	Codesig []string `json:"codesig"`
 	Strings []string `json:"strings"`
 	Tables  []string `json:"tables"`
+	// VersionStrings is omitted when empty.
+	VersionStrings []VersionString `json:"version_strings,omitempty"`
 }
 
 // Request is the body of POST /v3/binaries/identify.
@@ -219,7 +221,7 @@ func Batches(artifacts []*Artifact, batchSize int) []*Request {
 		if cur == nil {
 			cur = &Request{CodesigVersion: CodesigVersion, BinsigVersion: BinsigVersion}
 		}
-		cur.Artifacts = append(cur.Artifacts, RequestArtifact{ID: a.ID, Codesig: nonNil(a.Codesig), Strings: nonNil(a.Strings), Tables: nonNil(a.Tables)})
+		cur.Artifacts = append(cur.Artifacts, RequestArtifact{ID: a.ID, Codesig: nonNil(a.Codesig), Strings: nonNil(a.Strings), Tables: nonNil(a.Tables), VersionStrings: a.VersionStrings})
 		hashes += n
 	}
 	if cur != nil {
@@ -241,6 +243,8 @@ type ArtifactResult struct {
 	Path       string           `json:"path"`
 	Components []Component      `json:"components"`
 	Metadata   []features.Claim `json:"metadata,omitempty"`
+	// Truncated is set when the file had more hashes than the API takes and was sent cut.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // Report is the result of a scan.
@@ -279,7 +283,7 @@ func Identify(ctx context.Context, c *Client, col *Collection, batchSize int) (*
 		if comps == nil {
 			comps = []Component{}
 		}
-		report.Artifacts = append(report.Artifacts, ArtifactResult{Path: a.ID, Components: comps, Metadata: a.Metadata})
+		report.Artifacts = append(report.Artifacts, ArtifactResult{Path: a.ID, Components: comps, Metadata: a.Metadata, Truncated: a.Truncated})
 	}
 	return report, nil
 }

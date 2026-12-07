@@ -609,3 +609,129 @@ func hasProp(c cdx.Component, name, value string) bool {
 	}
 	return false
 }
+
+func TestVersionStringsFromTheSameStringSet(t *testing.T) {
+	data := goELF(t)
+	a, _ := Fingerprint("fixture", data)
+	if len(a.VersionStrings) == 0 {
+		t.Fatal("no version strings")
+	}
+	f, err := elf.NewFile(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := literals.VersionStrings(elfx.Strings(f, literals.MinLen))
+	if len(want) != len(a.VersionStrings) {
+		t.Fatalf("got %d version strings, the library returns %d", len(a.VersionStrings), len(want))
+	}
+	got := map[string]string{}
+	for i, v := range a.VersionStrings {
+		if !hex16.MatchString(v.Hash) || v.Version == "" {
+			t.Fatalf("version string %+v", v)
+		}
+		if i > 0 && a.VersionStrings[i-1].Hash >= v.Hash {
+			t.Fatal("version strings are not sorted by hash")
+		}
+		got[v.Hash] = v.Version
+	}
+	for _, w := range want {
+		if got[fmt.Sprintf("%016x", w.Hash)] != w.Version {
+			t.Fatalf("version string %+v missing", w)
+		}
+	}
+
+	// They go in the request as {"hash","version"}, and count towards the batch.
+	reqs := Batches([]*Artifact{a}, 5)
+	raw, _ := json.Marshal(reqs[0])
+	var back struct {
+		Artifacts []struct {
+			VersionStrings []map[string]string `json:"version_strings"`
+		} `json:"artifacts"`
+	}
+	if err := json.Unmarshal(raw, &back); err != nil || len(back.Artifacts[0].VersionStrings) != len(want) {
+		t.Fatalf("request version_strings: %v %s", err, raw[:200])
+	}
+	if got, want := a.hashCount(), len(a.Codesig)+len(a.Strings)+len(a.Tables)+len(a.VersionStrings); got != want {
+		t.Fatalf("hashCount = %d, want %d", got, want)
+	}
+	only := &Artifact{ID: "v", VersionStrings: a.VersionStrings}
+	if len(Batches([]*Artifact{only}, 5)) != 1 {
+		t.Fatal("an artifact with only version strings is not sent")
+	}
+	tiny, _ := Fingerprint("tiny", tinyELF(t))
+	raw, _ = json.Marshal(Batches([]*Artifact{tiny}, 5)[0])
+	if bytes.Contains(raw, []byte("version_strings")) {
+		t.Fatal("empty version_strings must be omitted")
+	}
+}
+
+func TestTruncateKeepsCodesigThenTablesThenStrings(t *testing.T) {
+	mk := func(prefix string, n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("%s%015d", prefix, i)
+		}
+		return out
+	}
+	a := &Artifact{Codesig: mk("c", 5), Tables: mk("t", 4), Strings: mk("s", 6), VersionStrings: []VersionString{{Hash: "v", Version: "1"}, {Hash: "w", Version: "2"}}}
+	if !a.truncate(12) || !a.Truncated {
+		t.Fatal("not truncated")
+	}
+	if len(a.Codesig) != 5 || len(a.Tables) != 4 || len(a.Strings) != 3 || len(a.VersionStrings) != 0 || a.hashCount() != 12 {
+		t.Fatalf("kept codesig=%d tables=%d strings=%d versions=%d", len(a.Codesig), len(a.Tables), len(a.Strings), len(a.VersionStrings))
+	}
+	if a.Strings[2] != "s000000000000002" {
+		t.Fatalf("not the first strings in sorted order: %v", a.Strings)
+	}
+	// Codesig alone over the limit is cut too, and an artifact within the limit is untouched.
+	b := &Artifact{Codesig: mk("c", 10), Tables: mk("t", 3)}
+	b.truncate(4)
+	if len(b.Codesig) != 4 || len(b.Tables) != 0 {
+		t.Fatalf("codesig=%d tables=%d", len(b.Codesig), len(b.Tables))
+	}
+	c := &Artifact{Codesig: mk("c", 3)}
+	if c.truncate(3) || c.Truncated {
+		t.Fatal("an artifact at the limit was truncated")
+	}
+	if MaxHashesPerArtifact != 500_000 || MaxHashesPerRequest != 400_000 {
+		t.Fatal("caps changed")
+	}
+}
+
+func TestTruncatedIsReported(t *testing.T) {
+	old := maxArtifactHashes
+	maxArtifactHashes = 10
+	defer func() { maxArtifactHashes = old }()
+	api := &fakeAPI{answer: func(req Request) Response {
+		return Response{Artifacts: []ResponseArtifact{{ID: "tiny", Components: []Component{{PURL: "pkg:github/acme/lib", Version: "1.0"}}}}}
+	}}
+	srv := api.server(t)
+	a, _ := Fingerprint("tiny", tinyELF(t))
+	if !a.Truncated || a.hashCount() != 10 {
+		t.Fatalf("truncated=%v hashes=%d", a.Truncated, a.hashCount())
+	}
+	report, err := Identify(context.Background(), newTestClient(t, srv.URL, "k"), &Collection{Artifacts: []*Artifact{a}}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := api.reqs[0].Artifacts[0]
+	if n := len(sent.Codesig) + len(sent.Strings) + len(sent.Tables) + len(sent.VersionStrings); n != 10 {
+		t.Fatalf("sent %d hashes, want the 10 kept", n)
+	}
+	if !report.Artifacts[0].Truncated {
+		t.Fatal("report does not mark the artifact truncated")
+	}
+	js, _ := Render(report, FormatJSON, "p")
+	if !strings.Contains(js, `"truncated": true`) {
+		t.Fatalf("JSON lacks the flag: %s", js)
+	}
+	bom := decodeBOM(t, mustRender(t, report))
+	occ := (*(*bom.Components)[0].Evidence.Occurrences)[0]
+	if !strings.Contains(occ.AdditionalContext, "truncated") {
+		t.Fatalf("CycloneDX occurrence = %+v", occ)
+	}
+	full, _ := Render(&Report{Artifacts: []ArtifactResult{{Path: "x", Components: []Component{}}}}, FormatJSON, "p")
+	if strings.Contains(full, "truncated") {
+		t.Fatal("flag present on a whole artifact")
+	}
+}

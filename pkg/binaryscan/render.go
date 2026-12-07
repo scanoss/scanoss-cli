@@ -74,7 +74,7 @@ func Render(report *Report, format, project string) (string, error) {
 // bomComponent accumulates the occurrences of one purl@version.
 type bomComponent struct {
 	comp      cdx.Component
-	locations map[string]bool
+	locations map[string]string
 }
 
 func renderCycloneDX(report *Report, project string) (string, error) {
@@ -93,25 +93,29 @@ func renderCycloneDX(report *Report, project string) (string, error) {
 
 	found := map[string]*bomComponent{}
 	var order []string
-	add := func(c cdx.Component, path string) {
+	add := func(c cdx.Component, path string, truncated bool) {
 		bc, ok := found[c.BOMRef]
 		if !ok {
-			bc = &bomComponent{comp: c, locations: map[string]bool{}}
+			bc = &bomComponent{comp: c, locations: map[string]string{}}
 			found[c.BOMRef] = bc
 			order = append(order, c.BOMRef)
 		}
-		bc.locations[path] = true
+		note := ""
+		if truncated {
+			note = "truncated: the file had more hashes than the API takes"
+		}
+		bc.locations[path] = note
 	}
 	for _, a := range report.Artifacts {
 		for _, c := range a.Components {
-			add(identified(c), a.Path)
+			add(identified(c), a.Path, a.Truncated)
 		}
 		for _, m := range a.Metadata {
 			// A claim without a purl (a NEEDED library) names nothing a BOM can list.
 			if m.PURL == "" {
 				continue
 			}
-			add(claimed(m), a.Path)
+			add(claimed(m), a.Path, a.Truncated)
 		}
 	}
 
@@ -125,7 +129,7 @@ func renderCycloneDX(report *Report, project string) (string, error) {
 		sort.Strings(paths)
 		occ := make([]cdx.EvidenceOccurrence, 0, len(paths))
 		for _, p := range paths {
-			occ = append(occ, cdx.EvidenceOccurrence{Location: p})
+			occ = append(occ, cdx.EvidenceOccurrence{Location: p, AdditionalContext: bc.locations[p]})
 		}
 		bc.comp.Evidence = &cdx.Evidence{Occurrences: &occ}
 		comps = append(comps, bc.comp)

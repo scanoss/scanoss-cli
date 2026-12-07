@@ -64,12 +64,59 @@ type Artifact struct {
 	Codesig []string
 	Strings []string
 	Tables  []string
+	// VersionStrings are literals followed by a version number ("OpenSSL " and "3.0.13"): the
+	// hash of the literal and the number. The server keeps the candidates it indexes.
+	VersionStrings []VersionString
+	// Truncated is set when the artifact held more hashes than MaxHashesPerArtifact and was cut.
+	Truncated bool
 	// Metadata are the claims the binary makes about itself. They are never sent.
 	Metadata []features.Claim
 }
 
 // hashCount is the number of hashes the artifact adds to a request.
-func (a *Artifact) hashCount() int { return len(a.Codesig) + len(a.Strings) + len(a.Tables) }
+func (a *Artifact) hashCount() int {
+	return len(a.Codesig) + len(a.Strings) + len(a.Tables) + len(a.VersionStrings)
+}
+
+// VersionString is the request form of a version literal.
+type VersionString struct {
+	Hash    string `json:"hash"`
+	Version string `json:"version"`
+}
+
+// MaxHashesPerArtifact is the most hashes the API takes for one artifact. A larger artifact is
+// truncated (see truncate).
+const MaxHashesPerArtifact = 500_000
+
+// maxArtifactHashes is MaxHashesPerArtifact; tests lower it.
+var maxArtifactHashes = MaxHashesPerArtifact
+
+// truncate cuts the artifact to the cap, deterministically: all code signatures are kept first,
+// then tables, then strings, then version strings, each in its sorted order. It reports whether
+// anything was dropped.
+func (a *Artifact) truncate(limit int) bool {
+	total := a.hashCount()
+	if total <= limit {
+		return false
+	}
+	max := limit
+	keep := func(s []string) []string {
+		if len(s) > limit {
+			s = s[:limit]
+		}
+		limit -= len(s)
+		return s
+	}
+	a.Codesig = keep(a.Codesig)
+	a.Tables = keep(a.Tables)
+	a.Strings = keep(a.Strings)
+	if len(a.VersionStrings) > limit {
+		a.VersionStrings = a.VersionStrings[:limit]
+	}
+	a.Truncated = true
+	slog.Warn("artifact has too many hashes and is sent truncated", "path", a.ID, "hashes", total, "kept", max)
+	return true
+}
 
 // Collection is the artifacts found under one input.
 type Collection struct {
@@ -206,10 +253,12 @@ func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
 		hashes = append(hashes, literals.Hash(s))
 	}
 	a.Strings = hexSet(hashes)
+	a.VersionStrings = versionStrings(strs)
 	a.Tables = hexSet(literals.BinaryTableKeys(f))
 	if claims, _, isGo := gobin.Info(bytes.NewReader(data)); isGo {
 		a.Metadata = claims
 	}
+	a.truncate(maxArtifactHashes)
 	return a, true
 }
 
@@ -225,5 +274,16 @@ func hexSet(hashes []uint64) []string {
 		out = append(out, fmt.Sprintf("%016x", h))
 	}
 	slices.Sort(out)
+	return out
+}
+
+// versionStrings are the version literals of the strings, sorted by hash, one per hash.
+func versionStrings(strs []string) []VersionString {
+	vs := literals.VersionStrings(strs)
+	sort.Slice(vs, func(i, j int) bool { return vs[i].Hash < vs[j].Hash })
+	out := make([]VersionString, 0, len(vs))
+	for _, v := range vs {
+		out = append(out, VersionString{Hash: fmt.Sprintf("%016x", v.Hash), Version: v.Version})
+	}
 	return out
 }
