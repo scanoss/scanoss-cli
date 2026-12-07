@@ -73,7 +73,7 @@ versions. An npm project without a lockfile is read from node_modules/.package-l
 nothing resolves is listed as not analyzed.
 
 The vulnerability cards come from --rules-dir, or from the ruleset the SCANOSS API serves
-(--ruleset, default vulnerabilities@latest; needs an API key: --api-key, SCANOSS_API_KEY or
+(--ruleset, default vuln-cards@latest; needs an API key: --api-key, SCANOSS_API_KEY or
 "config set api_key").
 
 Modes:
@@ -107,7 +107,7 @@ func init() {
 	vulnerabilitiesCmd.AddCommand(vulnReachCmd)
 	fs := vulnReachCmd.Flags()
 	fs.String("rules-dir", "", "Directory of vulnerability card files (default: download the ruleset)")
-	fs.String("ruleset", "", "Vulnerability ruleset to download, name@version (default vulnerabilities@latest; needs an API key)")
+	fs.String("ruleset", "", "Vulnerability ruleset to download, name@version (default vuln-cards@latest; needs an API key)")
 	fs.Bool("offline", true, "Analyze on this machine from local dependency sources; --offline=false asks the SCANOSS API (--api-url, --api-key) first and sends it the dependencies and your call sites, never source")
 	fs.Bool("no-offline-fallback", false, "With --offline=false: do not analyze locally the dependencies the API holds no data for; report them unknown (dependency_without_graph)")
 	fs.StringP("format", "f", string(vulnreach.FormatTable), "Output format: table, json, cyclonedx-vex")

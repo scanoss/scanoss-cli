@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `vulnerabilities reach` downloads `vuln-cards@latest` by default, the name the API serves the
+  vulnerability ruleset under. The old default, `vulnerabilities@latest`, does not exist.
+
 ### Added
 
 - `vulnerabilities reach --offline=false`: the online mode. The pinned dependencies and the call

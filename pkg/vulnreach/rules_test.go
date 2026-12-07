@@ -32,7 +32,7 @@ import (
 // Without a rules directory the run downloads the ruleset, which needs an API key; a
 // directory with no valid card is an error, since a run with nothing to match would read as clean.
 func TestLoadCards(t *testing.T) {
-	if _, _, err := LoadCards(context.Background(), Rules{Ruleset: "vulnerabilities@latest"}); !IsRulesUnavailable(err) || !strings.Contains(err.Error(), "API key required") {
+	if _, _, err := LoadCards(context.Background(), Rules{Ruleset: "vuln-cards@latest"}); !IsRulesUnavailable(err) || !strings.Contains(err.Error(), "API key required") {
 		t.Errorf("ruleset: %v", err)
 	}
 	if _, _, err := LoadCards(context.Background(), Rules{Dir: t.TempDir()}); !IsRulesUnavailable(err) {

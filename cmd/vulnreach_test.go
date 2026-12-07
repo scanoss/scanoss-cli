@@ -143,7 +143,7 @@ func TestVulnReachRulesAndModes(t *testing.T) {
 		code int
 		want string
 	}{
-		"ruleset":       {[]string{"--ruleset", "vulnerabilities@latest"}, 3, "API key required"},
+		"ruleset":       {[]string{"--ruleset", "vuln-cards@latest"}, 3, "API key required"},
 		"no rules":      {nil, 3, "API key required"},
 		"empty dir":     {[]string{"--rules-dir", t.TempDir()}, 3, "no vulnerability cards"},
 		"online no key": {[]string{"--rules-dir", project, "--offline=false"}, 1, "API key required"},
