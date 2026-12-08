@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-08
+
 ### Fixed
 
 - `vulnerabilities reach --offline=false` sends the advisories the API's vulnerability service
