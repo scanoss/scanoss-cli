@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -45,13 +46,33 @@ type fakeAPI struct {
 	srv     *httptest.Server
 	bodies  [][]byte
 	headers []http.Header
+	// vulns are the vulnerabilities the lookup endpoint knows, by versionless purl; an API
+	// without them answers 404 there, as one that does not serve the endpoint does.
+	vulns map[string][]fakeVuln
+	// lookups are the bodies the lookup endpoint was sent.
+	lookups [][]byte
 }
+
+// vulnerabilitiesEndpoint is the vulnerability lookup the SDK client posts to.
+const vulnerabilitiesEndpoint = "/v3/vulnerabilities/vulnerabilities"
+
+// fakeVuln is one row of the vulnerabilities service: the advisory id and its CVE.
+type fakeVuln struct{ ID, CVE string }
 
 func newFakeAPI(t *testing.T, status int, respond func(engine.Request) engine.Response) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path == vulnerabilitiesEndpoint {
+			f.lookups = append(f.lookups, body)
+			if r.Method != http.MethodPost || f.vulns == nil {
+				http.NotFound(w, r)
+				return
+			}
+			f.answerLookup(w, body)
+			return
+		}
 		f.bodies, f.headers = append(f.bodies, body), append(f.headers, r.Header.Clone())
 		if r.Method != http.MethodPost || r.URL.Path != ReachabilityEndpoint {
 			http.NotFound(w, r)
@@ -69,6 +90,27 @@ func newFakeAPI(t *testing.T, status int, respond func(engine.Request) engine.Re
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// answerLookup answers the vulnerabilities service for the components of body.
+func (f *fakeAPI) answerLookup(w http.ResponseWriter, body []byte) {
+	var req struct {
+		Components []struct{ Purl, Requirement string }
+	}
+	_ = json.Unmarshal(body, &req)
+	var comps []map[string]any
+	for _, c := range req.Components {
+		var rows []map[string]string
+		for _, v := range f.vulns[c.Purl] {
+			row := map[string]string{"cve": v.CVE}
+			if v.ID != "" {
+				row["id"] = v.ID
+			}
+			rows = append(rows, row)
+		}
+		comps = append(comps, map[string]any{"purl": c.Purl, "requirement": c.Requirement, "version": c.Requirement, "vulnerabilities": rows})
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"components": comps, "status": map[string]string{"status": "SUCCESS", "message": "ok"}})
 }
 
 func (f *fakeAPI) client(t *testing.T) *Client {
@@ -175,6 +217,61 @@ func TestAnalyzeOnlineAllReady(t *testing.T) {
 	}
 	if report.VulnRulesVersion != "vulnerabilities@v9" || report.Online.ServerDependencies != 2 || report.Online.LocalDependencies != 0 || len(report.Graphs) != 0 {
 		t.Errorf("rules %q, stats %+v, graphs %+v", report.VulnRulesVersion, report.Online, report.Graphs)
+	}
+}
+
+// The advisories the API's vulnerability service lists for the pinned versions go to the
+// reachability request as known_advisories, keyed by the pinned purl: that is how the server
+// learns of an advisory no card covers and records it as demand. A dependency with none is not
+// keyed, and the advisory is named by its id, or by its CVE when it has no other.
+func TestAnalyzeOnlineSendsKnownAdvisories(t *testing.T) {
+	root, closure, opts := onlineFixture(t, "pyproject")
+	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+		return envelope(engine.InfoReady, readyDependency(req, markupsafePurl), readyDependency(req, pyyamlPurl))
+	})
+	api.vulns = map[string][]fakeVuln{
+		pyyamlPurl:     {{ID: "GHSA-uncarded-1", CVE: "CVE-2099-1"}, {CVE: "CVE-2099-2"}, {ID: "GHSA-uncarded-1", CVE: "CVE-2099-1"}},
+		markupsafePurl: nil,
+	}
+	if _, err := AnalyzeOnline(context.Background(), root, closure, opts, OnlineOptions{Client: api.client(t)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(api.bodies) != 1 {
+		t.Fatalf("%d reachability requests, want one", len(api.bodies))
+	}
+	var req engine.Request
+	if err := json.Unmarshal(api.bodies[0], &req); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{pyyamlPurl + "@5.3.1": {"CVE-2099-2", "GHSA-uncarded-1"}}
+	if !reflect.DeepEqual(req.KnownAdvisories, want) {
+		t.Errorf("known_advisories = %v, want %v", req.KnownAdvisories, want)
+	}
+	// The lookup asks for the pinned versions, and for no more than the closure holds.
+	if len(api.lookups) == 0 || !strings.Contains(string(api.lookups[0]), `"requirement":"5.3.1"`) {
+		t.Errorf("lookups = %q", api.lookups)
+	}
+}
+
+// A vulnerability lookup that fails is no reason to fail the run: the request goes without
+// known_advisories, as it did before the lookup, and the verdicts are the server's.
+func TestAnalyzeOnlineLookupFailureIsNotFatal(t *testing.T) {
+	root, closure, opts := onlineFixture(t, "pyproject")
+	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+		return envelope(engine.InfoReady, readyDependency(req, markupsafePurl), readyDependency(req, pyyamlPurl))
+	})
+	report, err := AnalyzeOnline(context.Background(), root, closure, opts, OnlineOptions{Client: api.client(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(api.lookups) == 0 {
+		t.Error("the lookup was not tried")
+	}
+	if len(api.bodies) != 1 || strings.Contains(string(api.bodies[0]), "known_advisories") {
+		t.Errorf("%d requests, known_advisories sent: %v", len(api.bodies), len(api.bodies) == 1 && strings.Contains(string(api.bodies[0]), "known_advisories"))
+	}
+	if report.Online.ServerDependencies != 2 {
+		t.Errorf("stats = %+v", report.Online)
 	}
 }
 

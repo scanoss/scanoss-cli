@@ -88,6 +88,7 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 		noData []engine.DependencyDTO
 	)
 	groups, ecosystems := groupByEcosystem(closure.Dependencies)
+	known := knownAdvisories(ctx, online.Client, closure.Dependencies)
 	for _, eco := range ecosystems {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -101,7 +102,7 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 			}
 			continue
 		}
-		resp, err := askGroup(ctx, root, eco, deps, sources, opts, online.Client)
+		resp, err := askGroup(ctx, root, eco, deps, known, sources, opts, online.Client)
 		if err != nil {
 			return nil, fmt.Errorf("vulnreach: %s: %w", eco, err)
 		}
@@ -159,7 +160,10 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 }
 
 // askGroup sends the dependencies of one ecosystem and the project's call sites to the API.
-func askGroup(ctx context.Context, root, eco string, deps []appreach.Dependency, sources *Sources, opts Options, client *Client) (*engine.Response, error) {
+//
+// known are the advisories the API lists for the closure, by "purl@version": those of these
+// dependencies go as known_advisories, so the server can tell the ones no card covers.
+func askGroup(ctx context.Context, root, eco string, deps []appreach.Dependency, known map[string][]string, sources *Sources, opts Options, client *Client) (*engine.Response, error) {
 	// The call sites are typed by the dependencies whose source is here, as the offline mode
 	// does; only those the cards of this run make worth looking at are located.
 	var located []Located
@@ -183,6 +187,7 @@ func askGroup(ctx context.Context, root, eco string, deps []appreach.Dependency,
 		CallSites:            callSites,
 		IncludeCallChains:    true,
 		MaxChainsPerAdvisory: maxChains,
+		KnownAdvisories:      knownOf(deps, known),
 	})
 	if err != nil {
 		return nil, err
@@ -218,4 +223,30 @@ func withoutData(report *Report, deps []engine.DependencyDTO, opts Options) {
 		}
 	}
 	sort.SliceStable(report.Graphs, func(i, j int) bool { return report.Graphs[i].Purl < report.Graphs[j].Purl })
+}
+
+// knownAdvisories asks the API for the advisories it lists for the pinned dependencies. The
+// answer only adds to the request, so a lookup that fails leaves the run as it was.
+func knownAdvisories(ctx context.Context, client *Client, deps []appreach.Dependency) map[string][]string {
+	known, err := client.KnownAdvisories(ctx, deps)
+	if err != nil {
+		slog.Warn("the known advisories of the dependencies are not sent", "error", err)
+		return nil
+	}
+	return known
+}
+
+// knownOf keeps the advisories of deps, which the server rejects the request for naming others.
+func knownOf(deps []appreach.Dependency, known map[string][]string) map[string][]string {
+	var out map[string][]string
+	for _, d := range deps {
+		key := d.Purl + "@" + d.Version
+		if ids := known[key]; len(ids) > 0 {
+			if out == nil {
+				out = map[string][]string{}
+			}
+			out[key] = ids
+		}
+	}
+	return out
 }
