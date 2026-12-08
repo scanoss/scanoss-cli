@@ -33,6 +33,7 @@ require (
 	github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06 // indirect
 	github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82 // indirect
 	golang.org/x/arch v0.33.0 // indirect
+	golang.org/x/mod v0.41.0 // indirect
 )
 
 require (
@@ -49,7 +50,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.30 // indirect
 	github.com/oapi-codegen/runtime v1.4.2 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
-	github.com/scanoss/reach v0.53.0
+	github.com/scanoss/reach v0.58.0
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
