@@ -168,6 +168,11 @@ func TestVulnReachOnline(t *testing.T) {
 	var requests int
 	var key, path string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v3/vulnerabilities/reachability/application" {
+			// The known advisories lookup: this server has none, and the run goes on without.
+			http.NotFound(w, r)
+			return
+		}
 		requests++
 		key, path = r.Header.Get("x-api-key"), r.URL.Path
 		var req engine.Request

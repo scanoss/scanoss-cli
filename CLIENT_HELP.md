@@ -835,6 +835,10 @@ Two modes:
   the server used is recorded as `vuln_rules_version` in the JSON report and as the
   `scanoss:vuln_rules_version` property of the VEX document. A refused request (`INVALID_REQUEST`,
   `UNSUPPORTED_SCHEMA`), an HTTP error or a network failure ends the run with exit code 1.
+  It also looks up, in the API's vulnerability service (`/v3/vulnerabilities/vulnerabilities`),
+  the advisories of the pinned versions and sends their ids as `known_advisories`, so the server
+  can tell which ones no card covers and record them as demand for one; if that lookup fails the
+  run warns and goes on without it.
   The endpoint is not in production yet, so the default stays `--offline`.
 
 ```bash

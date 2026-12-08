@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `vulnerabilities reach --offline=false` sends the advisories the API's vulnerability service
+  lists for the pinned dependencies as `known_advisories`, so the server can answer the ones no
+  card covers `not_analyzed` / `no_card` and record them as demand for a card. Before, the field
+  was never filled and an advisory without a card (Log4Shell on log4j-core, say) was invisible
+  to the server. The lookup is one more request, to `/v3/vulnerabilities/vulnerabilities`; when
+  it fails the run warns and goes on without. The offline mode and the output are unchanged.
+
 ## [0.23.1] - 2026-12-08
 
 ### Fixed

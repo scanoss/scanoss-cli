@@ -25,14 +25,18 @@ package vulnreach
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/scanoss/reach/appreach"
 	engine "github.com/scanoss/reach/vulnreach"
 
 	"github.com/scanoss/scanoss.go/pkg/scanoss"
@@ -74,6 +78,8 @@ func (e *StatusError) Error() string {
 type Client struct {
 	baseURL, apiKey string
 	http            *http.Client
+	// vulnerabilities is the SDK's vulnerability service, for the advisories the API lists.
+	vulnerabilities scanoss.VulnerabilityAPI
 }
 
 // NewClient returns the client for the API cfg names, with its proxy, CA and TLS settings.
@@ -90,7 +96,61 @@ func NewClient(cfg scanoss.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{baseURL: base, apiKey: cfg.APIKey, http: hc}, nil
+	sdk, err := scanoss.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{baseURL: base, apiKey: cfg.APIKey, http: hc, vulnerabilities: sdk.Vulnerabilities}, nil
+}
+
+// KnownAdvisories asks the API's vulnerability service which advisories it lists for the pinned
+// version of each dependency, and returns their ids keyed by "purl@version", sorted, without
+// repeats. A dependency with none has no key. The id is the advisory's own (a GHSA id, say), or
+// its CVE when it has no other.
+func (c *Client) KnownAdvisories(ctx context.Context, deps []appreach.Dependency) (map[string][]string, error) {
+	comps := make([]scanoss.Component, 0, len(deps))
+	for _, d := range deps {
+		comps = append(comps, scanoss.Component{Purl: d.Purl, Requirement: d.Version})
+	}
+	resp, err := c.vulnerabilities.Components(ctx, comps)
+	if err != nil {
+		return nil, fmt.Errorf("vulnerability lookup: %w", err)
+	}
+	// Each answer is matched back to the pinned dependency it was asked for, by purl and version.
+	pinned := map[string]bool{}
+	for _, d := range deps {
+		pinned[d.Purl+"@"+d.Version] = true
+	}
+	ids := map[string]map[string]bool{}
+	for _, comp := range resp.Components {
+		if comp.Purl == nil || comp.Vulnerabilities == nil {
+			continue
+		}
+		key := *comp.Purl + "@" + cmp.Or(deref(comp.Requirement), deref(comp.Version))
+		if !pinned[key] {
+			continue
+		}
+		for _, v := range *comp.Vulnerabilities {
+			if id := cmp.Or(deref(v.Id), deref(v.Cve)); id != "" {
+				if ids[key] == nil {
+					ids[key] = map[string]bool{}
+				}
+				ids[key][id] = true
+			}
+		}
+	}
+	known := make(map[string][]string, len(ids))
+	for key, set := range ids {
+		known[key] = slices.Sorted(maps.Keys(set))
+	}
+	return known, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // Reachability posts req and returns the server's response. A status other than 200 is a
