@@ -50,7 +50,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.30 // indirect
 	github.com/oapi-codegen/runtime v1.4.2 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
-	github.com/scanoss/reach v0.58.0
+	github.com/scanoss/reach v0.59.1
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect

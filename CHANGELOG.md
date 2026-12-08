@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-08
+
+### Fixed
+
+- `vulnerabilities reach` (JavaScript): a function handed over through an array literal, or stored
+  on an object that a host method call then triggers, now has its edge, so the axios GHSA-cph5
+  false negative reads reachable. Links reach v0.59.1. A stored npm graph from an earlier
+  version is stale and is re-mined.
+
 ## [0.23.0] - 2026-12-08
 
 ### Fixed
