@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `binary scan <file|dir|image.tar>`: identifies the open source components inside ELF binaries. Each
+  file (a directory is searched recursively; a container image tarball is read layer by layer)
+  is reduced on the machine to code-signature, string and constant-table hashes, which are the
+  only thing sent to the SCANOSS API (`POST /v3/binaries/identify`, in batches set by
+  `--batch-size`). Output is JSON (`--format json`, the default) with the components per file
+  plus the identity the binary states about itself (Go build info), read locally, or a
+  CycloneDX 1.6 BOM (`--format cyclonedx`) with the files as evidence occurrences; a component
+  whose version the evidence does not single out has no version and lists the candidates in the
+  `scanoss:candidate_versions` property. It also sends `version_strings` (the hash of a literal
+  and the version number printed after it, such as "OpenSSL 3.0.13"), and a file with more than
+  500000 hashes is sent truncated (code signatures, then tables, then strings) with a warning and
+  `"truncated": true` in the output.
 - `vulnerabilities reach --offline=false`: the online mode. The pinned dependencies and the call
   sites of the project (never the source files) are posted to
   `/v3/vulnerabilities/reachability/application` with the API URL, key, proxy and CA settings the
