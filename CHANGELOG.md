@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `vulnerabilities reach --scan-results <file>`: reads a SCANOSS scan result of the project (the
+  v3 JSON, its scan envelope, or `scan --format raw`) and lists the components copied into the
+  project tree: one copy per purl, version and directory, from each file's primary match, rooted
+  where the matched path inside the component starts (e.g. `third_party/lz4`). A component seen
+  only in snippets, or without a version, is flagged instead. The copies are listed (`--verbose`
+  shows each), not analyzed yet: verdicts are unchanged.
+
 ## [0.25.0] - 2026-12-09
 
 ### Added

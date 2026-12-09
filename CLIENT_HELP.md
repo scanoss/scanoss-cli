@@ -910,6 +910,7 @@ scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 | `--max-chains` | `5` | Call chains kept per advisory (the table prints the shortest) |
 | `--python-packages` | none | Extra virtual environments or site-packages to read installed Python distributions from |
 | `--include-tests` | off | Also read test files |
+| `--scan-results` | none | SCANOSS scan result of the project (v3 JSON or `scan --format raw`): lists the components copied into the tree by file match (one per purl, version and directory; snippet-only matches flagged). Not analyzed yet |
 
 Verdicts and their VEX statement: `reachable` is `exploitable`; `unreachable` is `not_affected` with
 justification `code_not_reachable`; `conditional` and `unknown` are `in_triage`; `not_analyzed` has no

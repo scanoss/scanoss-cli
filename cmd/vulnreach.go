@@ -25,6 +25,7 @@ package cmd
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,6 +117,7 @@ func init() {
 	fs.StringSlice("python-packages", nil, "Virtual environments or site-packages directories to read installed Python distributions from")
 	fs.Bool("include-tests", false, "Also read test files, of the project and of its dependencies")
 	fs.StringSlice("toolchain", nil, toolchainFlagHelp)
+	fs.String("scan-results", "", "SCANOSS scan result of the project (v3 JSON, or scan --format raw): the components copied into its tree, by file match. Read and listed; not analyzed yet")
 }
 
 func runVulnReach(cmd *cobra.Command, args []string) error {
@@ -146,6 +148,7 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	pythonDirs, _ := cmd.Flags().GetStringSlice("python-packages")
 	includeTests, _ := cmd.Flags().GetBool("include-tests")
 	outputFile, _ := cmd.Flags().GetString("output")
+	scanResults, _ := cmd.Flags().GetString("scan-results")
 
 	root, err := filepath.Abs(args[0])
 	if err != nil {
@@ -153,6 +156,12 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	}
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return fmt.Errorf("path is not a directory: %s", args[0])
+	}
+
+	if scanResults != "" {
+		if err := listScanInstances(scanResults); err != nil {
+			return err
+		}
 	}
 
 	api, err := apiConfig(cmd)
@@ -247,4 +256,26 @@ func resolveClosure(cmd *cobra.Command, root string) (vulnreach.Closure, error) 
 		warnf("failed to read %s: %v", path, readErr)
 	}
 	return vulnreach.ClosureOf(inv), nil
+}
+
+// listScanInstances reads the scan result and reports the component copies it finds in the
+// project tree. They are not analyzed yet: the verdicts are those of the dependency files alone.
+func listScanInstances(file string) error {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return fmt.Errorf("--scan-results: %w", err)
+	}
+	inv, err := vulnreach.ReadScanResults(data)
+	if err != nil {
+		return fmt.Errorf("--scan-results %s: %w", file, err)
+	}
+	scan := vulnreach.InstancesOf(inv)
+	infof("Components copied into the project (scan results): %d, flagged: %d", len(scan.Instances), len(scan.Flagged))
+	for _, in := range scan.Instances {
+		slog.Debug("component copy", "purl", in.Purl, "version", in.Version, "root", in.Root, "files", len(in.Files), "match_kinds", strings.Join(in.MatchKinds, ","))
+	}
+	for _, f := range scan.Flagged {
+		slog.Debug("component flagged", "purl", f.Purl, "version", f.Version, "reason", f.Reason, "files", len(f.Files))
+	}
+	return nil
 }
