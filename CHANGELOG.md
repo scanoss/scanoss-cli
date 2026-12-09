@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.3] - 2026-12-09
+
+### Fixed
+
+- `vulnerabilities reach` (Go): three paths a program runs now have their edge, so what only they
+  reach no longer reads unreachable: a dependency package's initializers (`func init()` and
+  package variable initializers) run when the application uses the package (cosmossdk.io/math
+  GO-2024-3279); a function or method value passed to any call reaches the function
+  (gnark GO-2023-2333); a local copied from a package variable, a call on a package variable and
+  a local bound from named results are typed (fulcio GO-2026-4311). Links reach v0.60.1. Go
+  graphs are now `graph-algo-go-20`; a stored Go graph from an earlier version is stale and is
+  re-mined. On the 200-advisory oracle false negatives drop from 69 to 50, none new.
+
 ## [0.23.2] - 2026-12-08
 
 ### Fixed
