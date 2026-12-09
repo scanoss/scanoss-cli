@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.5] - 2026-12-09
+
+### Fixed
+
+- `vulnerabilities reach` (npm): an express app that only routes with `app.get(...)` and reads
+  `req.query` now reaches qs through express's query middleware, so qs no longer reads
+  `unreachable`. Objects named through assignment chains (`var app = exports = module.exports`),
+  `this` in functions written through a computed key (`app[method] = function`), and mixins
+  (merge-descriptors, utils-merge, setprototypeof, object-assign, `Object.assign`,
+  `Object.setPrototypeOf`) now resolve. Links reach v0.62.0. npm graphs are now
+  `graph-algo-node-19`; a stored npm graph from an earlier version is stale and is re-mined.
+
 ## [0.23.4] - 2026-12-09
 
 ### Fixed
