@@ -144,6 +144,7 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 	if online.NoOfflineFallback {
 		withoutData(report, noData, opts)
 	}
+	attachExcerpts(ctx, server, root, closure.Dependencies, sources)
 	report.Verdicts = append(report.Verdicts, server...)
 	report.NotAffectedVersion = append(report.NotAffectedVersion, notAffected...)
 	report.Summary = map[engine.Verdict]int{}

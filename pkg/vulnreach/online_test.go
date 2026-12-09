@@ -171,7 +171,13 @@ const (
 func TestAnalyzeOnlineAllReady(t *testing.T) {
 	root, closure, opts := onlineFixture(t, "pyproject")
 	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
-		chain := []engine.Chain{{Target: "yaml.load", Frames: []engine.Frame{{Name: "main.load_config"}, {Name: "yaml.load"}}}}
+		// The server has no source: its frames carry none. The project's file and the installed
+		// PyYAML are here, a component the closure does not hold is not.
+		chain := []engine.Chain{{Target: "yaml.load", Frames: []engine.Frame{
+			{Component: "pkg:generic/project", Function: "main.load_config", File: "main.py", Line: 4, CallSiteLine: 6},
+			{Component: "pkg:pypi/pyyaml@5.3.1", Function: "yaml.load", File: "yaml/__init__.py", Line: 12, CallSiteLine: 13},
+			{Component: "pkg:pypi/elsewhere@1.0", Function: "elsewhere.f", File: "elsewhere/__init__.py", Line: 1},
+		}}}
 		return envelope(engine.InfoReady,
 			readyDependency(req, markupsafePurl, engine.AdvisoryVerdict{Purl: markupsafePurl, Version: "2.0.0", Advisory: "GHSA-test-markupsafe", Verdict: engine.Unreachable}),
 			readyDependency(req, pyyamlPurl,
@@ -209,8 +215,19 @@ func TestAnalyzeOnlineAllReady(t *testing.T) {
 		}
 	}
 
-	if got := verdictOf(t, report, "GHSA-test-load"); got.Verdict != engine.Reachable || len(got.CallChains) != 1 {
-		t.Errorf("load: %+v", got)
+	got := verdictOf(t, report, "GHSA-test-load")
+	if got.Verdict != engine.Reachable || len(got.CallChains) != 1 {
+		t.Fatalf("load: %+v", got)
+	}
+	frames := got.CallChains[0].Frames
+	if f := frames[0]; f.Excerpt == nil || !strings.Contains(f.Excerpt.Lines[f.Excerpt.FocusLine-f.Excerpt.StartLine], "yaml.load(") {
+		t.Errorf("project frame excerpt: %+v (%s)", f.Excerpt, f.ExcerptUnavailable)
+	}
+	if f := frames[1]; f.Excerpt == nil || f.Excerpt.FocusLine != 13 {
+		t.Errorf("PyYAML frame excerpt: %+v (%s)", f.Excerpt, f.ExcerptUnavailable)
+	}
+	if f := frames[2]; f.Excerpt != nil || f.ExcerptUnavailable != "no_source" {
+		t.Errorf("a component with no source here: %+v", f)
 	}
 	if report.Summary[engine.Reachable] != 1 || report.Summary[engine.Unreachable] != 2 || len(report.Verdicts) != 3 {
 		t.Errorf("summary = %v, verdicts = %+v", report.Summary, report.Verdicts)

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-09
+
+### Added
+
+- `vulnerabilities reach --format json`: each call-chain frame now carries the call it makes into
+  the next frame, as crypto chains do: `call_site_line`, `parameters`, `argument_expression`,
+  `resolved_value`, and the card conditions judged on that call (`conditions`: the value passed,
+  e.g. PyYAML's `Loader=yaml.FullLoader`, and its outcome). Every frame also gets `excerpt`, a
+  few lines of source around that call, read from the project and from the dependency sources
+  found on this machine (node_modules, the virtual environment, the Go module cache, the local
+  Maven repository; nothing is downloaded), for chains the SCANOSS API answered too; otherwise
+  `excerpt_unavailable` says why. Chains carry `root_kind`. All fields are additive.
+
+### Changed
+
+- Links reach v0.64.0, which includes reach v0.63.0: Go files a `//go:build` line excludes are
+  skipped, C/C++ `#if` bodies are all reached, Java inherited constants and implicit `java.lang`
+  types resolve. Local graphs are now `graph-algo-go-21`, `graph-algo-c-4`, `graph-algo-cpp-5`
+  and `graph-algo-47`.
+
 ## [0.24.0] - 2026-12-09
 
 ### Added
