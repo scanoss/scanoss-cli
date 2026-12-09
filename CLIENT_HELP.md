@@ -603,12 +603,47 @@ scanoss-cli binary scan ./firmware-root --api-key "$SCANOSS_API_KEY" --output bi
 # A container image (docker save), as a CycloneDX BOM
 docker save myapp:latest -o myapp.tar
 scanoss-cli binary scan myapp.tar --api-key "$SCANOSS_API_KEY" --format cyclonedx --output myapp.cdx.json
+
+# A container image from a registry, without pulling it locally first
+scanoss-cli binary scan ghcr.io/owner/image:tag --api-key "$SCANOSS_API_KEY"
+scanoss-cli binary scan docker://nginx:latest --api-key "$SCANOSS_API_KEY" --platform linux/arm64
+scanoss-cli binary scan nginx@sha256:<digest> --api-key "$SCANOSS_API_KEY"
 ```
 
-The input is an ELF file, a directory, or a container image tarball (`.tar`): the layers are
-applied in order and the files of the final filesystem are scanned. Files that are not ELF are
-skipped (the count is logged and kept in the JSON as `skipped_files`). Symbolic links and `.git`
-directories are not followed.
+The input is an ELF file, a directory, a container image tarball (`.tar`, as `docker save`
+writes it) or a container image reference. Of an image, the layers are applied in order
+(whiteouts included) and the files of the final filesystem are scanned. Files that are not ELF
+are skipped (the count is logged and kept in the JSON as `skipped_files`). Symbolic links and
+`.git` directories are not followed.
+
+How the argument is read:
+
+1. An existing file or directory always wins, exactly as before: `binary scan nginx` scans a
+   local `./nginx` when there is one.
+2. Otherwise an argument that starts with `docker://` or `oci://`, or that parses as an image
+   reference (`nginx`, `nginx:1.27`, `ghcr.io/owner/image:tag`, `registry.example.com:5000/repo@sha256:...`),
+   is pulled from its registry. A short name is a Docker Hub image, as with `docker pull`.
+3. A missing path that also fails to pull gives one error naming both: `<arg>: not a file or
+   directory, and pulling it as an image failed: <registry error>`, so a typo in a path is not
+   hidden behind a registry authentication error.
+
+Pulling an image:
+
+- The pull goes to the image's registry, never to the SCANOSS API. Credentials come from your
+  Docker config and credential helpers (`docker login`, `DOCKER_CONFIG`); a public image needs
+  none. Credentials are never logged or printed. As for every input, only hashes are sent to the
+  SCANOSS API.
+- `--proxy`, `--ca-cert` and `--ignore-cert-errors` apply to the registry requests too;
+  `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are honoured as usual. `--api-url` and `--api-key`
+  do not: they are for the SCANOSS API only.
+- From a multi-platform image `--platform` picks one image (default `linux/amd64`, the platform
+  whose code signatures binary scan computes; strings and tables of other platforms still
+  count). When the image has no such platform the error lists the ones it has. An image with a
+  single platform is scanned as it is, with a warning when its platform differs.
+- The layers are downloaded into a temporary image tarball under the system temporary directory
+  (`TMPDIR`), removed when the scan ends. Layers must be gzip-compressed or uncompressed tar
+  (zstd layers are refused), and their compressed size is bounded at 4 GiB.
+- The project name in the CycloneDX BOM is the repository and tag or digest (`image:tag`).
 
 What is hashed, per ELF file (hash versions `codesig-1` and `binsig-1`, sent with every request):
 
@@ -638,6 +673,7 @@ Flags (besides the [API flags](#authentication--endpoints)):
 |------|---------|---------|
 | `-f, --format` | `json` | `json` or `cyclonedx` |
 | `--batch-size` | `20` | Most files identified in one API request |
+| `--platform` | `linux/amd64` | Platform (`os/arch[/variant]`) pulled from a multi-platform image reference |
 | `-o, --output` | stdout | Output file |
 
 JSON output, one entry per ELF file:

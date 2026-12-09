@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `binary scan` takes a container image reference and pulls it from its registry, so an image
+  that was never pulled locally can be scanned: `binary scan ghcr.io/owner/image:tag`,
+  `binary scan docker://nginx:latest`, `binary scan nginx@sha256:<digest>`. An existing local
+  path still wins over a reference of the same name. The pull goes to the registry only, with the
+  credentials of the Docker config and credential helpers, through `--proxy`, `--ca-cert` and
+  `--ignore-cert-errors`; only hashes are sent to the SCANOSS API, as before.
+- `binary scan --platform` (default `linux/amd64`) picks the image of a multi-platform
+  reference; when the index has no such platform the error lists the platforms it has.
+
 ## [0.23.5] - 2026-12-09
 
 ### Fixed

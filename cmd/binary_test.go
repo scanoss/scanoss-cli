@@ -24,14 +24,24 @@
 package cmd
 
 import (
+	"archive/tar"
+	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
 	"github.com/scanoss/scanoss.go/pkg/binaryscan"
 )
@@ -110,5 +120,101 @@ func TestBinaryScanCommand(t *testing.T) {
 	rootCmd.SetArgs([]string{"binary", "scan", filepath.Join(root, "missing"), "--api-url", srv.URL, "--api-key", "k", "--format", "json"})
 	if err := rootCmd.Execute(); err == nil {
 		t.Fatal("a missing input accepted")
+	}
+}
+
+// binary scan pulls an image reference that is not a local path from its registry, scans its
+// final filesystem, and sends the API key to the API only, never to the registry.
+func TestBinaryScanImageReference(t *testing.T) {
+	tiny, err := os.ReadFile(filepath.Join("..", "pkg", "binaryscan", "testdata", "tiny"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	var registryKeys []string
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		registryKeys = append(registryKeys, r.Header.Get("x-api-key")+r.Header.Get("x-session")+r.Header.Get("Authorization"))
+		registryHandler.ServeHTTP(w, r)
+	}))
+	defer reg.Close()
+	host := strings.TrimPrefix(reg.URL, "http://")
+	pushTestImage(t, host+"/app:1", map[string][]byte{"usr/bin/tiny": tiny})
+
+	var artifacts []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req binaryscan.Request
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		for _, a := range req.Artifacts {
+			artifacts = append(artifacts, a.ID)
+		}
+		_, _ = w.Write([]byte(`{"artifacts":[]}`))
+	}))
+	defer api.Close()
+
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SilenceUsage = true
+	rootCmd.SilenceErrors = true
+	t.Cleanup(func() { _ = binaryScanCmd.Flags().Set("platform", "linux/amd64") })
+
+	out := filepath.Join(t.TempDir(), "out")
+	rootCmd.SetArgs([]string{"binary", "scan", host + "/app:1", "--api-url", api.URL, "--api-key", "test-key", "--format", "cyclonedx", "--output", out})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("binary scan of an image reference: %v", err)
+	}
+	if strings.Join(artifacts, ",") != "usr/bin/tiny" {
+		t.Fatalf("artifacts sent = %v, want usr/bin/tiny", artifacts)
+	}
+	for _, k := range registryKeys {
+		if k != "" {
+			t.Fatalf("the registry received a credential header: %q", k)
+		}
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"name": "app:1"`) {
+		t.Fatalf("the BOM does not name the image: %s", data)
+	}
+
+	rootCmd.SetArgs([]string{"binary", "scan", host + "/app:1", "--api-url", api.URL, "--api-key", "k", "--platform", "linux"})
+	if err := rootCmd.Execute(); err == nil || !strings.Contains(err.Error(), "--platform") {
+		t.Fatalf("--platform linux: %v, want a usage error", err)
+	}
+}
+
+// registryHandler is an in-process registry shared by the tests of this package.
+var registryHandler = registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+
+// pushTestImage pushes a one-layer linux/amd64 image holding the files to ref.
+func pushTestImage(t *testing.T, ref string, files map[string][]byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for name, data := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write(data)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b := buf.Bytes()
+	l, err := tarball.LayerFromOpener(func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(b)), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := mutate.AppendLayers(empty.Image, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := name.ParseReference(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(r, img); err != nil {
+		t.Fatal(err)
 	}
 }
