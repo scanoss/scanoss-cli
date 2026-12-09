@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - reach v0.68.0: the C/C++ native link pass (symbol names, macros, address-taken functions, C++
   usings, overloads, virtual dispatch and destructors), upstream path matching, and the Node, Go
   and standard library precision fixes.
+- reach v0.69.0: a C++ call on a vendored class written through a `using`, a namespace, a type alias
+  or a typedef now links to the class's overrides; a receiver no name resolves reads `unknown`
+  (`ambiguous_symbol`), never unreachable. C++ graphs move to graph-algo-cpp-8.
 
 ## [0.25.0] - 2026-12-09
 
