@@ -27,8 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- reach is bumped to the release with the C/C++ native link pass, upstream path matching and
-  address-taken edges.
+- reach v0.68.0: the C/C++ native link pass (symbol names, macros, address-taken functions, C++
+  usings, overloads, virtual dispatch and destructors), upstream path matching, and the Node, Go
+  and standard library precision fixes.
 
 ## [0.25.0] - 2026-12-09
 

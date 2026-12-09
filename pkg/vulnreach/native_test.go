@@ -36,6 +36,7 @@ import (
 
 	"github.com/scanoss/reach/appreach"
 	engine "github.com/scanoss/reach/vulnreach"
+	"github.com/scanoss/reach/vulnreach/affected"
 )
 
 const (
@@ -181,6 +182,66 @@ int main() { return app::run(); }
 	}
 	if first := v.CallChains[0].Frames[0]; !strings.HasSuffix(first.File, "main.cpp") {
 		t.Errorf("chain starts at %s (%s), want the C++ main", first.Function, first.File)
+	}
+}
+
+// A mixed C and C++ application decodes through a pointer to a vendored C++ component's base
+// class: the project's C and C++ graphs are joined, and the stitch still dispatches the virtual
+// call to the override the component defines (class hierarchy analysis over its recorded bases),
+// while the project's C file links too.
+func TestNativeCppBasePointerIntoVendoredComponent(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "app")
+	files := map[string]string{
+		"src/main.cpp": `#include "../third_party/zz/include/zz.hpp"
+extern "C" int checksum(const char* s);
+int run(zz::Codec* c, const char* s) { return c->decode(s) + checksum(s); }
+int main() { return run(zz::make_codec(), "frame"); }
+`,
+		"src/checksum.c": `int checksum(const char* s) { return s[0]; }
+`,
+		"third_party/zz/include/zz.hpp": `namespace zz {
+class Codec { public: virtual ~Codec() {} virtual int decode(const char* s); };
+Codec* make_codec();
+}
+`,
+		"third_party/zz/src/codec.cpp": `#include "../include/zz.hpp"
+namespace zz {
+class FrameCodec : public Codec { public: int decode(const char* s) override; };
+static int unsafe_copy(const char* s) { return s[1]; }
+int Codec::decode(const char* s) { return s[0]; }
+int FrameCodec::decode(const char* s) { return unsafe_copy(s); }
+Codec* make_codec() { return new FrameCodec(); }
+}
+`,
+	}
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, body)
+	}
+	key := engine.ComponentKey{Purl: "pkg:github/acme/zz", Version: "2.0.0"}
+	instance := Instance{Purl: key.Purl, Version: key.Version, Root: "third_party/zz", MatchKinds: []string{MatchFile}, Files: []InstanceFile{
+		{Path: "third_party/zz/include/zz.hpp", OssPath: "include/zz.hpp", MatchType: MatchFile},
+		{Path: "third_party/zz/src/codec.cpp", OssPath: "src/codec.cpp", MatchType: MatchFile},
+	}}
+	closure, instances := WithInstances(Closure{}, []Instance{instance})
+	card := &engine.Card{
+		RuleID: engine.RuleIDPrefix + "CVE-TEST-ZZ", Advisory: "CVE-TEST-ZZ", PURL: key.Purl,
+		Affected: affected.Affected{Versions: []string{key.Version}},
+		Targets:  []engine.Target{{Function: "zz::FrameCodec::decode", File: "src/codec.cpp", Role: engine.RoleRootCause}},
+	}
+	report, err := Analyze(context.Background(), root, closure, Options{Cards: &engine.CardSet{Cards: []*engine.Card{card}}, Sources: SourceOptions{Instances: instances}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := verdictOf(t, report, "CVE-TEST-ZZ")
+	if v.Verdict != engine.Reachable || len(v.CallChains) == 0 {
+		t.Fatalf("zz: %+v", v)
+	}
+	if first := v.CallChains[0].Frames[0]; !strings.HasSuffix(first.File, "main.cpp") {
+		t.Errorf("chain starts at %s (%s), want the C++ project", first.Function, first.File)
 	}
 }
 
