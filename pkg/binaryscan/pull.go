@@ -35,6 +35,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -59,6 +60,13 @@ const MaxPullBytes int64 = 4 << 30
 // maxPullBytes is MaxPullBytes; tests lower it.
 var maxPullBytes = MaxPullBytes
 
+// DefaultPullTimeout bounds a whole pull, every layer included.
+const DefaultPullTimeout = time.Hour
+
+// responseHeaderTimeout bounds the wait for the registry's answer to one request, so a
+// registry or proxy that accepts a connection and then stalls fails the pull early.
+const responseHeaderTimeout = time.Minute
+
 // imagePrefixes mark an argument as an image reference explicitly.
 var imagePrefixes = []string{"docker://", "oci://"}
 
@@ -73,6 +81,8 @@ type PullOptions struct {
 	// Keychain gives the registry credentials; nil is authn.DefaultKeychain, the user's
 	// Docker config and credential helpers.
 	Keychain authn.Keychain
+	// Timeout bounds the whole pull; zero is DefaultPullTimeout, a negative value none.
+	Timeout time.Duration
 	// OnPull, when set, is called with the reference and platform before a pull starts.
 	OnPull func(ref, platform string)
 }
@@ -91,21 +101,29 @@ func ParsePlatform(s string) (v1.Platform, error) {
 }
 
 // CollectInput reads the input as Collect does when it names an existing file or directory.
-// Otherwise, when it starts with docker:// or oci:// or parses as an image reference
-// (nginx:1.27, ghcr.io/owner/image@sha256:...), the image is pulled from its registry for
-// opts.Platform and the files of its final filesystem are read, as those of an image
-// tarball are. label is what the input is reported under: the base name of a local path, the
-// repository and tag or digest of an image.
+// Otherwise, when it is plainly an image reference, the image is pulled from its registry for
+// opts.Platform and the files of its final filesystem are read, as those of an image tarball
+// are. Plainly an image is: a docker:// or oci:// prefix, a registry host
+// (ghcr.io/owner/image, localhost:5000/app), or a tag or digest (nginx:1.27,
+// nginx@sha256:...). A bare name such as build/server is not pulled: a missing build output
+// must not turn into a pull of a stranger's Docker Hub image, nor send the path to a registry.
+// label is what the input is reported under: the base name of a local path, the repository
+// and tag or digest of an image.
 func CollectInput(ctx context.Context, input string, opts PullOptions) (col *Collection, label string, err error) {
 	_, statErr := os.Stat(input)
 	if statErr == nil {
 		col, err = Collect(input)
 		return col, localName(input), err
 	}
-	ref, explicit, parseErr := parseImageRef(input)
-	if parseErr != nil {
-		if explicit {
-			return nil, "", fmt.Errorf("binaryscan: %s: %w", input, parseErr)
+	ref, explicit, qualified, parseErr := parseImageRef(input)
+	switch {
+	case parseErr != nil && explicit:
+		return nil, "", fmt.Errorf("binaryscan: %s: %w", input, parseErr)
+	case parseErr != nil:
+		return nil, "", fmt.Errorf("binaryscan: %w", statErr)
+	case !explicit && !qualified:
+		if errors.Is(statErr, fs.ErrNotExist) {
+			return nil, "", fmt.Errorf("binaryscan: %w (to scan the image of that name, write docker://%s or give its tag)", statErr, input)
 		}
 		return nil, "", fmt.Errorf("binaryscan: %w", statErr)
 	}
@@ -124,8 +142,9 @@ func CollectInput(ctx context.Context, input string, opts PullOptions) (col *Col
 }
 
 // parseImageRef parses input as an image reference, after an optional docker:// or oci://
-// prefix. explicit reports the prefix.
-func parseImageRef(input string) (ref name.Reference, explicit bool, err error) {
+// prefix. explicit reports the prefix; qualified, that the input names a registry host or a
+// tag or digest, which a file path does not.
+func parseImageRef(input string) (ref name.Reference, explicit, qualified bool, err error) {
 	s := input
 	for _, p := range imagePrefixes {
 		if rest, ok := strings.CutPrefix(s, p); ok {
@@ -134,7 +153,16 @@ func parseImageRef(input string) (ref name.Reference, explicit bool, err error) 
 		}
 	}
 	ref, err = name.ParseReference(s)
-	return ref, explicit, err
+	return ref, explicit, err == nil && qualifiedRef(s), err
+}
+
+// qualifiedRef reports whether s writes a registry host (a first component with a dot or a
+// port, or localhost, as Docker reads it) or a tag or digest.
+func qualifiedRef(s string) bool {
+	if first, _, ok := strings.Cut(s, "/"); ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		return true
+	}
+	return strings.ContainsAny(s[strings.LastIndex(s, "/")+1:], ":@")
 }
 
 // localName is the base name of the absolute path.
@@ -178,9 +206,29 @@ func pull(ctx context.Context, ref name.Reference, opts PullOptions) (*Collectio
 	if opts.OnPull != nil {
 		opts.OnPull(ref.Name(), want.String())
 	}
+	timeout := opts.Timeout
+	if timeout == 0 {
+		timeout = DefaultPullTimeout
+	}
+	parent := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	// failed names the cause of err: the caller's cancellation, the pull's deadline, or err.
+	failed := func(err error) error {
+		switch {
+		case parent.Err() != nil:
+			return parent.Err()
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return fmt.Errorf("pull %s: not finished within %s", ref.Name(), timeout)
+		}
+		return fmt.Errorf("pull %s: %w", ref.Name(), err)
+	}
 	img, err := fetchImage(ctx, ref, want, opts)
 	if err != nil {
-		return nil, fmt.Errorf("pull %s: %w", ref.Name(), err)
+		return nil, failed(err)
 	}
 	if err := checkLayers(img); err != nil {
 		return nil, fmt.Errorf("pull %s: %w", ref.Name(), err)
@@ -195,10 +243,7 @@ func pull(ctx context.Context, ref name.Reference, opts PullOptions) (*Collectio
 		err = cerr
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, fmt.Errorf("pull %s: %w", ref.Name(), err)
+		return nil, failed(err)
 	}
 	image, err := container.Read(tmp.Name())
 	if err != nil {
@@ -222,9 +267,7 @@ func fetchImage(ctx context.Context, ref name.Reference, want v1.Platform, opts 
 		remote.WithAuthFromKeychain(keychain),
 		remote.WithUserAgent(scanoss.UserAgent("")),
 	}
-	if opts.Transport != nil {
-		ropts = append(ropts, remote.WithTransport(opts.Transport))
-	}
+	ropts = append(ropts, remote.WithTransport(withResponseHeaderTimeout(opts.Transport)))
 	desc, err := remote.Get(ref, ropts...)
 	if err != nil {
 		return nil, err
@@ -267,6 +310,20 @@ func fetchImage(ctx context.Context, ref name.Reference, want v1.Platform, opts 
 		return nil, fmt.Errorf("the image index has no %s image", want)
 	}
 	return nil, fmt.Errorf("the image index has no %s image; it has %s", want, strings.Join(have, ", "))
+}
+
+// withResponseHeaderTimeout returns t, or remote's default transport when t is nil, with a
+// response header timeout when it is an *http.Transport that has none.
+func withResponseHeaderTimeout(t http.RoundTripper) http.RoundTripper {
+	if t == nil {
+		t = remote.DefaultTransport
+	}
+	if ht, ok := t.(*http.Transport); ok && ht.ResponseHeaderTimeout == 0 {
+		ht = ht.Clone()
+		ht.ResponseHeaderTimeout = responseHeaderTimeout
+		return ht
+	}
+	return t
 }
 
 // checkLayers refuses, before any download, an image whose layers the image tarball reader

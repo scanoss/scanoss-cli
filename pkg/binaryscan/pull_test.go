@@ -39,6 +39,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -311,39 +312,73 @@ func redirectTo(host string, n *atomic.Int32) http.RoundTripper {
 	})
 }
 
-// A local file wins over an image of the same name, which is pulled only once the file is
-// gone.
+// A local path wins over an image of the same name, which is pulled only once the path is
+// gone. registry.test/busybox is a valid directory path on every OS and names a registry host.
 func TestCollectInputLocalPathWins(t *testing.T) {
 	tiny := tinyELF(t)
 	host := startRegistry(t, nil)
-	push(t, host+"/library/busybox:latest", image(t, "linux/amd64", layer(t, map[string][]byte{"bin/busybox": tiny})))
+	push(t, host+"/busybox:latest", image(t, "linux/amd64", layer(t, map[string][]byte{"bin/busybox": tiny})))
 
 	t.Chdir(t.TempDir())
-	if err := os.WriteFile("busybox", tiny, 0o644); err != nil {
+	local := filepath.Join("registry.test", "busybox")
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(local, "tool"), tiny, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var requests atomic.Int32
 	opts := PullOptions{Transport: redirectTo(host, &requests)}
 
-	col, label, err := CollectInput(context.Background(), "busybox", opts)
+	col, label, err := CollectInput(context.Background(), "registry.test/busybox", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantIDs(t, col, "busybox")
+	wantIDs(t, col, "tool")
 	if label != "busybox" || requests.Load() != 0 {
-		t.Fatalf("label = %q, registry requests = %d; want the local file and no request", label, requests.Load())
+		t.Fatalf("label = %q, registry requests = %d; want the local directory and no request", label, requests.Load())
 	}
 
-	if err := os.Remove("busybox"); err != nil {
+	if err := os.RemoveAll("registry.test"); err != nil {
 		t.Fatal(err)
 	}
-	col, label, err = CollectInput(context.Background(), "busybox", opts)
+	col, label, err = CollectInput(context.Background(), "registry.test/busybox", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantIDs(t, col, "bin/busybox")
 	if label != "busybox:latest" || requests.Load() == 0 {
 		t.Fatalf("label = %q, registry requests = %d; want the pulled image", label, requests.Load())
+	}
+}
+
+// A missing path written as a bare name (no registry host, tag, digest or prefix) is not
+// pulled: a missing build output must not become a pull of someone's Docker Hub image.
+func TestCollectInputDoesNotPullABareName(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, input := range []string{"build/server", "busybox", "myapp.tar"} {
+		_, _, err := CollectInput(context.Background(), input, PullOptions{Transport: forbidden(t)})
+		if err == nil || !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "docker://"+input) {
+			t.Fatalf("%s: error = %v, want the missing-path error with the docker:// hint", input, err)
+		}
+	}
+	for _, input := range []string{"busybox:1.36", "busybox@sha256:" + strings.Repeat("0", 64), "ghcr.io/owner/app", "localhost/app", "localhost:5000/app"} {
+		if _, explicit, qualified, err := parseImageRef(input); err != nil || explicit || !qualified {
+			t.Errorf("%s: explicit=%v qualified=%v err=%v, want a qualified reference", input, explicit, qualified, err)
+		}
+	}
+}
+
+// A registry that accepts the request and never answers fails the pull at its deadline.
+func TestPullTimesOut(t *testing.T) {
+	release := make(chan struct{})
+	host := startRegistry(t, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })
+	})
+	defer close(release)
+	_, _, err := CollectInput(context.Background(), host+"/stalled:1", PullOptions{Timeout: 200 * time.Millisecond})
+	if err == nil || !strings.Contains(err.Error(), "not finished within 200ms") {
+		t.Fatalf("error = %v, want the pull deadline", err)
 	}
 }
 

@@ -59,12 +59,14 @@ The input is an ELF file, a directory (searched recursively), a container image 
 Of an image, the layers are applied and the files of the final filesystem are scanned. Files
 that are not ELF are skipped.
 
-An existing local path always wins: an argument is pulled only when no file or directory has
-that name. The pull goes to the image's registry, never to the SCANOSS API, with the
-credentials of your Docker config and credential helpers ('docker login'); --proxy, --ca-cert
-and --ignore-cert-errors apply to it too. For a multi-platform image, --platform picks the
-image (default linux/amd64, the platform whose code binary scan signs). Nothing about the
-image is sent anywhere but its hashes, to the SCANOSS API.
+An existing local path always wins. An argument is pulled only when no file or directory has
+that name and it is plainly an image: a docker:// or oci:// prefix, a registry host, or a tag
+or digest. A bare name such as build/server is never pulled; write docker://name or name:tag
+for a Docker Hub image. The pull goes to the image's registry, never to the SCANOSS API, with
+the credentials of your Docker config and credential helpers ('docker login'); --proxy,
+--ca-cert and --ignore-cert-errors apply to it too. For a multi-platform image, --platform
+picks the image (default linux/amd64, the platform whose code binary scan signs). Nothing
+about the image is sent anywhere but its hashes, to the SCANOSS API.
 
 Each ELF file is reduced on this machine to hashes: code signatures of its functions, hashes
 of its strings and of its constant tables. Only those hashes are sent to the SCANOSS API, in
