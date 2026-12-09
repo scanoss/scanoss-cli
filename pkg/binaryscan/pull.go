@@ -103,10 +103,11 @@ func ParsePlatform(s string) (v1.Platform, error) {
 // CollectInput reads the input as Collect does when it names an existing file or directory.
 // Otherwise, when it is plainly an image reference, the image is pulled from its registry for
 // opts.Platform and the files of its final filesystem are read, as those of an image tarball
-// are. Plainly an image is: a docker:// or oci:// prefix, a registry host
-// (ghcr.io/owner/image, localhost:5000/app), or a tag or digest (nginx:1.27,
-// nginx@sha256:...). A bare name such as build/server is not pulled: a missing build output
-// must not turn into a pull of a stranger's Docker Hub image, nor send the path to a registry.
+// are. Plainly an image is: a docker:// or oci:// prefix, or a tag or digest
+// (nginx:1.27, ghcr.io/owner/image:tag, nginx@sha256:...). Anything else is a path and is
+// never pulled (build/server, ./build/server, dist.linux/server, an absolute path): a missing
+// build output must not turn into a pull of a stranger's image, nor send the path to DNS or a
+// registry.
 // label is what the input is reported under: the base name of a local path, the repository
 // and tag or digest of an image.
 func CollectInput(ctx context.Context, input string, opts PullOptions) (col *Collection, label string, err error) {
@@ -122,8 +123,8 @@ func CollectInput(ctx context.Context, input string, opts PullOptions) (col *Col
 	case parseErr != nil:
 		return nil, "", fmt.Errorf("binaryscan: %w", statErr)
 	case !explicit && !qualified:
-		if errors.Is(statErr, fs.ErrNotExist) {
-			return nil, "", fmt.Errorf("binaryscan: %w (to scan the image of that name, write docker://%s or give its tag)", statErr, input)
+		if errors.Is(statErr, fs.ErrNotExist) && !pathLike(input) {
+			return nil, "", fmt.Errorf("binaryscan: %w (to scan an image, give its tag or digest, or write docker://%s)", statErr, input)
 		}
 		return nil, "", fmt.Errorf("binaryscan: %w", statErr)
 	}
@@ -142,8 +143,8 @@ func CollectInput(ctx context.Context, input string, opts PullOptions) (col *Col
 }
 
 // parseImageRef parses input as an image reference, after an optional docker:// or oci://
-// prefix. explicit reports the prefix; qualified, that the input names a registry host or a
-// tag or digest, which a file path does not.
+// prefix. explicit reports the prefix; qualified, that the input carries a tag or digest and is
+// not written as a path, which a file path is not.
 func parseImageRef(input string) (ref name.Reference, explicit, qualified bool, err error) {
 	s := input
 	for _, p := range imagePrefixes {
@@ -156,13 +157,18 @@ func parseImageRef(input string) (ref name.Reference, explicit, qualified bool, 
 	return ref, explicit, err == nil && qualifiedRef(s), err
 }
 
-// qualifiedRef reports whether s writes a registry host (a first component with a dot or a
-// port, or localhost, as Docker reads it) or a tag or digest.
+// qualifiedRef reports whether s carries a tag or digest (a ':' or '@' in its last component)
+// and is not written as a path. A registry host alone does not qualify, since a directory can
+// be named like one (dist.linux/server).
 func qualifiedRef(s string) bool {
-	if first, _, ok := strings.Cut(s, "/"); ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
-		return true
-	}
-	return strings.ContainsAny(s[strings.LastIndex(s, "/")+1:], ":@")
+	return !pathLike(s) && strings.ContainsAny(s[strings.LastIndex(s, "/")+1:], ":@")
+}
+
+// pathLike reports whether s is written as a file path: relative to . or .., absolute, or
+// with a backslash.
+func pathLike(s string) bool {
+	return strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") || strings.HasPrefix(s, "/") ||
+		strings.Contains(s, `\`) || filepath.IsAbs(s)
 }
 
 // localName is the base name of the absolute path.

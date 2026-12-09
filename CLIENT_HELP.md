@@ -618,17 +618,18 @@ are skipped (the count is logged and kept in the JSON as `skipped_files`). Symbo
 
 How the argument is read:
 
-1. An existing file or directory always wins, exactly as before: `binary scan ghcr.io/owner/app`
-   scans a local `./ghcr.io/owner/app` when there is one.
+1. An existing file or directory always wins, exactly as before: `binary scan app:1.0` scans a
+   local file named `app:1.0` when there is one.
 2. Otherwise the argument is pulled from its registry when it is plainly an image: it starts
-   with `docker://` or `oci://`, names a registry host (`ghcr.io/owner/image`,
-   `registry.example.com:5000/repo`, `localhost/app`), or carries a tag or digest (`nginx:1.27`,
-   `nginx@sha256:...`). A name without a registry host is a Docker Hub image, as with
-   `docker pull`.
-3. A bare name such as `build/server` or `nginx` is never pulled: when it does not exist the
-   error is the missing-path error, as before, with a hint to write `docker://nginx` or a tag.
-   A build step that failed to write `build/server` must not turn into a scan of someone else's
-   `docker.io/build/server` image, nor send the path to a registry.
+   with `docker://` or `oci://`, or it carries a tag or digest (`nginx:1.27`,
+   `ghcr.io/owner/image:tag`, `registry.example.com:5000/repo@sha256:...`). A name without a
+   registry host is a Docker Hub image, as with `docker pull`.
+3. Anything else is a path and is never pulled: `build/server`, `./build/server`, `nginx`,
+   `dist.linux/server`, `ghcr.io/owner/image` without a tag. When it does not exist the error is
+   the missing-path error, as before (with a hint to add a tag or write `docker://` when the
+   argument could name an image). A build step that failed to write `build/server` must not turn
+   into a scan of someone else's `docker.io/build/server` image, nor send a directory name to DNS
+   or a registry.
 4. A missing path that also fails to pull gives one error naming both: `<arg>: not a file or
    directory, and pulling it as an image failed: <registry error>`, so a typo in a path is not
    hidden behind a registry authentication error.

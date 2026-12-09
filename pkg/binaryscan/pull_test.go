@@ -36,6 +36,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -313,56 +314,62 @@ func redirectTo(host string, n *atomic.Int32) http.RoundTripper {
 }
 
 // A local path wins over an image of the same name, which is pulled only once the path is
-// gone. registry.test/busybox is a valid directory path on every OS and names a registry host.
+// gone. The name needs a tag to be pulled, and no Windows path can hold the ':' of one.
 func TestCollectInputLocalPathWins(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a path cannot hold ':' on Windows, so no local path shares an image reference's name")
+	}
 	tiny := tinyELF(t)
 	host := startRegistry(t, nil)
-	push(t, host+"/busybox:latest", image(t, "linux/amd64", layer(t, map[string][]byte{"bin/busybox": tiny})))
+	push(t, host+"/library/busybox:1.36", image(t, "linux/amd64", layer(t, map[string][]byte{"bin/busybox": tiny})))
 
 	t.Chdir(t.TempDir())
-	local := filepath.Join("registry.test", "busybox")
-	if err := os.MkdirAll(local, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(local, "tool"), tiny, 0o644); err != nil {
+	if err := os.WriteFile("busybox:1.36", tiny, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var requests atomic.Int32
 	opts := PullOptions{Transport: redirectTo(host, &requests)}
 
-	col, label, err := CollectInput(context.Background(), "registry.test/busybox", opts)
+	col, label, err := CollectInput(context.Background(), "busybox:1.36", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantIDs(t, col, "tool")
-	if label != "busybox" || requests.Load() != 0 {
-		t.Fatalf("label = %q, registry requests = %d; want the local directory and no request", label, requests.Load())
+	wantIDs(t, col, "busybox:1.36")
+	if requests.Load() != 0 {
+		t.Fatalf("label = %q, registry requests = %d; want the local file and no request", label, requests.Load())
 	}
 
-	if err := os.RemoveAll("registry.test"); err != nil {
+	if err := os.Remove("busybox:1.36"); err != nil {
 		t.Fatal(err)
 	}
-	col, label, err = CollectInput(context.Background(), "registry.test/busybox", opts)
+	col, label, err = CollectInput(context.Background(), "busybox:1.36", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantIDs(t, col, "bin/busybox")
-	if label != "busybox:latest" || requests.Load() == 0 {
+	if label != "busybox:1.36" || requests.Load() == 0 {
 		t.Fatalf("label = %q, registry requests = %d; want the pulled image", label, requests.Load())
 	}
 }
 
-// A missing path written as a bare name (no registry host, tag, digest or prefix) is not
-// pulled: a missing build output must not become a pull of someone's Docker Hub image.
-func TestCollectInputDoesNotPullABareName(t *testing.T) {
+// A missing path without a tag, digest or prefix is not pulled, whatever it looks like: a
+// missing build output must not become a pull of someone's image, nor a DNS lookup of a
+// directory name.
+func TestCollectInputDoesNotPullAPath(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, input := range []string{"build/server", "busybox", "myapp.tar"} {
+	for _, input := range []string{"build/server", "busybox", "myapp.tar", "ghcr.io/owner/app", "dist.linux/server", "release-1.2/bin/app"} {
 		_, _, err := CollectInput(context.Background(), input, PullOptions{Transport: forbidden(t)})
 		if err == nil || !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "docker://"+input) {
 			t.Fatalf("%s: error = %v, want the missing-path error with the docker:// hint", input, err)
 		}
 	}
-	for _, input := range []string{"busybox:1.36", "busybox@sha256:" + strings.Repeat("0", 64), "ghcr.io/owner/app", "localhost/app", "localhost:5000/app"} {
+	for _, input := range []string{"./build/server", "../out/server", "./out/app:1", filepath.Join(t.TempDir(), "missing")} {
+		_, _, err := CollectInput(context.Background(), input, PullOptions{Transport: forbidden(t)})
+		if err == nil || !errors.Is(err, fs.ErrNotExist) || strings.Contains(err.Error(), "docker://") {
+			t.Fatalf("%s: error = %v, want only the missing-path error", input, err)
+		}
+	}
+	for _, input := range []string{"busybox:1.36", "busybox@sha256:" + strings.Repeat("0", 64), "ghcr.io/owner/app:1", "localhost:5000/app:latest"} {
 		if _, explicit, qualified, err := parseImageRef(input); err != nil || explicit || !qualified {
 			t.Errorf("%s: explicit=%v qualified=%v err=%v, want a qualified reference", input, explicit, qualified, err)
 		}
