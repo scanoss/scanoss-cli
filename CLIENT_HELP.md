@@ -620,10 +620,12 @@ How the argument is read:
 
 1. An existing file or directory always wins, exactly as before: `binary scan app:1.0` scans a
    local file named `app:1.0` when there is one.
-2. Otherwise the argument is pulled from its registry when it is plainly an image: it starts
-   with `docker://` or `oci://`, or it carries a tag or digest (`nginx:1.27`,
-   `ghcr.io/owner/image:tag`, `registry.example.com:5000/repo@sha256:...`). A name without a
-   registry host is a Docker Hub image, as with `docker pull`.
+2. Otherwise, when no such path exists, the argument is pulled from its registry when it is
+   plainly an image: it starts with `docker://` or `oci://`, or it carries a tag or digest
+   (`nginx:1.27`, `ghcr.io/owner/image:tag`, `registry.example.com:5000/repo@sha256:...`). A
+   name without a registry host is a Docker Hub image, as with `docker pull`. A path that exists
+   but cannot be read (permission denied, a file where a directory is expected) is reported as
+   such and never pulled.
 3. Anything else is a path and is never pulled: `build/server`, `./build/server`, `nginx`,
    `dist.linux/server`, `ghcr.io/owner/image` without a tag. When it does not exist the error is
    the missing-path error, as before (with a hint to add a tag or write `docker://` when the
@@ -640,9 +642,11 @@ Pulling an image:
   Docker config and credential helpers (`docker login`, `DOCKER_CONFIG`); a public image needs
   none. Credentials are never logged or printed. As for every input, only hashes are sent to the
   SCANOSS API.
-- `--proxy`, `--ca-cert` and `--ignore-cert-errors` apply to the registry requests too;
-  `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are honoured as usual. `--api-url` and `--api-key`
-  do not: they are for the SCANOSS API only.
+- `--proxy` and `--ca-cert` apply to the registry requests too; `HTTP_PROXY`, `HTTPS_PROXY` and
+  `NO_PROXY` are honoured as usual. `--api-url`, `--api-key` and `--ignore-cert-errors` do not:
+  they are for the SCANOSS API only. The registry's certificate is always verified, against the
+  system pool plus `--ca-cert`, so registry credentials never go to an unverified server and the
+  scanned image cannot be substituted; a warning says so when `--ignore-cert-errors` is set.
 - From a multi-platform image `--platform` picks one image (default `linux/amd64`, the platform
   whose code signatures binary scan computes; strings and tables of other platforms still
   count). When the image has no such platform the error lists the ones it has. An image with a

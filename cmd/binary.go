@@ -29,6 +29,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/spf13/cobra"
 
+	"github.com/scanoss/scanoss.go/internal/cliconfig"
 	"github.com/scanoss/scanoss.go/internal/output"
 	"github.com/scanoss/scanoss.go/pkg/binaryscan"
 	"github.com/scanoss/scanoss.go/pkg/scanoss"
@@ -63,8 +64,8 @@ An existing local path always wins. An argument is pulled only when no file or d
 that name and it is plainly an image: a docker:// or oci:// prefix, or a tag or digest. Any
 other argument is a path and is never pulled: write docker://nginx or nginx:latest, not nginx.
 The pull goes to the image's registry, never to the SCANOSS API, with the credentials of your
-Docker config and credential helpers ('docker login'); --proxy, --ca-cert and
---ignore-cert-errors apply to it too. For a multi-platform image, --platform picks the image
+Docker config and credential helpers ('docker login'); --proxy and --ca-cert apply to it too,
+--ignore-cert-errors does not. For a multi-platform image, --platform picks the image
 (default linux/amd64, the platform whose code binary scan signs). Nothing about the image is
 sent anywhere but its hashes, to the SCANOSS API.
 
@@ -137,7 +138,7 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 
 	ctx, cancel := createCancellableContext()
 	defer cancel()
-	pull, err := pullOptions(api, platform)
+	pull, err := pullOptions(cmd, platform)
 	if err != nil {
 		return err
 	}
@@ -164,21 +165,29 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 }
 
 // pullOptions are the registry settings of an image reference: the platform, and the proxy
-// and TLS settings of the API transport. The API URL and key are not part of them: the pull
-// goes to the image's registry, with the user's registry credentials.
-func pullOptions(api scanoss.Config, platform v1.Platform) (binaryscan.PullOptions, error) {
-	hc, err := scanoss.NewHTTPClient(scanoss.Config{
-		Proxy:       api.Proxy,
-		CACertFile:  api.CACertFile,
-		InsecureTLS: api.InsecureTLS,
-	})
+// and CA of the API transport. The API URL and key are not part of them: the pull goes to the
+// image's registry, with the user's registry credentials. --ignore-cert-errors is not either:
+// it is a choice about the SCANOSS endpoint, and it must not send registry credentials to an
+// unverified server or let one substitute the image that is scanned.
+func pullOptions(cmd *cobra.Command, platform v1.Platform) (binaryscan.PullOptions, error) {
+	// Resolved again rather than taken from apiConfig, which drops the CA file when
+	// --ignore-cert-errors is set: the registry keeps verifying, so it still needs the CA.
+	transport, err := cliconfig.ResolveTransport(cmd.Flags())
 	if err != nil {
 		return binaryscan.PullOptions{}, err
 	}
+	hc, err := scanoss.NewHTTPClient(scanoss.Config{Proxy: transport.Proxy, CACertFile: transport.CACertFile})
+	if err != nil {
+		return binaryscan.PullOptions{}, err
+	}
+	insecure, _ := cmd.Flags().GetBool("ignore-cert-errors")
 	return binaryscan.PullOptions{
 		Platform:  platform,
-		Transport: hc.Transport, // nil without proxy or TLS settings: Go's default transport
+		Transport: hc.Transport, // nil without proxy or CA settings: Go's default transport
 		OnPull: func(ref, platform string) {
+			if insecure {
+				warnf("--ignore-cert-errors applies to the SCANOSS API only; the registry's certificate is verified (use --ca-cert to trust another CA)")
+			}
 			infof("Pulling %s (%s) from its registry", ref, platform)
 		},
 	}, nil

@@ -27,6 +27,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"log"
 	"net/http"
@@ -188,7 +189,7 @@ func TestBinaryScanImageReference(t *testing.T) {
 var registryHandler = registry.New(registry.Logger(log.New(io.Discard, "", 0)))
 
 // pushTestImage pushes a one-layer linux/amd64 image holding the files to ref.
-func pushTestImage(t *testing.T, ref string, files map[string][]byte) {
+func pushTestImage(t *testing.T, ref string, files map[string][]byte, opts ...remote.Option) {
 	t.Helper()
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
@@ -214,7 +215,48 @@ func pushTestImage(t *testing.T, ref string, files map[string][]byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.Write(r, img); err != nil {
+	if err := remote.Write(r, img, opts...); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// --ignore-cert-errors is for the SCANOSS API: the registry's certificate is still verified,
+// against the system pool plus --ca-cert.
+func TestBinaryScanRegistryKeepsTLSVerification(t *testing.T) {
+	tiny, err := os.ReadFile(filepath.Join("..", "pkg", "binaryscan", "testdata", "tiny"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	reg := httptest.NewTLSServer(registryHandler)
+	defer reg.Close()
+	ref := strings.TrimPrefix(reg.URL, "https://") + "/tls:1"
+	pushTestImage(t, ref, map[string][]byte{"bin/tiny": tiny}, remote.WithTransport(reg.Client().Transport))
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: reg.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"artifacts":[]}`))
+	}))
+	defer api.Close()
+
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SilenceUsage = true
+	rootCmd.SilenceErrors = true
+	t.Cleanup(func() {
+		_ = binaryCmd.PersistentFlags().Set("ignore-cert-errors", "false")
+		_ = binaryCmd.PersistentFlags().Set("ca-cert", "")
+	})
+	out := filepath.Join(t.TempDir(), "out")
+
+	rootCmd.SetArgs([]string{"binary", "scan", ref, "--api-url", api.URL, "--api-key", "k", "--ignore-cert-errors", "--output", out})
+	if err := rootCmd.Execute(); err == nil {
+		t.Fatal("--ignore-cert-errors skipped the registry's certificate verification")
+	}
+	rootCmd.SetArgs([]string{"binary", "scan", ref, "--api-url", api.URL, "--api-key", "k", "--ignore-cert-errors", "--ca-cert", ca, "--output", out})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("--ca-cert did not reach the registry transport: %v", err)
 	}
 }
