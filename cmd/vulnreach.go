@@ -271,6 +271,9 @@ func listScanInstances(file string) error {
 	}
 	scan := vulnreach.InstancesOf(inv)
 	infof("Components copied into the project (scan results): %d, flagged: %d", len(scan.Instances), len(scan.Flagged))
+	if scan.NoMatchOrder {
+		warnf("--scan-results %s records no match order (a raw inventory from before match_index): forks and mirrors of a copy may be listed as copies", file)
+	}
 	for _, in := range scan.Instances {
 		slog.Debug("component copy", "purl", in.Purl, "version", in.Version, "root", in.Root, "files", len(in.Files), "match_kinds", strings.Join(in.MatchKinds, ","))
 	}

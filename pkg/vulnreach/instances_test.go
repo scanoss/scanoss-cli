@@ -115,13 +115,15 @@ func TestInstancesSeparateVersions(t *testing.T) {
 }
 
 // The same version vendored in two places is two copies; a copy that is the project itself is
-// rooted at "."; a file match without a version cannot be matched to advisories and is flagged.
+// rooted at ".", and does not swallow the copies vendored below it; a file match without a
+// version cannot be matched to advisories and is flagged.
 func TestInstancesRootsAndVersions(t *testing.T) {
 	got := readInstances(t, []byte(`{
 	  "files": [
 	    {"path": "a/zlib/inflate.c", "match_type": "file", "matches": [{"url_hash": "z", "oss_file_path": "inflate.c"}]},
 	    {"path": "b/deps/zlib/inflate.c", "match_type": "file", "matches": [{"url_hash": "z", "oss_file_path": "inflate.c"}]},
 	    {"path": "lib/foo.c", "match_type": "file", "matches": [{"url_hash": "self", "oss_file_path": "lib/foo.c"}]},
+	    {"path": "zconf.h", "match_type": "file", "matches": [{"url_hash": "z", "oss_file_path": "zconf.h"}]},
 	    {"path": "x/y.c", "match_type": "file", "matches": [{"url_hash": "nov", "oss_file_path": "y.c"}]}
 	  ],
 	  "components": {
@@ -134,12 +136,37 @@ func TestInstancesRootsAndVersions(t *testing.T) {
 	for _, in := range got.Instances {
 		roots = append(roots, in.Purl+" "+in.Root)
 	}
-	want := []string{"pkg:github/acme/foo .", "pkg:github/madler/zlib a/zlib", "pkg:github/madler/zlib b/deps/zlib"}
+	want := []string{"pkg:github/acme/foo .", "pkg:github/madler/zlib .", "pkg:github/madler/zlib a/zlib", "pkg:github/madler/zlib b/deps/zlib"}
 	if !reflect.DeepEqual(roots, want) {
 		t.Errorf("roots %q, want %q", roots, want)
 	}
 	if len(got.Flagged) != 1 || got.Flagged[0].Reason != FlagNoVersion || got.Flagged[0].Purl != "pkg:github/acme/noversion" {
 		t.Errorf("flagged %+v, want acme/noversion: %s", got.Flagged, FlagNoVersion)
+	}
+}
+
+// A raw inventory written before match_index cannot tell a file's origin from the forks that
+// redistribute it: every candidate is taken, and the inventory says so.
+func TestInstancesWithoutMatchOrder(t *testing.T) {
+	data, err := os.ReadFile(vendoredLZ4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := ReadScanResults(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if InstancesOf(inv).NoMatchOrder {
+		t.Fatal("a v3 result records the match order")
+	}
+	for i := range inv.Components {
+		for j := range inv.Components[i].Evidence {
+			inv.Components[i].Evidence[j].MatchIndex = nil
+		}
+	}
+	got := InstancesOf(inv)
+	if !got.NoMatchOrder || len(got.Instances) != 2 {
+		t.Errorf("without match order: NoMatchOrder %v, %d instances; want true and 2 (lz4 and its fork)", got.NoMatchOrder, len(got.Instances))
 	}
 }
 

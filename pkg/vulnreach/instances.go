@@ -86,6 +86,10 @@ type FlaggedComponent struct {
 type ScanInventory struct {
 	Instances []Instance
 	Flagged   []FlaggedComponent
+	// NoMatchOrder: the scan result records no file's candidate order (a raw inventory written
+	// before match_index existed), so every candidate of a file was taken as where it came from,
+	// and forks or mirrors of a copy may be listed as copies of their own.
+	NoMatchOrder bool
 }
 
 // ReadScanResults parses a SCANOSS scan result into an inventory. It reads the v3 scan result
@@ -130,6 +134,8 @@ func ReadScanResults(data []byte) (sbom.Inventory, error) {
 // same file, not where it came from. A copy needs at least one whole-file match; a component
 // seen only in snippets is flagged instead.
 func InstancesOf(inv sbom.Inventory) ScanInventory {
+	var out ScanInventory
+	out.NoMatchOrder = lacksMatchOrder(inv)
 	type key struct{ purl, version, root string }
 	groups := map[key][]InstanceFile{}
 	for _, c := range inv.Components {
@@ -137,7 +143,7 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 			if e.MatchType != MatchFile && e.MatchType != MatchSnippet {
 				continue
 			}
-			if e.MatchIndex != nil && *e.MatchIndex != 0 {
+			if !e.IsPrimary() && !out.NoMatchOrder {
 				continue
 			}
 			f := InstanceFile{Path: e.Path, OssPath: e.OssFilePath, MatchType: e.MatchType}
@@ -152,7 +158,9 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 	}
 	// Outer roots first, so a file whose own root is nested in another copy of the same
 	// component at the same version (a file moved within it, or matched under another path)
-	// folds into that copy instead of making one of its own.
+	// folds into that copy instead of making one of its own. The project root holds no copy
+	// this way: a top-level file of the release, or one whose layout does not line up, would
+	// otherwise fold every copy of that version, wherever it is vendored, into one.
 	slices.SortFunc(keys, func(a, b key) int {
 		return cmp.Or(cmp.Compare(a.purl, b.purl), cmp.Compare(a.version, b.version),
 			cmp.Compare(depth(a.root), depth(b.root)), cmp.Compare(a.root, b.root))
@@ -162,7 +170,7 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 	for _, k := range keys {
 		into := k
 		for _, r := range roots {
-			if r.purl == k.purl && r.version == k.version && within(k.root, r.root) {
+			if r.purl == k.purl && r.version == k.version && r.root != "." && within(k.root, r.root) {
 				into = r
 				break
 			}
@@ -173,7 +181,6 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 		merged[into] = append(merged[into], groups[k]...)
 	}
 
-	var out ScanInventory
 	for _, k := range roots {
 		files := merged[k]
 		slices.SortFunc(files, func(a, b InstanceFile) int {
@@ -205,9 +212,28 @@ func instanceRoot(projectPath, ossPath string) string {
 	return path.Dir(p)
 }
 
-// within reports whether dir is root or a directory below it.
+// within reports whether dir is root or a directory below it; root is not ".".
 func within(dir, root string) bool {
-	return root == "." || dir == root || strings.HasPrefix(dir, root+"/")
+	return dir == root || strings.HasPrefix(dir, root+"/")
+}
+
+// lacksMatchOrder reports whether the scan matched files without recording where each match stood
+// among its file's candidates. A v3 result always records it; a raw inventory from before
+// match_index does not.
+func lacksMatchOrder(inv sbom.Inventory) bool {
+	matched := false
+	for _, c := range inv.Components {
+		for _, e := range c.Evidence {
+			if e.MatchType != MatchFile && e.MatchType != MatchSnippet {
+				continue
+			}
+			if e.MatchIndex != nil {
+				return false
+			}
+			matched = true
+		}
+	}
+	return matched
 }
 
 func depth(dir string) int {
