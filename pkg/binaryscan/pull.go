@@ -33,8 +33,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -117,30 +119,41 @@ func CollectInput(ctx context.Context, input string, opts PullOptions) (col *Col
 		return col, localName(input), err
 	}
 	ref, explicit, qualified, parseErr := parseImageRef(input)
+	missing := notExist(statErr)
 	switch {
 	case parseErr != nil && explicit:
 		return nil, "", fmt.Errorf("binaryscan: %s: %w", input, parseErr)
-	case parseErr != nil:
+	case parseErr != nil, !explicit && !missing:
+		// A path that exists but cannot be read (EACCES, ENOTDIR) is not an image either.
 		return nil, "", fmt.Errorf("binaryscan: %w", statErr)
 	case !explicit && !qualified:
-		if errors.Is(statErr, fs.ErrNotExist) && !pathLike(input) {
+		if !pathLike(input) {
 			return nil, "", fmt.Errorf("binaryscan: %w (to scan an image, give its tag or digest, or write docker://%s)", statErr, input)
 		}
 		return nil, "", fmt.Errorf("binaryscan: %w", statErr)
 	}
 	col, err = pull(ctx, ref, opts)
 	if err != nil {
-		switch {
-		case explicit:
+		if explicit {
 			return nil, "", fmt.Errorf("binaryscan: %w", err)
-		case errors.Is(statErr, fs.ErrNotExist):
-			return nil, "", fmt.Errorf("binaryscan: %s: not a file or directory, and pulling it as an image failed: %w", input, err)
-		default:
-			return nil, "", fmt.Errorf("binaryscan: %s: %v, and pulling it as an image failed: %w", input, statErr, err)
 		}
+		return nil, "", fmt.Errorf("binaryscan: %s: not a file or directory, and pulling it as an image failed: %w", input, err)
 	}
 	return col, imageName(ref), nil
 }
+
+// notExist reports whether a stat error means no such path. On Windows the ':' of a tag or
+// digest can also make the name invalid, which says the same.
+func notExist(err error) bool {
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	var errno syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &errno) && errno == errorInvalidName
+}
+
+// errorInvalidName is Windows' ERROR_INVALID_NAME.
+const errorInvalidName = 123
 
 // parseImageRef parses input as an image reference, after an optional docker:// or oci://
 // prefix. explicit reports the prefix; qualified, that the input carries a tag or digest and is

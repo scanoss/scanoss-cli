@@ -369,6 +369,17 @@ func TestCollectInputDoesNotPullAPath(t *testing.T) {
 			t.Fatalf("%s: error = %v, want only the missing-path error", input, err)
 		}
 	}
+	// A path that cannot be stat'ed for another reason than its absence is not pulled either:
+	// build is a file, so build/app:1 fails with ENOTDIR.
+	if runtime.GOOS != "windows" {
+		if err := os.WriteFile("build", nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := CollectInput(context.Background(), "build/app:1", PullOptions{Transport: forbidden(t)})
+		if err == nil || strings.Contains(err.Error(), "pulling") {
+			t.Fatalf("build/app:1: error = %v, want the stat error alone", err)
+		}
+	}
 	for _, input := range []string{"busybox:1.36", "busybox@sha256:" + strings.Repeat("0", 64), "ghcr.io/owner/app:1", "localhost:5000/app:latest"} {
 		if _, explicit, qualified, err := parseImageRef(input); err != nil || explicit || !qualified {
 			t.Errorf("%s: explicit=%v qualified=%v err=%v, want a qualified reference", input, explicit, qualified, err)
