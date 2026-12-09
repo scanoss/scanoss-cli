@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.4] - 2026-12-09
+
+### Fixed
+
+- `vulnerabilities reach` (npm): an app that reaches `qs.parse` through express and body-parser
+  (`express.urlencoded()`, `bodyParser.urlencoded()`, `bodyParser()`) no longer reads qs
+  `unreachable`. A local keeps a known value when another path leaves it unknown, a computed
+  getter export resolves to what its factory returns, depd / `util.deprecate` wrappers resolve
+  to the wrapped function, foreign and whole re-exports are listed as exports, and an unresolved
+  call into a dependency reads `unknown` instead of `unreachable`. Links reach v0.61.0. npm
+  graphs are now `graph-algo-node-18`; a stored npm graph from an earlier version is stale and
+  is re-mined.
+
 ## [0.23.3] - 2026-12-09
 
 ### Fixed
