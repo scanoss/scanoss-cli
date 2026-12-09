@@ -1,0 +1,58 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-hrpp-h998-j3pp:
+    severity: HIGH
+    message: 'qs: qs vulnerable to Prototype Pollution'
+    purl: pkg:npm/qs
+    affected:
+      - introduced: 6.10.0
+        fixed: 6.10.3
+      - introduced: 6.9.0
+        fixed: 6.9.7
+      - introduced: 6.8.0
+        fixed: 6.8.3
+      - introduced: 6.7.0
+        fixed: 6.7.3
+      - introduced: 6.6.0
+        fixed: 6.6.1
+      - introduced: 6.5.0
+        fixed: 6.5.3
+      - introduced: 6.4.0
+        fixed: 6.4.1
+      - introduced: 6.3.0
+        fixed: 6.3.3
+      - introduced: "0"
+        fixed: 6.2.4
+    targets:
+      - function: qs/lib/parse.parseObject
+        role: root_cause
+        as_generated: qs/lib/parse.parseObjectRecursive
+        resolution: repaired
+      - function: qs/lib/parse.exports
+        role: trigger
+        as_generated: qs/lib/parse.exports
+        resolution: exact
+    vuln:
+      id: GHSA-hrpp-h998-j3pp
+      aliases:
+        - CVE-2022-24999
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2025-04-29T15:41:43Z"
+      fix_commits:
+        - ljharb/qs@4310742efbd8c03f6495f07906b45213da0a32ec
+        - ljharb/qs@727ef5d34605108acb3513f72d5435972ed15b68
+        - ljharb/qs@73205259936317b40f447c5cdb71c5b341848e1b
+      validated_against: pkg:npm/qs@6.10.1
+      partial: false
+      unvalidated: false
+      confidence: high
+      inputs:
+        - The parsed string (1st argument of qs.parse / the HTTP query string) must contain a `__proto__` key segment, e.g. `a[__proto__]=b&a[__proto__]&a[length]=100000000`. This is attacker-supplied remote input (query string), not a constant at the call site, so it cannot be gated statically; any untrusted input reaching qs.parse is potentially exploitable.
+        - 'Informational: parse options that build null-prototype accumulators (e.g. `plainObjects: true`) or otherwise avoid Object.prototype-backed targets mitigate the pollution, but by default (no options / allowPrototypes false) the vulnerable assignment path is taken. Not expressed as a gating condition because it would require negation.'
+      exploitability_summary: Any call to `qs.parse` (lib/parse.js module.exports) with a query string containing a `__proto__` bracket segment reaches parseObjectRecursive's unguarded `obj[cleanRoot] = ...` assignment and pollutes Object.prototype (or hangs the process via `a[length]=...`). Since the payload comes from remote request data rather than a constant argument, no gating condition can be statically evaluated; the vulnerability is effectively reachable from any user-controlled query-string parse.
+      judged: anthropic/claude-haiku-5.5@17c4dc2fcce3
+cards: []
