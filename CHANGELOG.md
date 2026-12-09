@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-09
+
 ### Added
 
 - `vulnerabilities reach --format json`: each call-chain frame now carries the call it makes into
