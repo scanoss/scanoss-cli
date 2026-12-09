@@ -62,6 +62,9 @@ type SourceOptions struct {
 	CargoHome string
 	// M2Repo is the local Maven repository (default: ~/.m2/repository).
 	M2Repo string
+	// Instances are the component copies in the project tree the scan results found
+	// (WithInstances): the source of a pkg:github dependency.
+	Instances []Instance
 }
 
 // Located is the source of a dependency found on this machine.
@@ -78,6 +81,9 @@ type Located struct {
 	Version          string
 	// Jar is the compiled artifact of a Java dependency, used to type the project's calls.
 	Jar string
+	// UpstreamPaths maps a file of a component copy, relative to Dir, to its path in the
+	// component's repository, as the scan matched it.
+	UpstreamPaths map[string]string
 }
 
 func (l Located) packageDir() callgraph.PackageDir {
@@ -91,6 +97,7 @@ func (l Located) packageDir() callgraph.PackageDir {
 //	Python the installed distributions (RECORD) of the project's or the active virtual environment
 //	Rust   Cargo's registry source cache, else the project's vendor/
 //	Maven  the -sources.jar beside the artifact in the local Maven repository
+//	GitHub the copy in the project tree the scan results found (C and C++)
 //
 // Nothing is downloaded and nothing is run, apart from reading go env GOMODCACHE.
 type Sources struct {
@@ -129,6 +136,8 @@ func (s *Sources) Locate(ctx context.Context, dep appreach.Dependency) (Located,
 		return s.locateCargo(name, dep.Version)
 	case "maven":
 		return s.locateMaven(name, dep.Version)
+	case "github":
+		return s.locateInstance(dep.Purl, dep.Version)
 	}
 	return Located{}, fmt.Errorf("%w: no source lookup for %s", ErrNoSource, purlType(dep.Purl))
 }

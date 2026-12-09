@@ -236,8 +236,9 @@ func mustAbs(t *testing.T, path string) string {
 	return abs
 }
 
-// --scan-results is read and its copies listed, but they are not analyzed yet: the verdicts are
-// the same with it as without. A file that is not a scan result fails the command.
+// --scan-results adds the C and C++ copies it finds; copies no card covers and that the scan lists
+// no advisory for add nothing, so a Python project's report is the same with it as without. A
+// file that is not a scan result fails the command.
 func TestVulnReachScanResults(t *testing.T) {
 	without, err := vulnReach(t, "pyproject", "--format", "json")
 	if err != nil {
@@ -259,5 +260,43 @@ func TestVulnReachScanResults(t *testing.T) {
 	}
 	if _, err := vulnReach(t, "pyproject", "--scan-results", filepath.Join(t.TempDir(), "missing.json")); err == nil {
 		t.Error("a missing file: no error")
+	}
+}
+
+// A C application vendoring lz4: with its scan results, the copy is analyzed and the decoder the
+// application calls is reachable; the zlib copy's advisory has no card.
+func TestVulnReachScanResultsNative(t *testing.T) {
+	native := filepath.Join(vulnReachFixtures, "native")
+	out := filepath.Join(t.TempDir(), "out")
+	_, _, err := runBare(t, "vulnerabilities", "reach", filepath.Join(native, "app"), "--rules-dir", filepath.Join(native, "cards"),
+		"--scan-results", filepath.Join(native, "app.scan.json"), "--format", "json", "--output", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Verdicts []engine.AdvisoryVerdict `json:"verdicts"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, v := range report.Verdicts {
+		got[v.Purl+" "+v.Advisory] = string(v.Verdict) + " " + v.Reason
+	}
+	want := map[string]string{
+		"pkg:github/lz4/lz4 CVE-2021-3520":      "reachable ",
+		"pkg:github/madler/zlib CVE-2022-37434": "not_analyzed no_card",
+	}
+	if len(got) != len(want) {
+		t.Errorf("verdicts = %v, want %v", got, want)
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("%s: %q, want %q", k, got[k], w)
+		}
 	}
 }

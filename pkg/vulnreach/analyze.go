@@ -65,6 +65,11 @@ type Options struct {
 	// what keeps the stitch correct. Unpinned dependencies are still answered. An empty, non-nil
 	// set answers none of the closure.
 	Only map[string]bool
+	// KnownAdvisories are the advisory ids known to affect the component copies of the native
+	// group, by "purl@version": from the scan results, and in online mode from the SCANOSS
+	// vulnerabilities API. One no card covers is reported not_analyzed (no_card). The other
+	// groups do not read them.
+	KnownAdvisories map[string][]string
 }
 
 // GraphStatus says whether a dependency the analysis needed has a call graph. A dependency
@@ -191,27 +196,36 @@ func restrictCards(cards *engine.CardSet, only map[string]bool) *engine.CardSet 
 // analyzeGroup runs the engine over the dependencies of one ecosystem and adds its verdicts.
 func analyzeGroup(ctx context.Context, report *Report, root, eco string, deps []appreach.Dependency, sources *Sources, opts Options) error {
 	deps = normalizeGroup(deps)
+	var known map[string][]string
+	if eco == EcosystemNative {
+		known = opts.KnownAdvisories
+	}
 	if opts.Only != nil {
 		opts.Cards = restrictCards(opts.Cards, opts.Only)
-		if len(opts.Cards.Cards) == 0 {
+		known = restrictKnown(known, opts.Only)
+		if len(opts.Cards.Cards) == 0 && len(known) == 0 {
 			return nil
 		}
 	}
 	candidates := Select(deps, opts.Cards)
 	in := engine.Input{Dependencies: deps, Cards: opts.Cards, MaxChains: opts.MaxChains,
 		CallSites: &gf.GraphFragmentExport{SchemaVersion: gf.SchemaVersion}}
+	var located map[engine.ComponentKey]Located
 	if need := GraphsNeeded(deps, candidates); len(need) > 0 && eco != "" {
-		fragments, callSites, statuses, err := buildFragments(ctx, root, eco, deps, need, sources, opts)
+		fragments, callSites, statuses, found, err := buildFragments(ctx, root, eco, deps, need, sources, opts)
 		if err != nil {
 			return err
 		}
-		in.Fragments, in.CallSites = fragments, callSites
+		in.Fragments, in.CallSites, located = fragments, callSites, found
 		report.Graphs = append(report.Graphs, statuses...)
 	} else if len(need) > 0 {
 		for _, p := range need {
 			d := depByPurl(deps, p)
 			report.Graphs = append(report.Graphs, GraphStatus{Purl: d.Purl, Version: d.Version, Reason: "no call graph for this ecosystem"})
 		}
+	}
+	if eco == EcosystemNative {
+		nativeInput(&in, root, located, known)
 	}
 	out, err := engine.Analyze(ctx, in)
 	if err != nil {
@@ -220,6 +234,20 @@ func analyzeGroup(ctx context.Context, report *Report, root, eco string, deps []
 	report.Verdicts = append(report.Verdicts, out.Verdicts...)
 	report.NotAffectedVersion = append(report.NotAffectedVersion, out.NotAffectedVersion...)
 	return nil
+}
+
+// restrictKnown keeps the known advisories of the packages of only.
+func restrictKnown(known map[string][]string, only map[string]bool) map[string][]string {
+	var out map[string][]string
+	for key, ids := range known {
+		if i := strings.LastIndex(key, "@"); i > 0 && only[key[:i]] {
+			if out == nil {
+				out = map[string][]string{}
+			}
+			out[key] = ids
+		}
+	}
+	return out
 }
 
 func depByPurl(deps []appreach.Dependency, purl string) appreach.Dependency {
@@ -239,8 +267,8 @@ type located struct {
 }
 
 // buildFragments builds the graph of every dependency in need that has a source, and the
-// project's call sites into them.
-func buildFragments(ctx context.Context, root, eco string, deps []appreach.Dependency, need []string, sources *Sources, opts Options) (map[engine.ComponentKey]engine.Fragment, *gf.GraphFragmentExport, []GraphStatus, error) {
+// project's call sites into them. It also returns where each dependency with a graph was found.
+func buildFragments(ctx context.Context, root, eco string, deps []appreach.Dependency, need []string, sources *Sources, opts Options) (map[engine.ComponentKey]engine.Fragment, *gf.GraphFragmentExport, []GraphStatus, map[engine.ComponentKey]Located, error) {
 	found := make([]located, len(need))
 	for i, p := range need {
 		d := depByPurl(deps, p)
@@ -252,6 +280,7 @@ func buildFragments(ctx context.Context, root, eco string, deps []appreach.Depen
 	}
 
 	fragments := map[engine.ComponentKey]engine.Fragment{}
+	located := map[engine.ComponentKey]Located{}
 	statuses := make([]GraphStatus, len(found))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -277,12 +306,20 @@ func buildFragments(ctx context.Context, root, eco string, deps []appreach.Depen
 				return
 			}
 			fragments[key] = frag
+			located[key] = found[i].src
 			statuses[i].Graph = true
 		}()
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
+	}
+	if eco == EcosystemNative {
+		callSites, err := nativeProjectCallSites(root, sources, opts.IncludeTests)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		return fragments, callSites, statuses, located, nil
 	}
 
 	var withSource []Located
@@ -293,9 +330,9 @@ func buildFragments(ctx context.Context, root, eco string, deps []appreach.Depen
 	}
 	callSites, err := projectCallSites(root, eco, withSource, opts.IncludeTests)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return fragments, callSites, statuses, nil
+	return fragments, callSites, statuses, located, nil
 }
 
 // dependencyFragment is the graph fragment of one dependency, built from its source. The
@@ -303,6 +340,13 @@ func buildFragments(ctx context.Context, root, eco string, deps []appreach.Depen
 // graph: a versioned package is read as a dependency of the project instead (its re-exports
 // and wildcard imports are not resolved), so its fragment would differ from the stored one.
 func dependencyFragment(eco string, key engine.ComponentKey, src Located, includeTests bool) (engine.Fragment, error) {
+	if eco == EcosystemNative {
+		export, err := nativeExport(src.Dir, src.ImportPath, src.IncludeFiles, includeTests)
+		if err != nil {
+			return engine.Fragment{}, err
+		}
+		return export.ToFragment(key), nil
+	}
 	pkg := src.packageDir()
 	pkg.Version = ""
 	graph, err := buildGraph(eco, src.Dir, []callgraph.PackageDir{pkg}, nil, nil, includeTests)

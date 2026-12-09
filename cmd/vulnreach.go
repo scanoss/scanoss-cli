@@ -68,7 +68,11 @@ Verdicts (CycloneDX VEX state in parentheses):
 Dependency sources are read from: node_modules (npm), the Go module cache or vendor/, the
 project's virtual environment or --python-packages (Python), Cargo's registry source or vendor/
 (Rust), and -sources.jar files of the local Maven repository (Java). A dependency whose source
-is missing is unknown. A Python project without a lockfile takes the rest of its closure from
+is missing is unknown. C and C++ components come from --scan-results: the pkg:github components a
+SCANOSS scan matched by whole files in the project tree (e.g. lz4 vendored under third_party/lz4),
+at the version the scan gave. Each copy is a component of its own, the project is its tree without
+the copies, and calls link by symbol name. They are always analyzed on this machine, also with
+--offline=false. A copy seen only in snippets is not analyzed. A Python project without a lockfile takes the rest of its closure from
 its virtual environment: what the declared distributions require there, at the installed
 versions. An npm project without a lockfile is read from node_modules/.package-lock.json. Only resolved members and exactly pinned versions are analyzed; a declared range
 nothing resolves is listed as not analyzed.
@@ -117,7 +121,7 @@ func init() {
 	fs.StringSlice("python-packages", nil, "Virtual environments or site-packages directories to read installed Python distributions from")
 	fs.Bool("include-tests", false, "Also read test files, of the project and of its dependencies")
 	fs.StringSlice("toolchain", nil, toolchainFlagHelp)
-	fs.String("scan-results", "", "SCANOSS scan result of the project (v3 JSON, or scan --format raw): the components copied into its tree, by file match. Read and listed; not analyzed yet")
+	fs.String("scan-results", "", "SCANOSS scan result of the project (v3 JSON, or scan --format raw): the C and C++ components (pkg:github) copied into its tree, by file match, are analyzed on this machine")
 }
 
 func runVulnReach(cmd *cobra.Command, args []string) error {
@@ -158,8 +162,9 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("path is not a directory: %s", args[0])
 	}
 
+	var scan vulnreach.ScanInventory
 	if scanResults != "" {
-		if err := listScanInstances(scanResults); err != nil {
+		if scan, err = readScanInstances(scanResults); err != nil {
 			return err
 		}
 	}
@@ -195,11 +200,15 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	}
 	sources := vulnreach.SourceOptions{PythonDirs: pythonDirs}
 	closure = vulnreach.CompleteFromInstalled(root, closure, sources)
+	closure, sources.Instances = vulnreach.WithInstances(closure, scan.Instances)
 	infof("Dependencies resolved: %d (not analyzed: %d)", len(closure.Dependencies), len(closure.Skipped))
+	if len(sources.Instances) > 0 {
+		infof("C and C++ components copied into the tree, analyzed on this machine: %d", len(sources.Instances))
+	}
 
 	ctx, cancel := createCancellableContext()
 	defer cancel()
-	analysis := vulnreach.Options{Cards: cards, MaxChains: maxChains, IncludeTests: includeTests, Sources: sources}
+	analysis := vulnreach.Options{Cards: cards, MaxChains: maxChains, IncludeTests: includeTests, Sources: sources, KnownAdvisories: scan.Advisories}
 	var report *vulnreach.Report
 	if offline {
 		report, err = vulnreach.Analyze(ctx, root, closure, analysis)
@@ -258,16 +267,16 @@ func resolveClosure(cmd *cobra.Command, root string) (vulnreach.Closure, error) 
 	return vulnreach.ClosureOf(inv), nil
 }
 
-// listScanInstances reads the scan result and reports the component copies it finds in the
-// project tree. They are not analyzed yet: the verdicts are those of the dependency files alone.
-func listScanInstances(file string) error {
+// readScanInstances reads the scan result and reports the component copies it finds in the
+// project tree. The pkg:github ones are analyzed as C and C++ components (the native group).
+func readScanInstances(file string) (vulnreach.ScanInventory, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return fmt.Errorf("--scan-results: %w", err)
+		return vulnreach.ScanInventory{}, fmt.Errorf("--scan-results: %w", err)
 	}
 	inv, err := vulnreach.ReadScanResults(data)
 	if err != nil {
-		return fmt.Errorf("--scan-results %s: %w", file, err)
+		return vulnreach.ScanInventory{}, fmt.Errorf("--scan-results %s: %w", file, err)
 	}
 	scan := vulnreach.InstancesOf(inv)
 	infof("Components copied into the project (scan results): %d, flagged: %d", len(scan.Instances), len(scan.Flagged))
@@ -280,5 +289,5 @@ func listScanInstances(file string) error {
 	for _, f := range scan.Flagged {
 		slog.Debug("component flagged", "purl", f.Purl, "version", f.Version, "reason", f.Reason, "files", len(f.Files))
 	}
-	return nil
+	return scan, nil
 }

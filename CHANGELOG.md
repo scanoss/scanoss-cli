@@ -14,7 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project tree: one copy per purl, version and directory, from each file's primary match, rooted
   where the matched path inside the component starts (e.g. `third_party/lz4`). A component seen
   only in snippets, or without a version, is flagged instead. The copies are listed (`--verbose`
-  shows each), not analyzed yet: verdicts are unchanged.
+  shows each).
+- `vulnerabilities reach` analyzes the C and C++ components `--scan-results` finds copied into the
+  project tree (`pkg:github` purls, the new native group): the project is parsed without the
+  copies' files, each copy is a component built from its matched files with the C and C++ parsers,
+  and the stitch links calls to it by symbol name, through one level of function-like macros, with
+  card targets matched against the files' upstream paths (`oss_file_path`). The copies stay on this
+  machine in online mode. An advisory the scan results (raw) or the vulnerabilities API list for a
+  copy with no card is `not_analyzed` (`no_card`); a version outside the card's classified
+  versions is `unknown` (`affected_range_unknown`) unless reached; a copy whose files are not in the
+  tree is `unknown` (`dependency_without_graph`). Other ecosystems and their output are unchanged.
+
+### Changed
+
+- reach v0.68.0: the C/C++ native link pass (symbol names, macros, address-taken functions, C++
+  usings, overloads, virtual dispatch and destructors), upstream path matching, and the Node, Go
+  and standard library precision fixes.
 
 ## [0.25.0] - 2026-12-09
 
