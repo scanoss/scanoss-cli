@@ -235,3 +235,29 @@ func mustAbs(t *testing.T, path string) string {
 	}
 	return abs
 }
+
+// --scan-results is read and its copies listed, but they are not analyzed yet: the verdicts are
+// the same with it as without. A file that is not a scan result fails the command.
+func TestVulnReachScanResults(t *testing.T) {
+	without, err := vulnReach(t, "pyproject", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, err := vulnReach(t, "pyproject", "--format", "json", "--scan-results", filepath.Join(vulnReachFixtures, "scanresults", "vendored-lz4.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if with != without {
+		t.Errorf("--scan-results changed the report:\nwith:\n%s\nwithout:\n%s", with, without)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"hello": 1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vulnReach(t, "pyproject", "--scan-results", bad); err == nil || !strings.Contains(err.Error(), "--scan-results") {
+		t.Errorf("a file that is not a scan result: %v, want a --scan-results error", err)
+	}
+	if _, err := vulnReach(t, "pyproject", "--scan-results", filepath.Join(t.TempDir(), "missing.json")); err == nil {
+		t.Error("a missing file: no error")
+	}
+}

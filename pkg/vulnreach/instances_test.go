@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+/*
+ * Copyright (c) 2026, SCANOSS
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package vulnreach
+
+import (
+	"os"
+	"reflect"
+	"testing"
+
+	"github.com/scanoss/scanoss.go/pkg/sbom"
+)
+
+const vendoredLZ4 = "testdata/scanresults/vendored-lz4.json"
+
+func readInstances(t *testing.T, data []byte) ScanInventory {
+	t.Helper()
+	inv, err := ReadScanResults(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return InstancesOf(inv)
+}
+
+// lz4 vendored under third_party/lz4, with one modified file, is one copy rooted there at the
+// scan's version. A fork that redistributes lz4.c is a later candidate of that file and is not a
+// copy; zlib, seen only in snippets of another file, is flagged.
+func TestInstancesVendoredLZ4(t *testing.T) {
+	data, err := os.ReadFile(vendoredLZ4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readInstances(t, data)
+	want := ScanInventory{
+		Instances: []Instance{{
+			Purl: "pkg:github/lz4/lz4", Version: "v1.9.3", Root: "third_party/lz4",
+			Files: []InstanceFile{
+				{Path: "third_party/lz4/lib/lz4.c", OssPath: "lib/lz4.c", MatchType: MatchFile},
+				{Path: "third_party/lz4/lib/lz4.h", OssPath: "lib/lz4.h", MatchType: MatchFile},
+				{Path: "third_party/lz4/lib/lz4hc.c", OssPath: "lib/lz4hc.c", MatchType: MatchSnippet},
+			},
+			MatchKinds: []string{MatchFile, MatchSnippet},
+		}},
+		Flagged: []FlaggedComponent{{
+			Purl: "pkg:github/madler/zlib", Version: "v1.2.11", Reason: FlagSnippetOnly,
+			Files: []InstanceFile{{Path: "src/inflate_copy.c", OssPath: "inflate.c", MatchType: MatchSnippet}},
+		}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("instances:\n got %+v\nwant %+v", got, want)
+	}
+
+	// The same scan through `scan --format raw` gives the same instances.
+	inv, _ := ReadScanResults(data)
+	raw, err := sbom.NewRawDocument(inv, sbom.RawMetadata{Tool: "test"}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fromRaw := readInstances(t, []byte(raw)); !reflect.DeepEqual(fromRaw, want) {
+		t.Errorf("from the raw inventory:\n got %+v\nwant %+v", fromRaw, want)
+	}
+	// And so does the scan envelope that wraps the result.
+	env := `{"scan_id": "x", "status": "completed", "result": ` + string(data) + `}`
+	if fromEnv := readInstances(t, []byte(env)); !reflect.DeepEqual(fromEnv, want) {
+		t.Errorf("from the scan envelope:\n got %+v\nwant %+v", fromEnv, want)
+	}
+}
+
+// Two versions of one component vendored side by side are two copies, each at its own root; a
+// file of a copy matched under another layout folds into the copy it sits in.
+func TestInstancesSeparateVersions(t *testing.T) {
+	got := readInstances(t, []byte(`{
+	  "files": [
+	    {"path": "vendor/lz4-old/lib/lz4.c", "match_type": "file", "matches": [{"url_hash": "old", "oss_file_path": "lib/lz4.c"}]},
+	    {"path": "vendor/lz4-old/lib/xxhash.c", "match_type": "file", "matches": [{"url_hash": "old", "oss_file_path": "xxhash.c"}]},
+	    {"path": "vendor/lz4/lib/lz4.c", "match_type": "file", "matches": [{"url_hash": "new", "oss_file_path": "lib/lz4.c"}]}
+	  ],
+	  "components": {
+	    "old": {"purls": ["pkg:github/lz4/lz4"], "version": "v1.8.0"},
+	    "new": {"purls": ["pkg:github/lz4/lz4"], "version": "v1.9.4"}
+	  }
+	}`))
+	type copyOf struct{ version, root string }
+	var copies []copyOf
+	for _, in := range got.Instances {
+		copies = append(copies, copyOf{in.Version, in.Root})
+	}
+	want := []copyOf{{"v1.8.0", "vendor/lz4-old"}, {"v1.9.4", "vendor/lz4"}}
+	if !reflect.DeepEqual(copies, want) || len(got.Flagged) != 0 {
+		t.Fatalf("copies %+v, flagged %+v; want %+v", copies, got.Flagged, want)
+	}
+	if n := len(got.Instances[0].Files); n != 2 {
+		t.Errorf("vendor/lz4-old holds %d files, want 2", n)
+	}
+}
+
+// The same version vendored in two places is two copies; a copy that is the project itself is
+// rooted at ".", and does not swallow the copies vendored below it; a file match without a
+// version cannot be matched to advisories and is flagged.
+func TestInstancesRootsAndVersions(t *testing.T) {
+	got := readInstances(t, []byte(`{
+	  "files": [
+	    {"path": "a/zlib/inflate.c", "match_type": "file", "matches": [{"url_hash": "z", "oss_file_path": "inflate.c"}]},
+	    {"path": "b/deps/zlib/inflate.c", "match_type": "file", "matches": [{"url_hash": "z", "oss_file_path": "inflate.c"}]},
+	    {"path": "lib/foo.c", "match_type": "file", "matches": [{"url_hash": "self", "oss_file_path": "lib/foo.c"}]},
+	    {"path": "zconf.h", "match_type": "file", "matches": [{"url_hash": "z", "oss_file_path": "zconf.h"}]},
+	    {"path": "x/y.c", "match_type": "file", "matches": [{"url_hash": "nov", "oss_file_path": "y.c"}]}
+	  ],
+	  "components": {
+	    "z": {"purls": ["pkg:github/madler/zlib"], "version": "v1.3"},
+	    "self": {"purls": ["pkg:github/acme/foo"], "version": "2.0"},
+	    "nov": {"purls": ["pkg:github/acme/noversion"]}
+	  }
+	}`))
+	var roots []string
+	for _, in := range got.Instances {
+		roots = append(roots, in.Purl+" "+in.Root)
+	}
+	want := []string{"pkg:github/acme/foo .", "pkg:github/madler/zlib .", "pkg:github/madler/zlib a/zlib", "pkg:github/madler/zlib b/deps/zlib"}
+	if !reflect.DeepEqual(roots, want) {
+		t.Errorf("roots %q, want %q", roots, want)
+	}
+	if len(got.Flagged) != 1 || got.Flagged[0].Reason != FlagNoVersion || got.Flagged[0].Purl != "pkg:github/acme/noversion" {
+		t.Errorf("flagged %+v, want acme/noversion: %s", got.Flagged, FlagNoVersion)
+	}
+}
+
+// A raw inventory written before match_index cannot tell a file's origin from the forks that
+// redistribute it: every candidate is taken, and the inventory says so.
+func TestInstancesWithoutMatchOrder(t *testing.T) {
+	data, err := os.ReadFile(vendoredLZ4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := ReadScanResults(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if InstancesOf(inv).NoMatchOrder {
+		t.Fatal("a v3 result records the match order")
+	}
+	for i := range inv.Components {
+		for j := range inv.Components[i].Evidence {
+			inv.Components[i].Evidence[j].MatchIndex = nil
+		}
+	}
+	got := InstancesOf(inv)
+	if !got.NoMatchOrder || len(got.Instances) != 2 {
+		t.Errorf("without match order: NoMatchOrder %v, %d instances; want true and 2 (lz4 and its fork)", got.NoMatchOrder, len(got.Instances))
+	}
+}
+
+func TestReadScanResultsRejects(t *testing.T) {
+	for _, in := range []string{`not json`, `{"hello": 1}`, `{"status": "failed", "result": null}`} {
+		if _, err := ReadScanResults([]byte(in)); err == nil {
+			t.Errorf("%s: no error", in)
+		}
+	}
+}
+
+func TestInstanceRoot(t *testing.T) {
+	for _, c := range []struct{ project, oss, want string }{
+		{"third_party/lz4/lib/lz4.c", "lib/lz4.c", "third_party/lz4"},
+		{"./third_party/lz4/lib/lz4.c", "/lib/lz4.c", "third_party/lz4"},
+		{"lib/lz4.c", "lib/lz4.c", "."},
+		{"src/lz4.c", "lib/lz4.c", "src"},
+		{"src/mylz4.c", "lz4.c", "src"},
+		{"lz4.c", "", "."},
+	} {
+		if got := instanceRoot(c.project, c.oss); got != c.want {
+			t.Errorf("instanceRoot(%q, %q) = %q, want %q", c.project, c.oss, got, c.want)
+		}
+	}
+}
