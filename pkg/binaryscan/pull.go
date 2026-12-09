@@ -80,6 +80,9 @@ type PullOptions struct {
 	// Transport carries the registry requests (proxy and TLS settings); nil is Go's default
 	// transport, which honours HTTP_PROXY, HTTPS_PROXY and NO_PROXY.
 	Transport http.RoundTripper
+	// NewTransport, when Transport is nil, builds the transport once a pull starts, so that
+	// settings only a pull needs (a CA file) are not read for a local input.
+	NewTransport func() (http.RoundTripper, error)
 	// Keychain gives the registry credentials; nil is authn.DefaultKeychain, the user's
 	// Docker config and credential helpers.
 	Keychain authn.Keychain
@@ -286,7 +289,15 @@ func fetchImage(ctx context.Context, ref name.Reference, want v1.Platform, opts 
 		remote.WithAuthFromKeychain(keychain),
 		remote.WithUserAgent(scanoss.UserAgent("")),
 	}
-	ropts = append(ropts, remote.WithTransport(withResponseHeaderTimeout(opts.Transport)))
+	transport := opts.Transport
+	if transport == nil && opts.NewTransport != nil {
+		t, err := opts.NewTransport()
+		if err != nil {
+			return nil, err
+		}
+		transport = t
+	}
+	ropts = append(ropts, remote.WithTransport(withResponseHeaderTimeout(transport)))
 	desc, err := remote.Get(ref, ropts...)
 	if err != nil {
 		return nil, err

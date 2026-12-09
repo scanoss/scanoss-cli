@@ -260,3 +260,34 @@ func TestBinaryScanRegistryKeepsTLSVerification(t *testing.T) {
 		t.Fatalf("--ca-cert did not reach the registry transport: %v", err)
 	}
 }
+
+// A local input never reads the CA file the registry transport would use: under
+// --ignore-cert-errors a missing one keeps being ignored, as apiConfig promises.
+func TestBinaryScanLocalInputDoesNotReadTheCA(t *testing.T) {
+	tiny, err := os.ReadFile(filepath.Join("..", "pkg", "binaryscan", "testdata", "tiny"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "tiny")
+	if err := os.WriteFile(bin, tiny, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"artifacts":[]}`))
+	}))
+	defer api.Close()
+
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SilenceUsage = true
+	rootCmd.SilenceErrors = true
+	t.Cleanup(func() {
+		_ = binaryCmd.PersistentFlags().Set("ignore-cert-errors", "false")
+		_ = binaryCmd.PersistentFlags().Set("ca-cert", "")
+	})
+	missing := filepath.Join(t.TempDir(), "missing-ca.pem")
+	rootCmd.SetArgs([]string{"binary", "scan", bin, "--api-url", api.URL, "--api-key", "k", "--ignore-cert-errors", "--ca-cert", missing, "--output", filepath.Join(t.TempDir(), "out")})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("a local scan read the CA file: %v", err)
+	}
+}

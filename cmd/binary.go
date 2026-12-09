@@ -24,6 +24,7 @@
 package cmd
 
 import (
+	"net/http"
 	"time"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -138,11 +139,7 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 
 	ctx, cancel := createCancellableContext()
 	defer cancel()
-	pull, err := pullOptions(cmd, platform)
-	if err != nil {
-		return err
-	}
-	col, project, err := binaryscan.CollectInput(ctx, args[0], pull)
+	col, project, err := binaryscan.CollectInput(ctx, args[0], pullOptions(cmd, platform))
 	if err != nil {
 		return err
 	}
@@ -169,26 +166,30 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 // image's registry, with the user's registry credentials. --ignore-cert-errors is not either:
 // it is a choice about the SCANOSS endpoint, and it must not send registry credentials to an
 // unverified server or let one substitute the image that is scanned.
-func pullOptions(cmd *cobra.Command, platform v1.Platform) (binaryscan.PullOptions, error) {
-	// Resolved again rather than taken from apiConfig, which drops the CA file when
-	// --ignore-cert-errors is set: the registry keeps verifying, so it still needs the CA.
-	transport, err := cliconfig.ResolveTransport(cmd.Flags())
-	if err != nil {
-		return binaryscan.PullOptions{}, err
-	}
-	hc, err := scanoss.NewHTTPClient(scanoss.Config{Proxy: transport.Proxy, CACertFile: transport.CACertFile})
-	if err != nil {
-		return binaryscan.PullOptions{}, err
-	}
+func pullOptions(cmd *cobra.Command, platform v1.Platform) binaryscan.PullOptions {
 	insecure, _ := cmd.Flags().GetBool("ignore-cert-errors")
 	return binaryscan.PullOptions{
-		Platform:  platform,
-		Transport: hc.Transport, // nil without proxy or CA settings: Go's default transport
+		Platform: platform,
+		// Built only when a pull starts: a local input never reads the CA file, which
+		// apiConfig leaves unread under --ignore-cert-errors.
+		NewTransport: func() (http.RoundTripper, error) {
+			// Resolved again rather than taken from apiConfig, which drops the CA file when
+			// --ignore-cert-errors is set: the registry keeps verifying, so it still needs it.
+			transport, err := cliconfig.ResolveTransport(cmd.Flags())
+			if err != nil {
+				return nil, err
+			}
+			hc, err := scanoss.NewHTTPClient(scanoss.Config{Proxy: transport.Proxy, CACertFile: transport.CACertFile})
+			if err != nil {
+				return nil, err
+			}
+			return hc.Transport, nil // nil without proxy or CA: go-containerregistry's default
+		},
 		OnPull: func(ref, platform string) {
 			if insecure {
-				warnf("--ignore-cert-errors applies to the SCANOSS API only; the registry's certificate is verified (use --ca-cert to trust another CA)")
+				warnf("--ignore-cert-errors applies to the SCANOSS API only; the registry's certificate is verified against the system pool and --ca-cert")
 			}
 			infof("Pulling %s (%s) from its registry", ref, platform)
 		},
-	}, nil
+	}
 }
