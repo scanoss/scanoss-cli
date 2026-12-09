@@ -24,13 +24,16 @@
 package cmd
 
 import (
-	"path/filepath"
+	"net/http"
 	"time"
 
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/spf13/cobra"
 
+	"github.com/scanoss/scanoss.go/internal/cliconfig"
 	"github.com/scanoss/scanoss.go/internal/output"
 	"github.com/scanoss/scanoss.go/pkg/binaryscan"
+	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
 // binaryTimeout bounds one identification request, body transfer included: the hashes of a
@@ -48,13 +51,24 @@ Operations are subcommands:
 }
 
 var binaryScanCmd = &cobra.Command{
-	Use:   "scan <file|dir|image.tar>",
+	Use:   "scan <file|dir|image.tar|image-ref>",
 	Short: "Identify the components in ELF binaries",
 	Long: `The binary scan command identifies the open source components inside ELF binaries.
 
-The input is an ELF file, a directory (searched recursively), or a container image tarball
-(a .tar written by 'docker save'; its layers are applied and the files of the final filesystem
-are scanned). Files that are not ELF are skipped.
+The input is an ELF file, a directory (searched recursively), a container image tarball
+(a .tar written by 'docker save'), or a container image reference pulled from its registry
+(nginx:1.27, ghcr.io/owner/image:tag, docker://nginx:latest, oci://registry/repo@sha256:...).
+Of an image, the layers are applied and the files of the final filesystem are scanned. Files
+that are not ELF are skipped.
+
+An existing local path always wins. An argument is pulled only when no file or directory has
+that name and it is plainly an image: a docker:// or oci:// prefix, or a tag or digest. Any
+other argument is a path and is never pulled: write docker://nginx or nginx:latest, not nginx.
+The pull goes to the image's registry, never to the SCANOSS API, with the credentials of your
+Docker config and credential helpers ('docker login'); --proxy and --ca-cert apply to it too,
+--ignore-cert-errors does not. For a multi-platform image, --platform picks the image
+(default linux/amd64, the platform whose code binary scan signs). Nothing about the image is
+sent anywhere but its hashes, to the SCANOSS API.
 
 Each ELF file is reduced on this machine to hashes: code signatures of its functions, hashes
 of its strings and of its constant tables. Only those hashes are sent to the SCANOSS API, in
@@ -78,7 +92,11 @@ Examples:
 
   # A container image, as a CycloneDX BOM
   docker save myapp:latest -o myapp.tar
-  scanoss-cli binary scan myapp.tar --format cyclonedx -o myapp-binaries.cdx.json`,
+  scanoss-cli binary scan myapp.tar --format cyclonedx -o myapp-binaries.cdx.json
+
+  # An image from a registry, not pulled locally
+  scanoss-cli binary scan ghcr.io/owner/image:tag
+  scanoss-cli binary scan docker://nginx:latest --platform linux/arm64`,
 	Args: cobra.ExactArgs(1),
 	RunE: runBinaryScan,
 }
@@ -90,6 +108,7 @@ func init() {
 	fs := binaryScanCmd.Flags()
 	fs.StringP("format", "f", binaryscan.FormatJSON, "Result output format: json, cyclonedx")
 	fs.Int("batch-size", binaryscan.DefaultBatchSize, "Most files identified in one API request")
+	fs.String("platform", binaryscan.DefaultPlatform, "Platform pulled from a multi-platform image reference (os/arch[/variant])")
 }
 
 func runBinaryScan(cmd *cobra.Command, args []string) error {
@@ -100,6 +119,11 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 	batchSize, _ := cmd.Flags().GetInt("batch-size")
 	if batchSize < 1 {
 		return usageError(cmd, "--batch-size must be at least 1")
+	}
+	platformFlag, _ := cmd.Flags().GetString("platform")
+	platform, err := binaryscan.ParsePlatform(platformFlag)
+	if err != nil {
+		return usageError(cmd, "invalid --platform %q (want os/arch[/variant], such as %s)", platformFlag, binaryscan.DefaultPlatform)
 	}
 	api, err := apiConfig(cmd)
 	if err != nil {
@@ -115,7 +139,7 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 
 	ctx, cancel := createCancellableContext()
 	defer cancel()
-	col, err := binaryscan.Collect(args[0])
+	col, project, err := binaryscan.CollectInput(ctx, args[0], pullOptions(cmd, platform))
 	if err != nil {
 		return err
 	}
@@ -123,10 +147,6 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 	report, err := binaryscan.Identify(ctx, client, col, batchSize)
 	if err != nil {
 		return err
-	}
-	project := args[0]
-	if abs, err := filepath.Abs(args[0]); err == nil {
-		project = filepath.Base(abs)
 	}
 	out, err := binaryscan.Render(report, format, project)
 	if err != nil {
@@ -139,4 +159,37 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 	}
 	defer func() { _ = w.Close() }()
 	return w.Write(out + "\n")
+}
+
+// pullOptions are the registry settings of an image reference: the platform, and the proxy
+// and CA of the API transport. The API URL and key are not part of them: the pull goes to the
+// image's registry, with the user's registry credentials. --ignore-cert-errors is not either:
+// it is a choice about the SCANOSS endpoint, and it must not send registry credentials to an
+// unverified server or let one substitute the image that is scanned.
+func pullOptions(cmd *cobra.Command, platform v1.Platform) binaryscan.PullOptions {
+	insecure, _ := cmd.Flags().GetBool("ignore-cert-errors")
+	return binaryscan.PullOptions{
+		Platform: platform,
+		// Built only when a pull starts: a local input never reads the CA file, which
+		// apiConfig leaves unread under --ignore-cert-errors.
+		NewTransport: func() (http.RoundTripper, error) {
+			// Resolved again rather than taken from apiConfig, which drops the CA file when
+			// --ignore-cert-errors is set: the registry keeps verifying, so it still needs it.
+			transport, err := cliconfig.ResolveTransport(cmd.Flags())
+			if err != nil {
+				return nil, err
+			}
+			hc, err := scanoss.NewHTTPClient(scanoss.Config{Proxy: transport.Proxy, CACertFile: transport.CACertFile})
+			if err != nil {
+				return nil, err
+			}
+			return hc.Transport, nil // nil without proxy or CA: go-containerregistry's default
+		},
+		OnPull: func(ref, platform string) {
+			if insecure {
+				warnf("--ignore-cert-errors applies to the SCANOSS API only; the registry's certificate is verified against the system pool and --ca-cert")
+			}
+			infof("Pulling %s (%s) from its registry", ref, platform)
+		},
+	}
 }

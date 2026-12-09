@@ -24,7 +24,7 @@
 // Package binaryscan identifies the open source components inside compiled binaries.
 //
 // The client side is local: it reads ELF executables (a file, a directory tree, or the final
-// filesystem of a container image tarball) and reduces each to hashes with the public
+// filesystem of a container image tarball or of an image pulled from its registry) and reduces each to hashes with the public
 // github.com/scanoss/binscan library: code signatures of its functions, hashes of its strings
 // and of its constant tables. Only those hashes are sent to the SCANOSS API, which answers
 // with the components and versions that hold them. No string and no byte of a binary leaves
@@ -207,10 +207,15 @@ func (c *Collection) readImage(tarball string) error {
 	if err != nil {
 		return fmt.Errorf("binaryscan: read image %s: %w", tarball, err)
 	}
+	c.addImage(img)
+	return nil
+}
+
+// addImage fingerprints the files of the image's final filesystem.
+func (c *Collection) addImage(img *container.Image) {
 	for _, p := range img.Paths() {
 		c.add(strings.TrimPrefix(p, "/"), img.Files[p].Data)
 	}
-	return nil
 }
 
 // add fingerprints data under id, or counts it as skipped when it is not an ELF file.

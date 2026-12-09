@@ -105,7 +105,7 @@ Stdout stays reserved for results, so logs never corrupt `--output` or piped JSO
 |---------|---------|
 | `scan <path>` | Fingerprint a folder/file, scan against the SCANOSS v3 API, and output results (`--format raw`/`spdx`/`cyclonedx`; opt into dependency/vuln/license/crypto/geo/ai layers with `--include`; opt into flagging likely false-positive snippet matches with `--classify-snippets`). |
 | `ai-usage <path>` | Report where source code uses AI (models and providers, unsafe model loads, LLM output reaching a shell/eval/SQL, MCP servers with their vulnerability verdict), as `raw` or a CycloneDX AIBOM. |
-| `binary scan <file\|dir\|image.tar>` | Identify the open source components inside ELF binaries, directories of them or container images: the files are fingerprinted on this machine and only hashes are sent to the SCANOSS API; JSON or CycloneDX. |
+| `binary scan <file\|dir\|image.tar\|image-ref>` | Identify the open source components inside ELF binaries, directories of them or container images (a `docker save` tarball, or a reference pulled from its registry): the files are fingerprinted on this machine and only hashes are sent to the SCANOSS API; JSON or CycloneDX. |
 | `vulnerabilities reach <path>` | Decide whether the project reaches the vulnerable code of each advisory that affects a dependency, on this machine from vulnerability cards (a local directory or the API's ruleset) or, with `--offline=false`, asking the SCANOSS API first; table, JSON or CycloneDX VEX. |
 | `scan wfp <wfp>` | Scan a pre-generated WFP file (no fingerprinting). |
 | `wfp <path>` | Generate WFP fingerprints only (no upload). |
