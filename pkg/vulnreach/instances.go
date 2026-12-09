@@ -90,6 +90,9 @@ type ScanInventory struct {
 	// before match_index existed), so every candidate of a file was taken as where it came from,
 	// and forks or mirrors of a copy may be listed as copies of their own.
 	NoMatchOrder bool
+	// Advisories are the advisory ids the scan results list for each copy, by "purl@version"
+	// (a raw inventory carries them; a v3 result does not).
+	Advisories map[string][]string
 }
 
 // ReadScanResults parses a SCANOSS scan result into an inventory. It reads the v3 scan result
@@ -196,6 +199,33 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 		default:
 			out.Instances = append(out.Instances, Instance{Purl: k.purl, Version: k.version, Root: k.root, Files: files, MatchKinds: kinds})
 		}
+	}
+	out.Advisories = advisoriesOf(inv.Vulnerabilities, out.Instances)
+	return out
+}
+
+// advisoriesOf are the advisories vulns list for each instance, by "purl@version". A versionless
+// purl in an advisory names every version of the package.
+func advisoriesOf(vulns []sbom.Vulnerability, instances []Instance) map[string][]string {
+	var out map[string][]string
+	for _, in := range instances {
+		key := canonicalPurl(in.Purl) + "@" + in.Version
+		for _, v := range vulns {
+			if v.ID == "" || slices.Contains(out[key], v.ID) {
+				continue
+			}
+			for _, p := range v.Purls {
+				purl, version, _ := strings.Cut(p, "@")
+				if canonicalPurl(purl) == canonicalPurl(in.Purl) && (version == "" || version == in.Version) {
+					if out == nil {
+						out = map[string][]string{}
+					}
+					out[key] = append(out[key], v.ID)
+					break
+				}
+			}
+		}
+		slices.Sort(out[key])
 	}
 	return out
 }

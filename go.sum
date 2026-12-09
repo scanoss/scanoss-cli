@@ -91,6 +91,8 @@ github.com/scanoss/binscan v0.1.0 h1:2n4N+VD1T8VErTr66SuA1Gb+fRCxU9yN/m/2X8k6d7I
 github.com/scanoss/binscan v0.1.0/go.mod h1:BA+/QeYsODaby8zoyYBp/rfEjhYgvNcGhVcSs51mnW8=
 github.com/scanoss/reach v0.64.0 h1:VyXC/fweoPLqkfPnLn8YxcOn+um5g9PBmKsOW9tkbPo=
 github.com/scanoss/reach v0.64.0/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
+github.com/scanoss/reach v0.65.1-0.20261209203016-e3c379132691 h1:8P1grl2VdGKkolaALCiLJdJR5NjyqyJkOKI+dvMPz5Y=
+github.com/scanoss/reach v0.65.1-0.20261209203016-e3c379132691/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
 github.com/scanoss/scanoss.api-sdk v0.31.0 h1:bQGD9w0cRnoSL9Zf2UjULs5Nr8OnJ9xr9emQOucYCi8=
 github.com/scanoss/scanoss.api-sdk v0.31.0/go.mod h1:+NvJCBBPVCd1gMgMfNYEigYG0uxr/GKosF+uaxzLtR4=
 github.com/scanoss/snippets-classifier v0.2.0 h1:GU0dMPWZ7ilGOYBCKsTlNPP3T7DVc0eq9Qf9cFUbvxo=

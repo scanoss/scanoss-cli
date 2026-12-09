@@ -910,7 +910,7 @@ scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 | `--max-chains` | `5` | Call chains kept per advisory (the table prints the shortest) |
 | `--python-packages` | none | Extra virtual environments or site-packages to read installed Python distributions from |
 | `--include-tests` | off | Also read test files |
-| `--scan-results` | none | SCANOSS scan result of the project (v3 JSON or `scan --format raw`): lists the components copied into the tree by file match (one per purl, version and directory; snippet-only matches flagged). Not analyzed yet |
+| `--scan-results` | none | SCANOSS scan result of the project (v3 JSON or `scan --format raw`): the C and C++ components (`pkg:github`) copied into the tree by file match are analyzed on this machine (see below) |
 
 Verdicts and their VEX statement: `reachable` is `exploitable`; `unreachable` is `not_affected` with
 justification `code_not_reachable`; `conditional` and `unknown` are `in_triage`; `not_analyzed` has no
@@ -936,8 +936,24 @@ Where the dependency source comes from (nothing is downloaded or run):
 | Python | the project's `.venv`, `venv`, `$VIRTUAL_ENV` and `--python-packages`: the `.py`/`.pyi` files each distribution's `RECORD` lists |
 | Rust | `$CARGO_HOME/registry/src` (run `cargo fetch` first), else `vendor/` |
 | Java | `-sources.jar` in `~/.m2/repository` (Gradle's cache and Maven settings are not read) |
+| C, C++ (`pkg:github`) | the copy in the project tree that `--scan-results` found (e.g. lz4 vendored under `third_party/lz4`) |
 
 Other ecosystems (NuGet, Ruby, ...) have no source lookup: their dependencies are `unknown`.
+
+C and C++ components come from `--scan-results`: each `pkg:github` component the scan matched by
+whole files is a copy, at the version the scan gave, rooted where the matched path inside the
+component starts (one copy per purl, version and directory, from each file's primary match). The
+project is its tree without the files of the copies; each copy is a component of its own, built
+from its matched files with the C and the C++ parser, and calls link to it by symbol name (through
+function-like macros one level deep). A card's target file is matched against the path the scan
+matched (`oss_file_path`). The copies are always analyzed on this machine, also with
+`--offline=false`: their source is the project's and is never sent. A package copied at two
+versions is analyzed at the version of its largest copy (the other is not analyzed,
+`version_conflict`); a copy seen only in snippets, or without a version, is not analyzed. A copy
+whose files are not in the tree is `unknown` (`dependency_without_graph`); a version the card's
+classified versions do not hold is `unknown` (`affected_range_unknown`) unless a chain reaches the
+flaw; an advisory the scan results (`scan --format raw`) or, with `--offline=false`, the
+vulnerabilities API list for a copy, and no card covers, is `not_analyzed` (`no_card`).
 
 ### `cryptography` — `algorithms` (default), `algorithms-range`, `versions-range`, `hints`, `hints-range`
 

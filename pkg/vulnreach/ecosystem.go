@@ -38,6 +38,11 @@ func purlType(purl string) string {
 	return ""
 }
 
+// EcosystemNative is the group of C and C++ component copies in the project tree (pkg:github,
+// from --scan-results). It is parsed with both the C and the C++ parser, and stays on this machine
+// in online mode: its source is the project's.
+const EcosystemNative = "native"
+
 // graphEcosystems maps a purl type to the call-graph ecosystem that parses its sources.
 var graphEcosystems = map[string]string{
 	"pypi":   fragbuild.EcosystemPython,
@@ -45,6 +50,7 @@ var graphEcosystems = map[string]string{
 	"golang": fragbuild.EcosystemGo,
 	"maven":  fragbuild.EcosystemJava,
 	"cargo":  fragbuild.EcosystemRust,
+	"github": EcosystemNative,
 }
 
 // graphEcosystem is the call-graph ecosystem of a purl, "" when none parses it.

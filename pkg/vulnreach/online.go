@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 
 	"github.com/scanoss/reach/appreach"
@@ -62,7 +63,8 @@ type OnlineStats struct {
 // AnalyzeOnline answers as Analyze does, asking the SCANOSS API first. Per ecosystem it sends
 // the pinned closure and the project's call sites (never source) and takes the verdicts of
 // every dependency the server answered (info_code READY). The dependencies it holds no data for
-// (NO_INFO), and those of an ecosystem no call graph parses, are answered on this machine:
+// (NO_INFO), those of an ecosystem no call graph parses, and the component copies in the
+// project tree (the native group, whose source is never sent) are answered on this machine:
 // Analyze runs with Options.Only set to them, so graphs are built for them and for the
 // dependencies that lead to them in the whole closure, not for the ones the server answered.
 // With OnlineOptions.NoOfflineFallback they stay unknown instead. The summary is counted over
@@ -94,8 +96,9 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 			return nil, err
 		}
 		deps := normalizeGroup(groups[eco])
-		if eco == "" {
-			// No call graph parses these: the server cannot have one either.
+		if eco == "" || eco == EcosystemNative {
+			// No call graph parses these, so the server cannot have one either; or they are
+			// copies in the project tree, whose source is the project's and is never sent.
 			for _, d := range deps {
 				local[d.Purl] = true
 				stats.LocalDependencies++
@@ -137,6 +140,7 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 	}
 
 	opts.Only = local
+	opts.KnownAdvisories = mergeKnown(opts.KnownAdvisories, known)
 	report, err := Analyze(ctx, root, closure, opts)
 	if err != nil {
 		return nil, err
@@ -235,6 +239,27 @@ func knownAdvisories(ctx context.Context, client *Client, deps []appreach.Depend
 		return nil
 	}
 	return known
+}
+
+// mergeKnown is the union of the advisories two sources know, per "purl@version".
+func mergeKnown(a, b map[string][]string) map[string][]string {
+	if len(b) == 0 {
+		return a
+	}
+	out := make(map[string][]string, len(a)+len(b))
+	for _, m := range []map[string][]string{a, b} {
+		for key, ids := range m {
+			for _, id := range ids {
+				if !slices.Contains(out[key], id) {
+					out[key] = append(out[key], id)
+				}
+			}
+		}
+	}
+	for key := range out {
+		slices.Sort(out[key])
+	}
+	return out
 }
 
 // knownOf keeps the advisories of deps, which the server rejects the request for naming others.
