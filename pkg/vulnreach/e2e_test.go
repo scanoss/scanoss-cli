@@ -27,6 +27,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -94,7 +95,18 @@ func TestAnalyzePythonProject(t *testing.T) {
 
 	load := verdictOf(t, report, "GHSA-test-load")
 	if load.Verdict != engine.Reachable || len(load.CallChains) == 0 {
-		t.Errorf("load: %+v", load)
+		t.Fatalf("load: %+v", load)
+	}
+	// Each frame carries the call it makes and the source around it, the project's from the
+	// project and PyYAML's from the virtual environment.
+	for _, f := range load.CallChains[0].Frames {
+		if f.Excerpt == nil {
+			t.Errorf("frame %s (%s) has no excerpt: %s", f.Function, f.File, f.ExcerptUnavailable)
+		}
+	}
+	if first := load.CallChains[0].Frames[0]; first.CallSiteLine != 6 ||
+		!strings.Contains(first.Excerpt.Lines[first.Excerpt.FocusLine-first.Excerpt.StartLine], "yaml.load(text, Loader=yaml.UnsafeLoader)") {
+		t.Errorf("project frame: %+v", first)
 	}
 	dump := verdictOf(t, report, "GHSA-test-dump")
 	if dump.Verdict != engine.Unreachable {

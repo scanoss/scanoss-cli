@@ -135,6 +135,7 @@ func Analyze(ctx context.Context, root string, closure Closure, opts Options) (*
 		return cmp.Or(cmp.Compare(a.Purl, b.Purl), cmp.Compare(a.Advisory, b.Advisory)) < 0
 	})
 	sort.SliceStable(report.Graphs, func(i, j int) bool { return report.Graphs[i].Purl < report.Graphs[j].Purl })
+	attachExcerpts(ctx, report.Verdicts, root, closure.Dependencies, sources)
 	return report, nil
 }
 
