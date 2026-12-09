@@ -14,3 +14,5 @@ java-reach maven/com.unboundid/unboundid-ldapsdk@3.2.0 GHSA-qwq9-8rpf-8mp7 reach
 java-reach maven/io.vertx/vertx-web@3.9.3 GHSA-vjw7-6gfq-6wf5 reachable -
 java-unreach maven/com.unboundid/unboundid-ldapsdk@3.2.0 GHSA-qwq9-8rpf-8mp7 unreachable -
 java-unreach maven/io.vertx/vertx-web@3.9.3 GHSA-vjw7-6gfq-6wf5 unreachable -
+npm-transitive-reach npm/qs@6.7.0 GHSA-hrpp-h998-j3pp reachable -
+npm-transitive-unreach npm/qs@6.7.0 GHSA-hrpp-h998-j3pp unreachable -

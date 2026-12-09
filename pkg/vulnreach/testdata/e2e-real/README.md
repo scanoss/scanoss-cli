@@ -4,8 +4,8 @@ Small projects with real, vulnerable dependencies, each in two forms: one that c
 code (`*-reach`) and one that uses the same dependency without calling it (`*-unreach`). `cards/`
 holds the cards the generator wrote for those advisories on 2026-12-06 (vuln_rules), validated
 against the stored graphs. `run.sh` downloads the dependencies (Go modules, PyPI wheels, Maven sources
-jars), runs `scanoss-cli vulnerabilities reach` on every project and compares the verdicts with
-`expected.txt`. It needs `go`, `python3` and `mvn`, and is not part of `go test`.
+jars, npm packages), runs `scanoss-cli vulnerabilities reach` on every project and compares the verdicts with
+`expected.txt`. It needs `go`, `python3`, `mvn` and `npm`, and is not part of `go test`.
 
 | Project | Dependency, advisory | Expected | Why |
 |---|---|---|---|
@@ -21,5 +21,9 @@ jars), runs `scanoss-cli vulnerabilities reach` on every project and compares th
 | py-unreach | requests 2.30.0 | unreachable | not imported at all; the card's `Session.rebuild_proxies` and `Session.resolve_redirects` resolve to `SessionRedirectMixin`'s methods (reach#89), so the card is complete. A card that stayed partial would still be `unreachable/dependency_not_entered` (reach#88) |
 | java-reach | unboundid-ldapsdk 3.2.0, GHSA-qwq9-8rpf-8mp7; vertx-web 3.9.3, GHSA-vjw7-6gfq-6wf5 | reachable | `LDAPConnection.bind`, `StaticHandler.create` |
 | java-unreach | same two | unreachable | parses DNs, routes without a static handler |
+| npm-transitive-reach | qs 6.7.0 (express 4.17.1 → body-parser 1.19.0 → qs), GHSA-hrpp-h998-j3pp | reachable | `express.urlencoded({ extended: true })`: body-parser's `extendedparser` calls `qs.parse`. The app never requires qs; the chain crosses two dependencies (reach#101) |
+| npm-transitive-unreach | same | unreachable | same lockfile, but only `express.static` behind a plain `http` server: no body or query parsing |
+
+The qs card is vuln_rules' `cards/javascript/npm/qs/GHSA-hrpp-h998-j3pp.cards` (vuln_rules#88).
 
 GHSA-6757-jp84-gxfx (pyyaml, fixed in 5.3.1) is in `cards/` and must not apply to 5.3.1.
