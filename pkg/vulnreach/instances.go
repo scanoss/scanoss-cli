@@ -104,7 +104,7 @@ func ReadScanResults(data []byte) (sbom.Inventory, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return sbom.Inventory{}, fmt.Errorf("scan results: %w", err)
 	}
-	if len(fields) == 0 {
+	if fields != nil && len(fields) == 0 {
 		return sbom.Inventory{}, nil
 	}
 	var probe struct {

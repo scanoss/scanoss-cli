@@ -187,7 +187,7 @@ func TestReadScanResultsEmptyObjectIsEmptyInventory(t *testing.T) {
 }
 
 func TestReadScanResultsRejects(t *testing.T) {
-	for _, in := range []string{`not json`, `{"hello": 1}`, `{"status": "failed", "result": null}`} {
+	for _, in := range []string{`not json`, `null`, `{"hello": 1}`, `{"status": "failed", "result": null}`} {
 		if _, err := ReadScanResults([]byte(in)); err == nil {
 			t.Errorf("%s: no error", in)
 		}
