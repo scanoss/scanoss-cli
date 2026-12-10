@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-10
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.71.0): a C or C++ call through an object-like alias macro
+  (`#define ivd_api_function isvcd_api_function`, then `ivd_api_function(...)`) now links to the
+  macro's target. Before, the call linked nothing and the target read unreachable.
+- `vulnerabilities reach` (reach v0.71.0): the conditions of a C or C++ card (`call_present`,
+  `arg_value`) find their functions by link name. Before, none of them resolved, so a conditional
+  C or C++ advisory never had its conditions decided.
+
 ## [0.27.0] - 2026-12-10
 
 ### Added
