@@ -26,7 +26,10 @@ package aiusage
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,5 +79,33 @@ func TestScanCancelled(t *testing.T) {
 	cancel()
 	if _, err := Scan(ctx, "testdata/project", Options{RulesDir: "testdata/rules", Languages: []string{"python"}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want %v", err, context.Canceled)
+	}
+}
+
+// Ruleset requests carry the caller's product and the scanoss.go/<version> token the API picks a
+// readable ruleset by.
+func TestRulesetRequestsSendUserAgent(t *testing.T) {
+	var mu sync.Mutex
+	var agents []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		agents = append(agents, r.Header.Get("User-Agent"))
+		mu.Unlock()
+		http.Error(w, `{"status":"error","error":{"code":"RULESET_NOT_FOUND","message":"none"}}`, http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	api := scanoss.Config{APIURL: srv.URL, APIKey: "k", UserAgent: "example-app/1.0.0"}
+	_, err := loadRules(context.Background(), Options{API: api, CacheDir: t.TempDir(), NoCache: true})
+	if !errors.Is(err, ErrRulesUnavailable) {
+		t.Fatalf("got %v, want %v", err, ErrRulesUnavailable)
+	}
+	want := scanoss.UserAgent("example-app/1.0.0")
+	if len(agents) == 0 {
+		t.Fatal("no ruleset request")
+	}
+	for _, ua := range agents {
+		if ua != want {
+			t.Errorf("User-Agent %q, want %q", ua, want)
+		}
 	}
 }

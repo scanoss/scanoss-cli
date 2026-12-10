@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   packages never lends one package's targets to another. Before, such an advisory was reported
   `not_analyzed` (`no_card`).
 
+### Changed
+
+- `ai-usage` sends `User-Agent: scanoss.go/<version>` when it lists, resolves and downloads
+  rulesets, so the API can hold back a ruleset this version cannot read.
+
 ### Fixed
 
 - `binary scan`: code in libraries built with `-fno-plt` (Alpine and other distributions) now
