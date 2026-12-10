@@ -665,7 +665,7 @@ func TestVersionStringsFromTheSameStringSet(t *testing.T) {
 	}
 }
 
-func TestTruncateKeepsCodesigThenTablesThenStrings(t *testing.T) {
+func TestTruncateKeepsCodesigThenStringsThenTables(t *testing.T) {
 	mk := func(prefix string, n int) []string {
 		out := make([]string, n)
 		for i := range out {
@@ -673,25 +673,40 @@ func TestTruncateKeepsCodesigThenTablesThenStrings(t *testing.T) {
 		}
 		return out
 	}
-	a := &Artifact{Codesig: mk("c", 5), Tables: mk("t", 4), Strings: mk("s", 6), VersionStrings: []VersionString{{Hash: "v", Version: "1"}, {Hash: "w", Version: "2"}}}
+	versions := []VersionString{{Hash: "v", Version: "1"}, {Hash: "w", Version: "2"}}
+	a := &Artifact{Codesig: mk("c", 5), Tables: mk("t", 4), Strings: mk("s", 6), VersionStrings: versions}
 	if !a.truncate(12) || !a.Truncated {
 		t.Fatal("not truncated")
 	}
-	if len(a.Codesig) != 5 || len(a.Tables) != 4 || len(a.Strings) != 3 || len(a.VersionStrings) != 0 || a.hashCount() != 12 {
-		t.Fatalf("kept codesig=%d tables=%d strings=%d versions=%d", len(a.Codesig), len(a.Tables), len(a.Strings), len(a.VersionStrings))
+	// Version strings are reserved first (2), then 5 codesigs, then 5 of the 6 strings, then tables.
+	if len(a.Codesig) != 5 || len(a.Strings) != 5 || len(a.Tables) != 0 || len(a.VersionStrings) != 2 || a.hashCount() != 12 {
+		t.Fatalf("kept codesig=%d strings=%d tables=%d versions=%d", len(a.Codesig), len(a.Strings), len(a.Tables), len(a.VersionStrings))
 	}
-	if a.Strings[2] != "s000000000000002" {
+	if a.Strings[4] != "s000000000000004" {
 		t.Fatalf("not the first strings in sorted order: %v", a.Strings)
 	}
-	// Codesig alone over the limit is cut too, and an artifact within the limit is untouched.
-	b := &Artifact{Codesig: mk("c", 10), Tables: mk("t", 3)}
-	b.truncate(4)
-	if len(b.Codesig) != 4 || len(b.Tables) != 0 {
-		t.Fatalf("codesig=%d tables=%d", len(b.Codesig), len(b.Tables))
+	// Strings that fit leave room for the first tables.
+	c := &Artifact{Codesig: mk("c", 3), Tables: mk("t", 9), Strings: mk("s", 2), VersionStrings: versions}
+	c.truncate(10)
+	if len(c.Codesig) != 3 || len(c.Strings) != 2 || len(c.VersionStrings) != 2 || len(c.Tables) != 3 {
+		t.Fatalf("kept codesig=%d strings=%d tables=%d versions=%d", len(c.Codesig), len(c.Strings), len(c.Tables), len(c.VersionStrings))
 	}
-	c := &Artifact{Codesig: mk("c", 3)}
-	if c.truncate(3) || c.Truncated {
+	// Codesig alone over the limit is cut too (version strings are still kept), and an artifact
+	// within the limit is untouched.
+	b := &Artifact{Codesig: mk("c", 10), Tables: mk("t", 3), Strings: mk("s", 3), VersionStrings: versions[:1]}
+	b.truncate(4)
+	if len(b.Codesig) != 3 || len(b.Strings) != 0 || len(b.Tables) != 0 || len(b.VersionStrings) != 1 {
+		t.Fatalf("codesig=%d strings=%d tables=%d versions=%d", len(b.Codesig), len(b.Strings), len(b.Tables), len(b.VersionStrings))
+	}
+	d := &Artifact{Codesig: mk("c", 3)}
+	if d.truncate(3) || d.Truncated {
 		t.Fatal("an artifact at the limit was truncated")
+	}
+	// More version strings than the cap are cut as a last resort.
+	e := &Artifact{Codesig: mk("c", 3), VersionStrings: append(versions, VersionString{Hash: "x", Version: "3"})}
+	e.truncate(2)
+	if len(e.VersionStrings) != 2 || len(e.Codesig) != 0 {
+		t.Fatalf("codesig=%d versions=%d", len(e.Codesig), len(e.VersionStrings))
 	}
 	if MaxHashesPerArtifact != 500_000 || MaxHashesPerRequest != 400_000 {
 		t.Fatal("caps changed")

@@ -91,15 +91,21 @@ const MaxHashesPerArtifact = 500_000
 // maxArtifactHashes is MaxHashesPerArtifact; tests lower it.
 var maxArtifactHashes = MaxHashesPerArtifact
 
-// truncate cuts the artifact to the cap, deterministically: all code signatures are kept first,
-// then tables, then strings, then version strings, each in its sorted order. It reports whether
-// anything was dropped.
+// truncate cuts the artifact to the cap, deterministically. Version strings are tiny and name a
+// version, so they are reserved first and kept whole (only more of them than the cap are cut).
+// The rest of the room goes to code signatures, then strings, then tables, each in its sorted
+// order: strings identify a component on their own, tables are the largest and the weakest.
+// It reports whether anything was dropped.
 func (a *Artifact) truncate(limit int) bool {
 	total := a.hashCount()
 	if total <= limit {
 		return false
 	}
 	max := limit
+	if len(a.VersionStrings) > limit {
+		a.VersionStrings = a.VersionStrings[:limit]
+	}
+	limit -= len(a.VersionStrings)
 	keep := func(s []string) []string {
 		if len(s) > limit {
 			s = s[:limit]
@@ -107,14 +113,16 @@ func (a *Artifact) truncate(limit int) bool {
 		limit -= len(s)
 		return s
 	}
+	dropped := [3]int{len(a.Codesig), len(a.Strings), len(a.Tables)}
 	a.Codesig = keep(a.Codesig)
-	a.Tables = keep(a.Tables)
 	a.Strings = keep(a.Strings)
-	if len(a.VersionStrings) > limit {
-		a.VersionStrings = a.VersionStrings[:limit]
-	}
+	a.Tables = keep(a.Tables)
+	dropped[0] -= len(a.Codesig)
+	dropped[1] -= len(a.Strings)
+	dropped[2] -= len(a.Tables)
 	a.Truncated = true
-	slog.Warn("artifact has too many hashes and is sent truncated", "path", a.ID, "hashes", total, "kept", max)
+	slog.Warn("artifact has too many hashes and is sent truncated", "path", a.ID, "hashes", total, "kept", max,
+		"dropped_codesig", dropped[0], "dropped_strings", dropped[1], "dropped_tables", dropped[2])
 	return true
 }
 
