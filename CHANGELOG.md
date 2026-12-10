@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.2] - 2026-12-10
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.72.0): a C++ function handed to a constructor is reachable from
+  where it is handed out. `new Task(read_func, arg)`, `new Task{read_func, arg}`, `Task{read_func,
+  arg}` and `Task t(read_func, arg)` gave `read_func` no caller, so a handler a thread pool runs read
+  a definite `unreachable` (ehttp 1.0.6, CVE-2023-52266). C/C++ is analyzed on this machine, so the
+  fix needs no server-side change.
+
 ## [0.27.1] - 2026-12-10
 
 ### Fixed
