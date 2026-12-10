@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or a typedef now links to the class's overrides; a receiver no name resolves reads `unknown`
   (`ambiguous_symbol`), never unreachable. C++ graphs move to graph-algo-cpp-8.
 
+### Fixed
+
+- `binary scan`: a file with more than 500000 hashes is now truncated keeping version strings, then
+  code signatures, then strings, then tables. It used to keep tables before strings, which dropped
+  every string hash of a large binary (ffmpeg, cargo, litestream, libvlc). The truncation warning
+  now says how many code signatures, strings and tables were dropped.
+
 ## [0.25.0] - 2026-12-09
 
 ### Added

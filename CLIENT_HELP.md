@@ -672,8 +672,9 @@ lowercase hex digits. Files are sent in batches (`--batch-size`, default 20 file
 request also holds at most 400000 hashes).
 
 The API takes at most 500000 hashes for one file. A file with more is sent truncated, keeping
-all code signatures first, then tables, then strings, then version strings, each in sorted order
-so the cut is the same on every run. A warning is printed, the JSON entry has `"truncated": true`,
+all version strings (they are tiny), then code signatures, then strings, then tables, each in
+sorted order so the cut is the same on every run. Tables are the first to go: strings identify a
+component on their own. A warning is printed, the JSON entry has `"truncated": true`,
 and the CycloneDX occurrence of that file carries `truncated` in its `additionalContext`.
 
 What a binary states about itself is read locally, with no request, and reported as `metadata`:
