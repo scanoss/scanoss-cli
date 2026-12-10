@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `binary scan`: code in libraries built with `-fno-plt` (Alpine and other distributions) now
+  matches the mined signatures. A call through the GOT now hashes the same as a call through the PLT, so
+  these libraries are no longer missed. Code built with a PLT hashes as before.
 - `vulnerabilities reach --scan-results`: an empty scan result (`{}`) reads as an empty inventory.
   A scan that sends no file to SCANOSS (every file cached, or the OSS scan skipped) is stored as
   `{}`, and the command failed with "not a SCANOSS scan result", so no ecosystem was analyzed.
