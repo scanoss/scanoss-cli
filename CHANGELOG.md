@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `binary scan` reads Windows PE (`.exe`, `.dll`) and macOS Mach-O files, universal ones included,
+  and sends their string hashes, version strings and table hashes, computed from the data
+  sections with the same rules as for ELF, so a library built for Windows or macOS is identified
+  from the strings it shares with its Linux build. Their code is not signed (code signatures stay
+  x86-64 ELF). Before, these files were skipped.
 - `vulnerabilities reach`: a C or C++ copy named after a GitHub repository's old owner takes the
   cards of its current name (and the reverse). When the scan names `pkg:github/cyan4973/lz4`, the
   card sits under `pkg:github/lz4/lz4`, and the scan results or the vulnerabilities API list the

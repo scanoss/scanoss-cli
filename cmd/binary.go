@@ -46,20 +46,20 @@ var binaryCmd = &cobra.Command{
 	Long: `The binary command identifies the open source components inside compiled binaries.
 
 Operations are subcommands:
-  scan  fingerprint ELF files locally and identify their components with the SCANOSS API`,
+  scan  fingerprint ELF, PE and Mach-O files locally and identify their components with the SCANOSS API`,
 	RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 }
 
 var binaryScanCmd = &cobra.Command{
 	Use:   "scan <file|dir|image.tar|image-ref>",
-	Short: "Identify the components in ELF binaries",
-	Long: `The binary scan command identifies the open source components inside ELF binaries.
+	Short: "Identify the components in ELF, PE and Mach-O binaries",
+	Long: `The binary scan command identifies the open source components inside ELF, Windows PE and macOS Mach-O binaries.
 
-The input is an ELF file, a directory (searched recursively), a container image tarball
+The input is an ELF, PE or Mach-O file, a directory (searched recursively), a container image tarball
 (a .tar written by 'docker save'), or a container image reference pulled from its registry
 (nginx:1.27, ghcr.io/owner/image:tag, docker://nginx:latest, oci://registry/repo@sha256:...).
 Of an image, the layers are applied and the files of the final filesystem are scanned. Files
-that are not ELF are skipped.
+that are not ELF, PE or Mach-O are skipped.
 
 An existing local path always wins. An argument is pulled only when no file or directory has
 that name and it is plainly an image: a docker:// or oci:// prefix, or a tag or digest. Any
@@ -70,8 +70,9 @@ Docker config and credential helpers ('docker login'); --proxy and --ca-cert app
 (default linux/amd64, the platform whose code binary scan signs). Nothing about the image is
 sent anywhere but its hashes, to the SCANOSS API.
 
-Each ELF file is reduced on this machine to hashes: code signatures of its functions, hashes
-of its strings and of its constant tables. Only those hashes are sent to the SCANOSS API, in
+Each file is reduced on this machine to hashes: code signatures of its functions (x86-64 ELF
+only), hashes of its strings and of its constant tables (PE and Mach-O are read from their data
+sections with the same rules as ELF). Only those hashes are sent to the SCANOSS API, in
 batches; no string and no byte of a binary leaves the machine. The API answers with the
 components and versions that hold them. Identity a binary states about itself, such as the
 modules in a Go build info, is read locally and reported as metadata, with no request.
@@ -143,7 +144,7 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	infof("ELF files: %d (skipped: %d)", len(col.Artifacts), col.Skipped)
+	infof("Binary files: %d (skipped: %d)", len(col.Artifacts), col.Skipped)
 	report, err := binaryscan.Identify(ctx, client, col, batchSize)
 	if err != nil {
 		return err

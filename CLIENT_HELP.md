@@ -589,7 +589,8 @@ Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP confi
 
 ## Binary scan (`binary scan`)
 
-Identify the open source components inside compiled binaries. `binary scan` reads ELF files on
+Identify the open source components inside compiled binaries. `binary scan` reads ELF, Windows PE
+(`.exe`, `.dll`) and macOS Mach-O (including universal) files on
 this machine, reduces each to hashes, and asks the SCANOSS API which components and versions hold
 them. **Only hashes are sent**: never a string, a symbol name or a byte of a binary.
 
@@ -610,9 +611,9 @@ scanoss-cli binary scan docker://nginx:latest --api-key "$SCANOSS_API_KEY" --pla
 scanoss-cli binary scan nginx@sha256:<digest> --api-key "$SCANOSS_API_KEY"
 ```
 
-The input is an ELF file, a directory, a container image tarball (`.tar`, as `docker save`
+The input is an ELF, PE or Mach-O file, a directory, a container image tarball (`.tar`, as `docker save`
 writes it) or a container image reference. Of an image, the layers are applied in order
-(whiteouts included) and the files of the final filesystem are scanned. Files that are not ELF
+(whiteouts included) and the files of the final filesystem are scanned. Files that are not ELF, PE or Mach-O
 are skipped (the count is logged and kept in the JSON as `skipped_files`). Symbolic links and
 `.git` directories are not followed.
 
@@ -657,7 +658,7 @@ Pulling an image:
   not answer a request within a minute fails the pull, and a whole pull is bounded at one hour.
 - The project name in the CycloneDX BOM is the repository and tag or digest (`image:tag`).
 
-What is hashed, per ELF file (hash versions `codesig-1` and `binsig-1`, sent with every request):
+What is hashed, per ELF, PE or Mach-O file (hash versions `codesig-1` and `binsig-1`, sent with every request):
 
 | Hashes | Source |
 |--------|--------|
@@ -666,8 +667,12 @@ What is hashed, per ELF file (hash versions `codesig-1` and `binsig-1`, sent wit
 | `tables` | Hashes of windows over its constant tables. |
 | `version_strings` | A literal followed by a version number, as the binary prints it ("OpenSSL " then `3.0.13`): the hash of the literal and the number, `{"hash": "<16 hex>", "version": "3.0.13"}`. The API keeps the ones it indexes as candidate versions. |
 
-Binaries whose code cannot be signed (other architectures, and Go binaries, which carry no
-unwind tables) still contribute their strings and tables. Each hash is 8 bytes, written as 16
+Binaries whose code cannot be signed (other architectures, Go binaries, which carry no
+unwind tables, and every PE and Mach-O file, whose code is not signed yet) still contribute their
+strings and tables. For PE and Mach-O they are read from the data sections (PE `.rdata`, `.data`;
+Mach-O `__TEXT,__cstring`, `__TEXT,__const`, `__DATA,*`; every slice of a universal file) with
+the same rules as for ELF, so the same library built for Windows or macOS carries the same string
+hashes as its Linux build and the API can identify it from them. Each hash is 8 bytes, written as 16
 lowercase hex digits. Files are sent in batches (`--batch-size`, default 20 files per request; a
 request also holds at most 400000 hashes).
 
@@ -689,7 +694,7 @@ Flags (besides the [API flags](#authentication--endpoints)):
 | `--platform` | `linux/amd64` | Platform (`os/arch[/variant]`) pulled from a multi-platform image reference |
 | `-o, --output` | stdout | Output file |
 
-JSON output, one entry per ELF file:
+JSON output, one entry per ELF, PE or Mach-O file:
 
 ```json
 {

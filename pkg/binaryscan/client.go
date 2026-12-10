@@ -254,7 +254,7 @@ type Report struct {
 	BinsigVersion  string           `json:"binsig_version"`
 	KB             *KB              `json:"kb,omitempty"`
 	Artifacts      []ArtifactResult `json:"artifacts"`
-	// Skipped counts the files that were not ELF or could not be read.
+	// Skipped counts the files that were not ELF, PE or Mach-O or could not be read.
 	Skipped int `json:"skipped_files"`
 }
 
