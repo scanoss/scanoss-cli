@@ -60,44 +60,45 @@ func tinyELF(t *testing.T) []byte {
 }
 
 var (
-	goFixtureOnce sync.Once
-	goFixture     []byte
-	goFixtureErr  error
+	goFixtureMu sync.Mutex
+	goFixtures  = map[string][]byte{}
 )
 
 // goELF builds a tiny Go program for linux/amd64: an ELF with a build info, whose code has no
 // unwind tables.
-func goELF(t *testing.T) []byte {
+func goELF(t *testing.T) []byte { return goBinary(t, "linux", "amd64") }
+
+// goBinary builds the tiny Go program for goos/goarch (cached): the linker's own PE, Mach-O or
+// ELF output, so the fixture is a real executable of that format.
+func goBinary(t *testing.T, goos, goarch string) []byte {
 	t.Helper()
-	goFixtureOnce.Do(func() {
-		goBin, err := exec.LookPath("go")
-		if err != nil {
-			goFixtureErr = err
-			return
-		}
-		dir, err := os.MkdirTemp("", "binaryscan-fixture")
-		if err != nil {
-			goFixtureErr = err
-			return
-		}
-		defer func() { _ = os.RemoveAll(dir) }()
-		src := "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"a fixture string long enough to be hashed\") }\n"
-		_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600)
-		_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/fixture\n\ngo 1.22\n"), 0o600)
-		out := filepath.Join(dir, "fixture")
-		cmd := exec.Command(goBin, "build", "-o", out, ".")
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=-mod=mod")
-		if msg, err := cmd.CombinedOutput(); err != nil {
-			goFixtureErr = fmt.Errorf("go build: %v: %s", err, msg)
-			return
-		}
-		goFixture, goFixtureErr = os.ReadFile(out)
-	})
-	if goFixtureErr != nil {
-		t.Skipf("cannot build the Go fixture: %v", goFixtureErr)
+	goFixtureMu.Lock()
+	defer goFixtureMu.Unlock()
+	key := goos + "/" + goarch
+	if b, ok := goFixtures[key]; ok {
+		return b
 	}
-	return goFixture
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skipf("cannot build the Go fixture: %v", err)
+	}
+	dir := t.TempDir()
+	src := "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"a fixture string long enough to be hashed\") }\n"
+	_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/fixture\n\ngo 1.22\n"), 0o600)
+	out := filepath.Join(dir, "fixture")
+	cmd := exec.Command(goBin, "build", "-o", out, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=-mod=mod")
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("cannot build the Go fixture: go build: %v: %s", err, msg)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Skipf("cannot build the Go fixture: %v", err)
+	}
+	goFixtures[key] = b
+	return b
 }
 
 func TestFingerprintHashes(t *testing.T) {
@@ -130,6 +131,76 @@ func TestFingerprintHashes(t *testing.T) {
 	}
 }
 
+// PE and Mach-O files (thin or universal) give string, table and version-string hashes, no code
+// signatures, and the strings equal those the same bytes give in an ELF: the extraction is the
+// ELF one.
+func TestFingerprintPEAndMachO(t *testing.T) {
+	for _, c := range []struct{ goos, goarch string }{{"windows", "amd64"}, {"darwin", "arm64"}, {"darwin", "amd64"}} {
+		t.Run(c.goos+"-"+c.goarch, func(t *testing.T) {
+			a, ok := Fingerprint("fixture", goBinary(t, c.goos, c.goarch))
+			if !ok {
+				t.Fatalf("%s/%s fixture not fingerprinted", c.goos, c.goarch)
+			}
+			if len(a.Codesig) != 0 {
+				t.Errorf("codesig = %d hashes, want none for %s", len(a.Codesig), c.goos)
+			}
+			if len(a.Strings) == 0 || len(a.Tables) == 0 {
+				t.Fatalf("strings=%d tables=%d, want both", len(a.Strings), len(a.Tables))
+			}
+			for _, h := range append(append([]string{}, a.Strings...), a.Tables...) {
+				if !hex16.MatchString(h) {
+					t.Fatalf("hash %q is not 16 lowercase hex digits", h)
+				}
+			}
+		})
+	}
+}
+
+// The strings of a Go program are the same hashes whatever the container format: the ones of its
+// linux ELF build that live in the program's own data appear in its PE and Mach-O builds.
+func TestPEAndMachOStringsMatchELF(t *testing.T) {
+	elfA, _ := Fingerprint("elf", goBinary(t, "linux", "amd64"))
+	for _, c := range []struct{ goos, goarch string }{{"windows", "amd64"}, {"darwin", "amd64"}} {
+		a, ok := Fingerprint(c.goos, goBinary(t, c.goos, c.goarch))
+		if !ok {
+			t.Fatal(c.goos)
+		}
+		in := map[string]bool{}
+		for _, h := range a.Strings {
+			in[h] = true
+		}
+		common := 0
+		for _, h := range elfA.Strings {
+			if in[h] {
+				common++
+			}
+		}
+		if common < 100 {
+			t.Errorf("%s: only %d of the ELF build's %d string hashes are in it", c.goos, common, len(elfA.Strings))
+		}
+	}
+}
+
+func TestCollectReadsPEAndMachO(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "app.exe"), goBinary(t, "windows", "amd64"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "app"), goBinary(t, "darwin", "arm64"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Starts like a PE or a fat file but is neither: skipped.
+	_ = os.WriteFile(filepath.Join(root, "notpe.txt"), []byte("MZ but just text"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "Foo.class"), []byte{0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0x34}, 0o644)
+	col, err := Collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(col.Artifacts) != 2 || col.Artifacts[0].ID != "app" || col.Artifacts[1].ID != "app.exe" || col.Skipped != 2 {
+		t.Fatalf("artifacts=%d skipped=%d, want app and app.exe with 2 skipped", len(col.Artifacts), col.Skipped)
+	}
+}
+
 func TestFingerprintRejectsNonELF(t *testing.T) {
 	for name, data := range map[string][]byte{
 		"text":      []byte("#!/bin/sh\necho hello\n"),
@@ -137,6 +208,8 @@ func TestFingerprintRejectsNonELF(t *testing.T) {
 		"short":     []byte("\x7fEL"),
 		"bad ELF":   []byte("\x7fELF\x02\x01\x01 truncated"),
 		"zip magic": []byte("PK\x03\x04 and more"),
+		"bad PE":    []byte("MZ\x90\x00 truncated"),
+		"bad macho": []byte("\xcf\xfa\xed\xfe truncated"),
 	} {
 		if a, ok := Fingerprint("f", data); ok || a != nil {
 			t.Errorf("%s: fingerprinted as ELF", name)

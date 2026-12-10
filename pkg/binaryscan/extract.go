@@ -23,10 +23,10 @@
 
 // Package binaryscan identifies the open source components inside compiled binaries.
 //
-// The client side is local: it reads ELF executables (a file, a directory tree, or the final
+// The client side is local: it reads ELF, Windows PE and macOS Mach-O (thin or universal) files (a file, a directory tree, or the final
 // filesystem of a container image tarball or of an image pulled from its registry) and reduces each to hashes with the public
 // github.com/scanoss/binscan library: code signatures of its functions, hashes of its strings
-// and of its constant tables. Only those hashes are sent to the SCANOSS API, which answers
+// and of its constant tables (code signatures only for x86-64 ELF). Only those hashes are sent to the SCANOSS API, which answers
 // with the components and versions that hold them. No string and no byte of a binary leaves
 // the machine. Identity the binary states about itself (a Go build info, for instance) is read
 // locally and reported as metadata evidence; it needs no request.
@@ -45,6 +45,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/scanoss/binscan/binfile"
 	"github.com/scanoss/binscan/codesig"
 	"github.com/scanoss/binscan/container"
 	"github.com/scanoss/binscan/elfx"
@@ -56,7 +57,7 @@ import (
 // maxFileBytes is the largest file read into memory. Bigger files are skipped with a warning.
 const maxFileBytes = 1 << 30
 
-// Artifact is what one ELF file reduces to: the hashes that are sent, and the identity claims
+// Artifact is what one ELF, PE or Mach-O file reduces to: the hashes that are sent, and the identity claims
 // that stay local.
 type Artifact struct {
 	// ID is the path of the file, relative to the scanned root ("usr/bin/foo", slash separated).
@@ -129,12 +130,13 @@ func (a *Artifact) truncate(limit int) bool {
 // Collection is the artifacts found under one input.
 type Collection struct {
 	Artifacts []*Artifact
-	// Skipped counts the regular files that are not ELF, and those that could not be read.
+	// Skipped counts the regular files that are not ELF, PE or Mach-O, and those that could not
+	// be read.
 	Skipped int
 }
 
 // Collect reads the input: a file, a directory (recursively) or a container image tarball
-// (.tar, the output of `docker save`). Files that are not ELF are skipped.
+// (.tar, the output of `docker save`). Files that are not ELF, PE or Mach-O are skipped.
 func Collect(input string) (*Collection, error) {
 	info, err := os.Stat(input)
 	if err != nil {
@@ -192,7 +194,7 @@ func (c *Collection) addFile(path, id string) {
 	}
 	defer func() { _ = f.Close() }()
 	var magic [4]byte
-	if _, err := io.ReadFull(f, magic[:]); err != nil || string(magic[:]) != elf.ELFMAG {
+	if _, err := io.ReadFull(f, magic[:]); err != nil || !binaryMagic(magic[:]) {
 		c.Skipped++
 		return
 	}
@@ -226,7 +228,18 @@ func (c *Collection) addImage(img *container.Image) {
 	}
 }
 
-// add fingerprints data under id, or counts it as skipped when it is not an ELF file.
+// binaryMagic reports whether the first four bytes of a file start an ELF, PE (the DOS stub's
+// "MZ") or Mach-O (thin or fat) file.
+func binaryMagic(m []byte) bool {
+	switch string(m) {
+	case elf.ELFMAG, "\xfe\xed\xfa\xce", "\xfe\xed\xfa\xcf", "\xce\xfa\xed\xfe", "\xcf\xfa\xed\xfe", "\xca\xfe\xba\xbe":
+		return true
+	}
+	return len(m) >= 2 && m[0] == 'M' && m[1] == 'Z'
+}
+
+// add fingerprints data under id, or counts it as skipped when it is not an ELF, PE or Mach-O
+// file.
 func (c *Collection) add(id string, data []byte) {
 	a, ok := Fingerprint(id, data)
 	if !ok {
@@ -236,38 +249,51 @@ func (c *Collection) add(id string, data []byte) {
 	c.Artifacts = append(c.Artifacts, a)
 }
 
-// Fingerprint reduces the bytes of one file to an Artifact. ok is false when data is not an ELF
-// file. A file whose code cannot be signed (not x86-64, or without unwind tables, as Go
-// binaries) still yields its string and table hashes and its metadata claims.
+// Fingerprint reduces the bytes of one file to an Artifact. ok is false when data is not an ELF,
+// PE or Mach-O file. A file whose code cannot be signed (not x86-64 ELF, or without unwind
+// tables, as Go binaries) still yields its string and table hashes and its metadata claims.
+// PE and Mach-O files (a universal one gives the union of its slices) are hashed on their data
+// sections with the same rules as an ELF's, so the same library built for another operating
+// system carries the same string hashes; their code is not signed.
 func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
-	if len(data) < 4 || !bytes.Equal(data[:4], []byte(elf.ELFMAG)) {
-		return nil, false
-	}
-	f, err := elf.NewFile(bytes.NewReader(data))
-	if err != nil {
-		slog.Debug("not a readable ELF file", "path", id, "error", err)
-		return nil, false
-	}
-	defer func() { _ = f.Close() }()
-
+	var strs []string
+	var tables []uint64
 	a = &Artifact{ID: id}
-	if fns, err := codesig.Fingerprint(bytes.NewReader(data)); err != nil {
-		slog.Debug("no code signatures", "path", id, "error", err)
-	} else {
-		hashes := make([]uint64, 0, len(fns))
-		for _, fn := range fns {
-			hashes = append(hashes, fn.Exact)
+	if len(data) >= 4 && bytes.Equal(data[:4], []byte(elf.ELFMAG)) {
+		f, err := elf.NewFile(bytes.NewReader(data))
+		if err != nil {
+			slog.Debug("not a readable ELF file", "path", id, "error", err)
+			return nil, false
 		}
-		a.Codesig = hexSet(hashes)
+		defer func() { _ = f.Close() }()
+		if fns, err := codesig.Fingerprint(bytes.NewReader(data)); err != nil {
+			slog.Debug("no code signatures", "path", id, "error", err)
+		} else {
+			hashes := make([]uint64, 0, len(fns))
+			for _, fn := range fns {
+				hashes = append(hashes, fn.Exact)
+			}
+			a.Codesig = hexSet(hashes)
+		}
+		strs = elfx.Strings(f, literals.MinLen)
+		tables = literals.BinaryTableKeys(f)
+	} else {
+		kind, secs, err := binfile.Sections(data)
+		if err != nil {
+			slog.Debug("not a readable PE or Mach-O file", "path", id, "error", err)
+			return nil, false
+		}
+		slog.Debug("no code signatures for this format", "path", id, "format", string(kind))
+		strs = binfile.Strings(secs)
+		tables = binfile.TableKeys(secs)
 	}
-	strs := elfx.Strings(f, literals.MinLen)
 	hashes := make([]uint64, 0, len(strs))
 	for _, s := range strs {
 		hashes = append(hashes, literals.Hash(s))
 	}
 	a.Strings = hexSet(hashes)
 	a.VersionStrings = versionStrings(strs)
-	a.Tables = hexSet(literals.BinaryTableKeys(f))
+	a.Tables = hexSet(tables)
 	if claims, _, isGo := gobin.Info(bytes.NewReader(data)); isGo {
 		a.Metadata = claims
 	}
