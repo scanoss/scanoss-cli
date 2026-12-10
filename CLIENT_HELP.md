@@ -954,7 +954,11 @@ versions is analyzed at the version of its largest copy (the other is not analyz
 whose files are not in the tree is `unknown` (`dependency_without_graph`); a version the card's
 classified versions do not hold is `unknown` (`affected_range_unknown`) unless a chain reaches the
 flaw; an advisory the scan results (`scan --format raw`) or, with `--offline=false`, the
-vulnerabilities API list for a copy, and no card covers, is `not_analyzed` (`no_card`).
+vulnerabilities API list for a copy, and no card covers, is `not_analyzed` (`no_card`). A card
+filed under another owner of the same GitHub repository (same name, as after a rename or a
+transfer: `pkg:github/lz4/lz4` for a copy matched as `pkg:github/cyan4973/lz4`) covers the copy
+when the scan results or the API list its advisory, or an alias, for the copy; its verdict is
+reported under the copy's purl.
 
 ### `cryptography` — `algorithms` (default), `algorithms-range`, `versions-range`, `hints`, `hints-range`
 

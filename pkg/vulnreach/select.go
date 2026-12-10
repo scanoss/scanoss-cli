@@ -76,22 +76,30 @@ func renamedCards(cards *engine.CardSet, deps []appreach.Dependency, known map[s
 	if cards == nil || len(known) == 0 {
 		return cards
 	}
+	ids := func(c *engine.Card) []string { return append([]string{c.Advisory}, c.Aliases...) }
 	byID := map[string][]*engine.Card{}
+	// have holds every id (advisory and aliases) a purl already has a card for, so a flaw
+	// filed under different primary ids by the two names is not analyzed twice.
 	have := map[[2]string]bool{}
+	covered := func(purl string, c *engine.Card) bool {
+		return slices.ContainsFunc(ids(c), func(id string) bool { return have[[2]string{purl, id}] })
+	}
 	for _, c := range cards.Cards {
-		for _, id := range append([]string{c.Advisory}, c.Aliases...) {
+		for _, id := range ids(c) {
 			byID[id] = append(byID[id], c)
+			have[[2]string{canonicalPurl(c.PURL), id}] = true
 		}
-		have[[2]string{canonicalPurl(c.PURL), c.Advisory}] = true
 	}
 	var copies []*engine.Card
 	for _, dep := range deps {
 		for _, id := range known[dep.Purl+"@"+dep.Version] {
 			for _, c := range byID[id] {
-				if have[[2]string{dep.Purl, c.Advisory}] || !otherOwner(canonicalPurl(c.PURL), dep.Purl) {
+				if covered(dep.Purl, c) || !otherOwner(canonicalPurl(c.PURL), dep.Purl) {
 					continue
 				}
-				have[[2]string{dep.Purl, c.Advisory}] = true
+				for _, cid := range ids(c) {
+					have[[2]string{dep.Purl, cid}] = true
+				}
 				renamed := *c
 				renamed.PURL = dep.Purl
 				copies = append(copies, &renamed)

@@ -385,11 +385,15 @@ func TestRenamedCards(t *testing.T) {
 		card("pkg:github/acme/lz4-fork", "CVE-2023-1"),
 		card("pkg:npm/lz4", "CVE-2024-1"),
 		card("pkg:github/madler/zlib", "CVE-2022-37434"),
+		// Two names file one flaw under different primary ids: the copy keeps its own card.
+		card("pkg:github/libexpat/libexpat", "GHSA-expat", "CVE-2022-40674"),
+		card("pkg:github/old/libexpat", "CVE-2022-40674"),
 	}}
 	deps := []appreach.Dependency{
 		{Purl: "pkg:github/cyan4973/lz4", Version: "1.9.2"},
 		{Purl: "pkg:github/radareorg/radare2", Version: "5.7.0"},
 		{Purl: "pkg:github/madler/zlib", Version: "1.2.11"},
+		{Purl: "pkg:github/old/libexpat", Version: "2.4.8"},
 	}
 	known := map[string][]string{
 		// By alias; another name; another type; and one with no card at all.
@@ -397,6 +401,7 @@ func TestRenamedCards(t *testing.T) {
 		"pkg:github/radareorg/radare2@5.7.0": {"CVE-2022-1"},
 		// Its own card: not copied again.
 		"pkg:github/madler/zlib@1.2.11": {"CVE-2022-37434"},
+		"pkg:github/old/libexpat@2.4.8": {"CVE-2022-40674", "GHSA-expat"},
 	}
 	got := renamedCards(set, deps, known)
 	var added []string
@@ -407,7 +412,7 @@ func TestRenamedCards(t *testing.T) {
 	if !reflect.DeepEqual(added, want) {
 		t.Fatalf("copies = %v, want %v", added, want)
 	}
-	if set.Cards[0].PURL != "pkg:github/lz4/lz4" || len(set.Cards) != 5 {
+	if set.Cards[0].PURL != "pkg:github/lz4/lz4" || len(set.Cards) != 7 {
 		t.Fatalf("the card set given was changed: %+v", set.Cards)
 	}
 	if renamedCards(set, deps, nil) != set {
