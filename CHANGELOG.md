@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-10
+
 ### Fixed
 
 - `vulnerabilities reach` (reach v0.71.0): a C or C++ call through an object-like alias macro
