@@ -80,8 +80,9 @@ func loadRules(ctx context.Context, opts Options) (*ruleSource, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The API picks the newest ruleset this version can read from the scanoss.go/<version> token.
 	client, err := rulesets.New(rulesets.Options{Domain: rulesDomain, APIURL: opts.API.APIURL, APIKey: opts.API.APIKey,
-		HTTPClient: hc, CacheDir: opts.CacheDir, NoCache: opts.NoCache, MaxStale: opts.MaxStale, Strict: opts.Strict})
+		HTTPClient: hc, UserAgent: scanoss.UserAgent(opts.API.UserAgent), CacheDir: opts.CacheDir, NoCache: opts.NoCache, MaxStale: opts.MaxStale, Strict: opts.Strict})
 	if err != nil {
 		return nil, err
 	}

@@ -68,6 +68,7 @@ type fakeAPI struct {
 	releases  int
 	lastKey   string
 	lastSess  string
+	agents    []string
 }
 
 func newFakeAPI(t *testing.T) (*fakeAPI, *httptest.Server) {
@@ -101,6 +102,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastKey, f.lastSess = r.Header.Get("X-Api-Key"), r.Header.Get("X-Session")
+	f.agents = append(f.agents, r.Header.Get("User-Agent"))
 	if f.status != 0 {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(f.status)
@@ -221,6 +223,31 @@ func TestFetchDownloadsVerifiesCachesAndExtracts(t *testing.T) {
 	}
 	if _, err := os.Stat(runDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("Close left the run dir")
+	}
+}
+
+// Options.UserAgent goes out on the list, release and download requests.
+func TestUserAgentOnEveryRequest(t *testing.T) {
+	f, srv := newFakeAPI(t)
+	c, err := New(Options{Domain: "ai", APIURL: srv.URL, APIKey: "k", UserAgent: "scanoss.go/0.26.0", CacheDir: t.TempDir(),
+		RunDir: t.TempDir(), Keys: map[string]ed25519.PublicKey{testKeyID: f.pub}, Now: (&clock{t0}).Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.List(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Release(context.Background(), "ai", "latest"); err != nil {
+		t.Fatal(err)
+	}
+	fetch(t, c, "latest")
+	if f.downloads != 1 || len(f.agents) < 3 {
+		t.Fatalf("%d downloads, %d requests", f.downloads, len(f.agents))
+	}
+	for i, ua := range f.agents {
+		if ua != "scanoss.go/0.26.0" {
+			t.Errorf("request %d: User-Agent %q", i, ua)
+		}
 	}
 }
 
