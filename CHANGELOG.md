@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   packages never lends one package's targets to another. Before, such an advisory was reported
   `not_analyzed` (`no_card`).
 
+### Fixed
+
+- `vulnerabilities reach --scan-results`: an empty scan result (`{}`) reads as an empty inventory.
+  A scan that sends no file to SCANOSS (every file cached, or the OSS scan skipped) is stored as
+  `{}`, and the command failed with "not a SCANOSS scan result", so no ecosystem was analyzed.
+
 ## [0.26.0] - 2026-12-10
 
 ### Added

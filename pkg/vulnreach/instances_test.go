@@ -170,8 +170,24 @@ func TestInstancesWithoutMatchOrder(t *testing.T) {
 	}
 }
 
+func TestReadScanResultsEmptyObjectIsEmptyInventory(t *testing.T) {
+	// A scan that sent no file to SCANOSS (all cached, or the OSS scan skipped) is stored as {}.
+	for _, in := range []string{`{}`, ` { } `} {
+		inv, err := ReadScanResults([]byte(in))
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if len(inv.Components) != 0 {
+			t.Errorf("%q: %d components, want none", in, len(inv.Components))
+		}
+		if got := InstancesOf(inv); len(got.Instances) != 0 || len(got.Flagged) != 0 {
+			t.Errorf("%q: %+v, want an empty inventory", in, got)
+		}
+	}
+}
+
 func TestReadScanResultsRejects(t *testing.T) {
-	for _, in := range []string{`not json`, `{"hello": 1}`, `{"status": "failed", "result": null}`} {
+	for _, in := range []string{`not json`, `null`, `{"hello": 1}`, `{"status": "failed", "result": null}`} {
 		if _, err := ReadScanResults([]byte(in)); err == nil {
 			t.Errorf("%s: no error", in)
 		}

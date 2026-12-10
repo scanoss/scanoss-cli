@@ -237,8 +237,9 @@ func mustAbs(t *testing.T, path string) string {
 }
 
 // --scan-results adds the C and C++ copies it finds; copies no card covers and that the scan lists
-// no advisory for add nothing, so a Python project's report is the same with it as without. A
-// file that is not a scan result fails the command.
+// no advisory for add nothing, so a Python project's report is the same with it as without. An
+// empty scan result (`{}`, stored when no file went to SCANOSS) is an empty inventory. A file that
+// is not a scan result fails the command.
 func TestVulnReachScanResults(t *testing.T) {
 	without, err := vulnReach(t, "pyproject", "--format", "json")
 	if err != nil {
@@ -250,6 +251,17 @@ func TestVulnReachScanResults(t *testing.T) {
 	}
 	if with != without {
 		t.Errorf("--scan-results changed the report:\nwith:\n%s\nwithout:\n%s", with, without)
+	}
+	empty := filepath.Join(t.TempDir(), "empty.json")
+	if err := os.WriteFile(empty, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withEmpty, err := vulnReach(t, "pyproject", "--format", "json", "--scan-results", empty)
+	if err != nil {
+		t.Fatalf("an empty scan result: %v", err)
+	}
+	if withEmpty != without {
+		t.Errorf("an empty scan result changed the report:\nwith:\n%s\nwithout:\n%s", withEmpty, without)
 	}
 	bad := filepath.Join(t.TempDir(), "bad.json")
 	if err := os.WriteFile(bad, []byte(`{"hello": 1}`), 0o600); err != nil {
