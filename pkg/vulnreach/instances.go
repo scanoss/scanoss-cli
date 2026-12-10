@@ -97,8 +97,16 @@ type ScanInventory struct {
 
 // ReadScanResults parses a SCANOSS scan result into an inventory. It reads the v3 scan result
 // (`{files, components}` keyed by url_hash), the scan envelope that wraps it (`{result: ...}`)
-// and the CLI's raw inventory (`scan --format raw`).
+// and the CLI's raw inventory (`scan --format raw`). An empty object is an empty inventory: a
+// scan that sent no file to SCANOSS (every file cached, or the OSS scan skipped) stores `{}`.
 func ReadScanResults(data []byte) (sbom.Inventory, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return sbom.Inventory{}, fmt.Errorf("scan results: %w", err)
+	}
+	if len(fields) == 0 {
+		return sbom.Inventory{}, nil
+	}
 	var probe struct {
 		SchemaVersion string          `json:"schema_version"`
 		Result        json.RawMessage `json:"result"`
