@@ -199,6 +199,9 @@ func analyzeGroup(ctx context.Context, report *Report, root, eco string, deps []
 	var known map[string][]string
 	if eco == EcosystemNative {
 		known = opts.KnownAdvisories
+		// A copy named after a repository's old owner takes the cards of its current name
+		// (and the reverse) when the API lists their advisories for it.
+		opts.Cards = renamedCards(opts.Cards, deps, known)
 	}
 	if opts.Only != nil {
 		opts.Cards = restrictCards(opts.Cards, opts.Only)

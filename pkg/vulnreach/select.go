@@ -63,6 +63,66 @@ func Select(deps []appreach.Dependency, cards *engine.CardSet) []Candidate {
 	return out
 }
 
+// renamedCards adds to cards, for each dependency, a copy keyed to its purl of every card
+// filed under another name of the same repository whose advisory (or an alias) known lists
+// for the dependency's version. A GitHub repository renamed or transferred keeps its name and
+// changes owner: the scan names pkg:github/cyan4973/lz4, the card pkg:github/lz4/lz4, and the
+// vulnerabilities API, which follows the rename, lists the card's advisory for the scan's purl.
+// Only a card of the same type and name under another namespace is copied, so an advisory that
+// covers several packages never lends one package's targets to another. The copy is analyzed
+// as a card of the dependency, in Select and in the engine alike. cards is returned unchanged
+// when nothing is copied.
+func renamedCards(cards *engine.CardSet, deps []appreach.Dependency, known map[string][]string) *engine.CardSet {
+	if cards == nil || len(known) == 0 {
+		return cards
+	}
+	ids := func(c *engine.Card) []string { return append([]string{c.Advisory}, c.Aliases...) }
+	byID := map[string][]*engine.Card{}
+	// have holds every id (advisory and aliases) a purl already has a card for, so a flaw
+	// filed under different primary ids by the two names is not analyzed twice.
+	have := map[[2]string]bool{}
+	covered := func(purl string, c *engine.Card) bool {
+		return slices.ContainsFunc(ids(c), func(id string) bool { return have[[2]string{purl, id}] })
+	}
+	for _, c := range cards.Cards {
+		for _, id := range ids(c) {
+			byID[id] = append(byID[id], c)
+			have[[2]string{canonicalPurl(c.PURL), id}] = true
+		}
+	}
+	var copies []*engine.Card
+	for _, dep := range deps {
+		for _, id := range known[dep.Purl+"@"+dep.Version] {
+			for _, c := range byID[id] {
+				if covered(dep.Purl, c) || !otherOwner(canonicalPurl(c.PURL), dep.Purl) {
+					continue
+				}
+				for _, cid := range ids(c) {
+					have[[2]string{dep.Purl, cid}] = true
+				}
+				renamed := *c
+				renamed.PURL = dep.Purl
+				copies = append(copies, &renamed)
+			}
+		}
+	}
+	if len(copies) == 0 {
+		return cards
+	}
+	out := *cards
+	out.Cards = append(slices.Clone(cards.Cards), copies...)
+	return &out
+}
+
+// otherOwner reports whether two purls name the same package type and name under different
+// namespaces: one repository under two owners.
+func otherOwner(a, b string) bool {
+	pa, errA := appreach.ParsePurl(a)
+	pb, errB := appreach.ParsePurl(b)
+	return errA == nil && errB == nil && pa.Type == pb.Type && pa.Name == pb.Name &&
+		pa.Namespace != "" && pb.Namespace != "" && pa.Namespace != pb.Namespace
+}
+
 // GraphsNeeded returns the purls whose call graph the stitch needs: each candidate, and every
 // dependency that leads to one in the resolved tree, since the project reaches a vulnerable
 // function through them. A dependency with no graph on that route would turn the verdict

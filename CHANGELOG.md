@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `vulnerabilities reach`: a C or C++ copy named after a GitHub repository's old owner takes the
+  cards of its current name (and the reverse). When the scan names `pkg:github/cyan4973/lz4`, the
+  card sits under `pkg:github/lz4/lz4`, and the scan results or the vulnerabilities API list the
+  card's advisory (or an alias) for the copy, the card is analyzed as the copy's own. Only a card
+  of the same type and name under another owner is taken, so an advisory that covers several
+  packages never lends one package's targets to another. Before, such an advisory was reported
+  `not_analyzed` (`no_card`).
+
 ## [0.26.0] - 2026-12-10
 
 ### Added
