@@ -353,3 +353,64 @@ func TestWithInstances(t *testing.T) {
 		t.Errorf("the closure passed in changed: %+v", base.Dependencies)
 	}
 }
+
+// The scan names lz4 by its old owner (cyan4973/lz4) and the card sits under the current name.
+// The advisory listed for the copy selects the card, and the copy is analyzed as with its own.
+func TestNativeRenamedRepositoryTakesTheCard(t *testing.T) {
+	renamed := func(scan string) string { return strings.ReplaceAll(scan, lz4Purl, "pkg:github/cyan4973/lz4") }
+	v := verdictOf(t, analyzeNative(t, nil, renamed), lz4Advis)
+	if v.Purl != "pkg:github/cyan4973/lz4" || v.Verdict != engine.Reachable || len(v.CallChains) == 0 {
+		t.Fatalf("cyan4973/lz4: %+v", v)
+	}
+
+	// Without the advisory listed for the copy, a card of another name is not its card.
+	unlisted := func(scan string) string {
+		scan = strings.Replace(scan, `"purls": ["pkg:github/lz4/lz4@1.9.3"]`, `"purls": []`, 1)
+		return renamed(scan)
+	}
+	for _, v := range analyzeNative(t, nil, unlisted).Verdicts {
+		if v.Advisory == lz4Advis {
+			t.Fatalf("a card of another name was taken without the advisory listed: %+v", v)
+		}
+	}
+}
+
+func TestRenamedCards(t *testing.T) {
+	card := func(purl, advisory string, aliases ...string) *engine.Card {
+		return &engine.Card{PURL: purl, Advisory: advisory, Aliases: aliases}
+	}
+	set := &engine.CardSet{Cards: []*engine.Card{
+		card("pkg:github/lz4/lz4", "GHSA-lz4", "CVE-2021-3520"),
+		card("pkg:github/radare/radare2", "CVE-2022-1"),
+		card("pkg:github/acme/lz4-fork", "CVE-2023-1"),
+		card("pkg:npm/lz4", "CVE-2024-1"),
+		card("pkg:github/madler/zlib", "CVE-2022-37434"),
+	}}
+	deps := []appreach.Dependency{
+		{Purl: "pkg:github/cyan4973/lz4", Version: "1.9.2"},
+		{Purl: "pkg:github/radareorg/radare2", Version: "5.7.0"},
+		{Purl: "pkg:github/madler/zlib", Version: "1.2.11"},
+	}
+	known := map[string][]string{
+		// By alias; another name; another type; and one with no card at all.
+		"pkg:github/cyan4973/lz4@1.9.2":      {"CVE-2021-3520", "CVE-2023-1", "CVE-2024-1", "CVE-2099-1"},
+		"pkg:github/radareorg/radare2@5.7.0": {"CVE-2022-1"},
+		// Its own card: not copied again.
+		"pkg:github/madler/zlib@1.2.11": {"CVE-2022-37434"},
+	}
+	got := renamedCards(set, deps, known)
+	var added []string
+	for _, c := range got.Cards[len(set.Cards):] {
+		added = append(added, c.PURL+" "+c.Advisory)
+	}
+	want := []string{"pkg:github/cyan4973/lz4 GHSA-lz4", "pkg:github/radareorg/radare2 CVE-2022-1"}
+	if !reflect.DeepEqual(added, want) {
+		t.Fatalf("copies = %v, want %v", added, want)
+	}
+	if set.Cards[0].PURL != "pkg:github/lz4/lz4" || len(set.Cards) != 5 {
+		t.Fatalf("the card set given was changed: %+v", set.Cards)
+	}
+	if renamedCards(set, deps, nil) != set {
+		t.Fatal("without known advisories the card set must be returned as is")
+	}
+}
