@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.3] - 2026-12-11
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.73.0): an npm package whose `main` points at a built bundle
+  (`dist/`, as in axios 1.x) is analyzed from its sources (`lib/`). Before, the bundle was skipped as
+  built output and taken as the entry anyway, so `require('axios')` and `import axios from 'axios'`
+  linked nothing and axios advisories (GHSA-jqh4, GHSA-xj6q) read `unreachable`. Graphs the server
+  mined before this fix (`graph-algo-node-20`) are replaced when they are mined again (`node-21`).
+
 ## [0.27.2] - 2026-12-10
 
 ### Fixed
