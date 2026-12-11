@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   linked nothing and axios advisories (GHSA-jqh4, GHSA-xj6q) read `unreachable`. Graphs the server
   mined before this fix (`graph-algo-node-20`) are replaced when they are mined again (`node-21`).
 - Builds with Go 1.27.5, up from 1.27.4: fixes standard-library advisories in `net/http` and
-  `encoding/json` (GO-2026-7038).
+  `encoding/json` (GO-2026-7038), and with golang.org/x/net v0.64.0, up from v0.61.0 (GO-2026-7051).
 
 ## [0.27.2] - 2026-12-10
 
