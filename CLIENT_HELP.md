@@ -384,8 +384,9 @@ its manifest is not read as a flat list instead.
 - `raw` adds a `dependencies` list with one root per manifest a lockfile resolved: `manifest`,
   `lockfile`, `ecosystem`, `status` (`complete`, `partial` or `unknown`), `reason` and `detail`
   when it is not complete, `dev_known`, `direct` (the `purl@version` of each package the
-  manifest declares, as this root's lockfile resolved it), and its `edges` (`from` depends on
-  `to`). A manifest resolved by two lockfiles is two roots, each with its own versions. Which
+  manifest declares, as this root's lockfile resolved it), `hoisted` (npm package-lock only, for a
+  package installed at several versions: the `purl@version` of the copy the manifest's own code
+  loads by name; the others are nested), and its `edges` (`from` depends on `to`). A manifest resolved by two lockfiles is two roots, each with its own versions. Which
   components a root reaches is also on their evidence: a manifest path with `match_type`
   `declared` means the manifest declares the package, `transitive` means its lockfile pulls it
   in. A component that is the project's own package (a workspace member, a
@@ -934,7 +935,8 @@ One version per package is analyzed, the one the project builds or installs:
 
 - Go: the version minimal version selection builds (`go list -m all`); the lower versions in the
   module graph are not built and are not listed.
-- Several manifests: the one a lockfile resolved first, then the one nearest the project root.
+- Several manifests: the one nearest the project root, and at the same depth one a lockfile
+  resolved before a flat one.
   A different version from another manifest (a lab's `requirements.txt` in a subfolder) is not
   merged in.
 - npm: the version `package.json` declares, else the hoisted copy (`node_modules/<name>`, the one

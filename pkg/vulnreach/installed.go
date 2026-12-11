@@ -25,6 +25,7 @@ package vulnreach
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -267,7 +268,18 @@ func completeNode(root string, closure Closure) Closure {
 			out.Skipped = append(out.Skipped, s)
 		}
 	}
+	// The nested copies the install holds besides the analyzed one stay listed, so their
+	// advisories read unknown rather than vanish.
+	for _, s := range installed.Skipped {
+		if isNpm(s.Purl) {
+			s.Manifest = "node_modules/.package-lock.json"
+			out.Skipped = append(out.Skipped, s)
+		}
+	}
 	slices.SortFunc(out.Dependencies, func(a, b appreach.Dependency) int { return strings.Compare(a.Purl, b.Purl) })
+	slices.SortFunc(out.Skipped, func(a, b Skipped) int {
+		return cmp.Or(cmp.Compare(a.Purl, b.Purl), compareVersions(a.Purl, a.Version, b.Version), cmp.Compare(a.Manifest, b.Manifest))
+	})
 	return out
 }
 

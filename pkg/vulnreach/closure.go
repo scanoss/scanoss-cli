@@ -81,8 +81,9 @@ type Closure struct {
 //     manifest declares wins, then the copy its own code loads by name (npm's hoisted copy),
 //     then the copy most packages depend on, then the highest; every other copy is a
 //     version_conflict, analyzed by no one until reach keys a closure by copy.
-//   - Across manifests, the version of the manifest the project installs wins: one a lockfile
-//     resolved before a flat one, then the one nearest the project root. A different version
+//   - Across manifests, the version of the manifest the project installs wins: the one nearest
+//     the project root, and at the same depth one a lockfile resolved before a flat one (an
+//     example's poetry.lock in a subfolder does not outrank the root's requirements.txt). A different version
 //     from another manifest (a lab's requirements.txt beside the project's) is a
 //     version_conflict naming that manifest, never merged in.
 //
@@ -182,7 +183,7 @@ func pickVersion(purl string, cands []candidate, rank map[string]int, loads func
 		byManifest[c.manifest] = append(byManifest[c.manifest], c)
 	}
 	manifests := slices.SortedFunc(maps.Keys(byManifest), func(a, b string) int {
-		return cmp.Or(cmp.Compare(rank[a], rank[b]), cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), cmp.Compare(a, b))
+		return cmp.Or(cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), cmp.Compare(rank[a], rank[b]), cmp.Compare(a, b))
 	})
 	type pick struct{ version, manifest string }
 	var picks []pick
@@ -229,8 +230,8 @@ func pickVersion(purl string, cands []candidate, rank map[string]int, loads func
 	return dep, skipped
 }
 
-// manifestRanks orders the manifests that decide a version: one a lockfile (or the toolchain)
-// resolved into a graph comes before one parsed flat.
+// manifestRanks orders the manifests at one depth that decide a version: one a lockfile (or the
+// toolchain) resolved into a graph comes before one parsed flat.
 func manifestRanks(roots []sbom.DependencyRoot) map[string]int {
 	rank := map[string]int{}
 	for _, r := range roots {

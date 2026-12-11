@@ -323,3 +323,26 @@ func TestSkippedVerdictsConflictInRangeOnly(t *testing.T) {
 		t.Errorf("verdicts = %+v", got)
 	}
 }
+
+// Depth decides before the lockfile: an example's poetry.lock in a subfolder does not outrank the
+// project's own requirements.txt at the root.
+func TestClosureOfRootManifestBeatsADeeperLockfile(t *testing.T) {
+	pin := func(manifest, version string) sbom.Component {
+		return sbom.Component{Purl: "pkg:pypi/django", Version: version, Scope: sbom.ScopeDeclared,
+			Evidence: []sbom.FileEvidence{{Path: manifest, MatchType: "declared"}}}
+	}
+	inv := sbom.Inventory{
+		Components: []sbom.Component{pin("requirements.txt", "4.2"), pin("examples/demo/pyproject.toml", "3.2.18")},
+		Dependencies: []sbom.DependencyRoot{
+			{Manifest: "examples/demo/pyproject.toml", Lockfile: "examples/demo/poetry.lock", Ecosystem: "pypi", Status: sbom.GraphComplete},
+		},
+	}
+	got := ClosureOf(inv)
+	if want := []string{"pkg:pypi/django@4.2"}; !reflect.DeepEqual(depRefs(got), want) {
+		t.Errorf("dependencies = %v, want %v", depRefs(got), want)
+	}
+	wantSkipped := []Skipped{{Purl: "pkg:pypi/django", Version: "3.2.18", Reason: SkipVersionConflict, Manifest: "examples/demo/pyproject.toml"}}
+	if !reflect.DeepEqual(got.Skipped, wantSkipped) {
+		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, wantSkipped)
+	}
+}

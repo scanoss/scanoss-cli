@@ -14,13 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Go: the version minimal version selection builds (`go list -m all`). Before, it was the oldest
     version in `go mod graph`, and the built one was reported `unknown/version_conflict`, 600+ rows
     per project. Lower versions are not built, so they are no longer reported at all.
-  - Python: the versions of the manifest the project installs (a lockfile first, then the one
-    nearest the project root). Other manifests, such as a lab's `requirements.txt` in a subfolder,
+  - Python: the versions of the manifest the project installs (the one nearest the project root,
+    and at the same depth a lockfile before a flat manifest). Other manifests, such as a lab's `requirements.txt` in a subfolder,
     are no longer merged in: their different versions are reported `version_conflict` with the
     manifest named (`skipped[].manifest`, and "from <manifest>" in the table).
   - npm: the hoisted copy, the one the project's own `require` loads. The resolved graph now marks
     it (`hoisted` on a package-lock root, only for a package installed at several versions).
-    The nested copies stay `version_conflict`.
+    The nested copies stay `version_conflict`, also when they come from
+    `node_modules/.package-lock.json` without a lockfile (before, those were dropped silently).
   - A `version_conflict` row is now produced only for advisories whose affected range holds that
     version.
   Verdicts are computed on this machine, so the server's graphs need no re-mine and no graph-algo

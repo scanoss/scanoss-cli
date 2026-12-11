@@ -26,6 +26,7 @@ package vulnreach
 import (
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/scanoss/reach/appreach"
@@ -113,5 +114,29 @@ func TestCompleteFromInstalledNode(t *testing.T) {
 	}
 	if len(got.Skipped) != 0 {
 		t.Errorf("skipped = %+v", got.Skipped)
+	}
+}
+
+// A package node_modules holds at two versions keeps its nested copy listed as a
+// version_conflict from the install record, so its advisories read unknown instead of vanishing.
+func TestCompleteFromInstalledNodeKeepsNestedCopies(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, "package.json"), `{"name":"app","dependencies":{"express":"^4.12.0","body-parser":"^1.9.0"}}`)
+	put(t, filepath.Join(root, "node_modules", ".package-lock.json"), `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+		"node_modules/express":{"version":"4.12.4","dependencies":{"qs":"2.4.2"}},
+		"node_modules/express/node_modules/qs":{"version":"2.4.2"},
+		"node_modules/body-parser":{"version":"1.9.0","dependencies":{"qs":"2.2.4"}},
+		"node_modules/qs":{"version":"2.2.4"}}}`)
+	in := Closure{Skipped: []Skipped{
+		{Purl: "pkg:npm/body-parser", Version: "^1.9.0", Reason: SkipUnpinned},
+		{Purl: "pkg:npm/express", Version: "^4.12.0", Reason: SkipUnpinned},
+	}}
+	got := CompleteFromInstalled(root, in, SourceOptions{})
+	if !slices.ContainsFunc(got.Dependencies, func(d appreach.Dependency) bool { return d.Purl == "pkg:npm/qs" && d.Version == "2.2.4" }) {
+		t.Errorf("dependencies = %+v, want the hoisted qs 2.2.4", got.Dependencies)
+	}
+	want := []Skipped{{Purl: "pkg:npm/qs", Version: "2.4.2", Reason: SkipVersionConflict, Manifest: "node_modules/.package-lock.json"}}
+	if !reflect.DeepEqual(got.Skipped, want) {
+		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, want)
 	}
 }
