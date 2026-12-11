@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Rulesets (`vulnerabilities reach`, crypto rules): the UAT API's lease signing key (`uat-2026-11`)
+  is built in, trusted only when `--api-url` is `uat.scanoss.com`. Before, every run against UAT
+  failed with exit code 3 unless `SCANOSS_RULESET_PUBKEYS` was set. Other hosts trust only the
+  production key, as before. A lease signed by a key the CLI does not trust now says how to trust
+  it: `set SCANOSS_RULESET_PUBKEYS=<key id>:<base64 public key>`.
+
 ## [0.27.5] - 2026-12-11
 
 ### Fixed

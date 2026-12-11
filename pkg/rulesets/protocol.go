@@ -101,7 +101,7 @@ func parseLease(data []byte, keys map[string]ed25519.PublicKey) (Lease, error) {
 	}
 	pub, ok := keys[l.SigningKeyID]
 	if !ok {
-		return Lease{}, fmt.Errorf("%w: %q", ErrUnknownKey, l.SigningKeyID)
+		return Lease{}, fmt.Errorf("%w: %q; to trust it, set %s=%s:<base64 public key> (the API operator publishes it)", ErrUnknownKey, l.SigningKeyID, PubKeysEnv, l.SigningKeyID)
 	}
 	if !ed25519.Verify(pub, env.Lease, env.Signature) {
 		return Lease{}, ErrSignature

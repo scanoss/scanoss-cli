@@ -41,15 +41,29 @@ var builtinKeys = map[string]string{
 	"srv-2026-11": "e99SEjRkkkwjCFRcUk8efbwy3304CLpnZcMv8eQ2tXQ=",
 }
 
+// hostKeys are built-in keys trusted only for one API host: the UAT API signs its leases with
+// its own key, which must not sign the rulesets of any other host.
+var hostKeys = map[string]map[string]string{
+	"uat.scanoss.com": {"uat-2026-11": "v8j5nUW401ZxDazGMRVrio1FbXHhUsq46feLtvrTGUE="},
+}
+
 // TrustedKeys returns the built-in keys plus those in PubKeysEnv.
 func TrustedKeys() (map[string]ed25519.PublicKey, error) {
+	return TrustedKeysFor("")
+}
+
+// TrustedKeysFor returns the keys trusted for the API at host: the built-in keys, those built in
+// for that host, and those in PubKeysEnv.
+func TrustedKeysFor(host string) (map[string]ed25519.PublicKey, error) {
 	keys := make(map[string]ed25519.PublicKey, len(builtinKeys))
-	for id, b64 := range builtinKeys {
-		pub, err := decodeKey(b64)
-		if err != nil {
-			return nil, fmt.Errorf("built-in ruleset key %q: %w", id, err)
+	for _, set := range []map[string]string{builtinKeys, hostKeys[strings.ToLower(host)]} {
+		for id, b64 := range set {
+			pub, err := decodeKey(b64)
+			if err != nil {
+				return nil, fmt.Errorf("built-in ruleset key %q: %w", id, err)
+			}
+			keys[id] = pub
 		}
-		keys[id] = pub
 	}
 	extra, err := ParsePublicKeys(os.Getenv(PubKeysEnv))
 	if err != nil {

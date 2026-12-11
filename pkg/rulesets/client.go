@@ -86,7 +86,7 @@ type Options struct {
 	// RunDir is where run-* directories are created (default <CacheDir>/runs). Unpacked rules are
 	// plaintext, so stale run-* directories under it are pruned (see runDirTTL).
 	RunDir string
-	// Keys are the trusted lease signing keys (default TrustedKeys()).
+	// Keys are the trusted lease signing keys (default TrustedKeysFor the API host).
 	Keys map[string]ed25519.PublicKey
 	// Now is the clock (default time.Now).
 	Now func() time.Time
@@ -125,7 +125,7 @@ func New(opts Options) (*Client, error) {
 	}
 	keys := opts.Keys
 	if keys == nil {
-		if keys, err = TrustedKeys(); err != nil {
+		if keys, err = TrustedKeysFor(base.Hostname()); err != nil {
 			return nil, fmt.Errorf("rulesets: %w", err)
 		}
 	}
