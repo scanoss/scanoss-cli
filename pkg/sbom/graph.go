@@ -43,15 +43,19 @@ const (
 // versions, which evidence alone cannot tell apart since it names only the manifest. Edges run
 // between component refs (see Component.Ref).
 type DependencyRoot struct {
-	Manifest  string           `json:"manifest"` // slash path of the manifest, relative to the project
-	Lockfile  string           `json:"lockfile"` // slash path of the lockfile it was resolved from
-	Ecosystem string           `json:"ecosystem"`
-	Status    GraphStatus      `json:"status"`
-	Reason    string           `json:"reason,omitempty"`
-	Detail    string           `json:"detail,omitempty"`
-	DevKnown  bool             `json:"dev_known"` // the manifests said which dependencies are dev; false means every member is kept as runtime
-	Direct    []string         `json:"direct"`    // refs of the components the manifest declares, sorted
-	Edges     []DependencyEdge `json:"edges"`     // From depends on To; both ends are component refs
+	Manifest  string      `json:"manifest"` // slash path of the manifest, relative to the project
+	Lockfile  string      `json:"lockfile"` // slash path of the lockfile it was resolved from
+	Ecosystem string      `json:"ecosystem"`
+	Status    GraphStatus `json:"status"`
+	Reason    string      `json:"reason,omitempty"`
+	Detail    string      `json:"detail,omitempty"`
+	DevKnown  bool        `json:"dev_known"` // the manifests said which dependencies are dev; false means every member is kept as runtime
+	Direct    []string    `json:"direct"`    // refs of the components the manifest declares, sorted
+	// Hoisted are the refs, sorted, of the copies the manifest's own code loads by name, for a
+	// package it installs at several versions (npm nests the others under the packages that
+	// load them). Empty when every package is at one version or the lockfile does not say.
+	Hoisted []string         `json:"hoisted,omitempty"`
+	Edges   []DependencyEdge `json:"edges"` // From depends on To; both ends are component refs
 }
 
 // DependencyEdge says that From depends on To.

@@ -85,7 +85,8 @@
         },
         {
           "id": "pkg:npm/ms@1.0.0",
-          "direct": true
+          "direct": true,
+          "hoisted": true
         },
         {
           "id": "pkg:npm/ms@2.1.3",

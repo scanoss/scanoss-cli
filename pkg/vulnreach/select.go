@@ -156,8 +156,10 @@ func GraphsNeeded(deps []appreach.Dependency, candidates []Candidate) []string {
 	return out
 }
 
-// SkippedVerdicts reports each skipped dependency that has a card as unknown: its version is
-// not known, so no card can be ruled out, and an unanalyzed dependency must not read as clean.
+// SkippedVerdicts reports each skipped dependency that has a card as unknown, so an unanalyzed
+// dependency never reads as clean. An unpinned one has no version, so no card can be ruled
+// out; a version left out by a conflict is pinned, so only the cards whose affected ranges
+// contain it, or cannot exclude it, apply.
 func SkippedVerdicts(skipped []Skipped, cards *engine.CardSet) []engine.AdvisoryVerdict {
 	if cards == nil {
 		return nil
@@ -166,6 +168,9 @@ func SkippedVerdicts(skipped []Skipped, cards *engine.CardSet) []engine.Advisory
 	for _, s := range skipped {
 		for _, c := range cards.Cards {
 			if canonicalPurl(c.PURL) != s.Purl {
+				continue
+			}
+			if s.Reason == SkipVersionConflict && c.Affected.Contains(ecosystemOf(s.Purl), closureVersion(s.Purl, s.Version)) == affected.NotAffected {
 				continue
 			}
 			out = append(out, engine.AdvisoryVerdict{Purl: s.Purl, Version: s.Version, Advisory: c.Advisory, Aliases: c.Aliases,

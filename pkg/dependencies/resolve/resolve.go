@@ -173,6 +173,11 @@ type Member struct {
 	ID     NodeID `json:"id"`
 	Direct bool   `json:"direct"`        // declared by the manifest; false means only in the lockfile
 	Dev    bool   `json:"dev,omitempty"` // the root reaches it only through dev dependencies
+	// Hoisted marks, for a package the root installs at several versions, the
+	// copy the root's own code loads by name (npm: the node_modules folder
+	// nearest the manifest). The other copies are nested: only the packages
+	// they are installed under load them. Unset for a package at one version.
+	Hoisted bool `json:"hoisted,omitempty"`
 }
 
 // Edge says that From depends on To.
