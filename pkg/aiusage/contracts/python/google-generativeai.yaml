@@ -1,0 +1,14 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: google-generativeai
+  coordinates: [google-generativeai]
+  version_range: ">=0.3,<1.0"
+  description: The model object of the deprecated google.generativeai SDK, read from google-generativeai 0.3.0 and 0.8.6 source.
+contracts:
+  - {method: google.generativeai.GenerativeModel, arity: 0, return: {type: google.generativeai.GenerativeModel, confidence: high}, role: factory}
+  - {method: google.generativeai.GenerativeModel.<init>, arity: 0, return: {type: google.generativeai.GenerativeModel, confidence: high}, role: factory}
+attributes: []
+hierarchy:
+  google.generativeai.GenerativeModel: [builtins.object]
+  builtins.object: []
