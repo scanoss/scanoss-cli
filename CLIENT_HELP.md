@@ -539,6 +539,14 @@ API is unreachable an expired copy is used up to `--max-stale-age` (default `30d
 only while the scan runs, and an interrupted run removes them. `--rules-dir` uses a local
 directory of rule card files instead, with no download.
 
+**Ruleset signing keys.** A downloaded ruleset is used only when its lease is signed by a trusted
+key. Built in: `srv-2026-11`, the SCANOSS API's key, for every API URL, and `uat-2026-11` for
+`uat.scanoss.com` only. An API with another key (an on-premise or lab deployment) fails with exit
+code 3 and `untrusted lease signing key "<id>"`; trust it with
+`SCANOSS_RULESET_PUBKEYS=<id>:<base64 Ed25519 public key>[,<id>:<key>...]`, which the API's
+operator publishes. A key with a built-in id replaces the built-in key. The same keys verify the
+`vulnerabilities reach` cards.
+
 **Output.** `raw` (default) writes an `ai_usage` section in the raw document; `-f cyclonedx`
 (alias `aibom`) writes a CycloneDX 1.7 AIBOM: providers as services, models as
 `machine-learning-model` components, local MCP servers as components, risks as vulnerabilities.
