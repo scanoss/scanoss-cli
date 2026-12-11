@@ -1,0 +1,29 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: groq
+  coordinates: [groq]
+  version_range: ">=0.4,<2.0"
+  description: The client objects of the Groq SDK, read from groq 0.4.0 and 1.7.0 source.
+contracts:
+  - {method: groq.Groq, arity: 0, return: {type: groq.Groq, confidence: high}, role: factory}
+  - {method: groq.Groq.<init>, arity: 0, return: {type: groq.Groq, confidence: high}, role: factory}
+  - {method: groq.AsyncGroq, arity: 0, return: {type: groq.AsyncGroq, confidence: high}, role: factory}
+  - {method: groq.AsyncGroq.<init>, arity: 0, return: {type: groq.AsyncGroq, confidence: high}, role: factory}
+  - {method: groq.Client, arity: 0, return: {type: groq.Groq, confidence: high}, role: factory}
+  - {method: groq.Client.<init>, arity: 0, return: {type: groq.Groq, confidence: high}, role: factory}
+  - {method: groq.AsyncClient, arity: 0, return: {type: groq.AsyncGroq, confidence: high}, role: factory}
+  - {method: groq.AsyncClient.<init>, arity: 0, return: {type: groq.AsyncGroq, confidence: high}, role: factory}
+attributes:
+  - {name: groq.Groq.chat, type: groq.resources.chat.chat.Chat}
+  - {name: groq.resources.chat.chat.Chat.completions, type: groq.resources.chat.completions.Completions}
+  - {name: groq.AsyncGroq.chat, type: groq.resources.chat.chat.AsyncChat}
+  - {name: groq.resources.chat.chat.AsyncChat.completions, type: groq.resources.chat.completions.AsyncCompletions}
+hierarchy:
+  groq.Groq: [builtins.object]
+  groq.AsyncGroq: [builtins.object]
+  groq.resources.chat.chat.Chat: [builtins.object]
+  groq.resources.chat.chat.AsyncChat: [builtins.object]
+  groq.resources.chat.completions.Completions: [builtins.object]
+  groq.resources.chat.completions.AsyncCompletions: [builtins.object]
+  builtins.object: []

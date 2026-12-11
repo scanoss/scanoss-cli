@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of failing, and counts it in the report's `rules[].skipped_cards`; the other cards still run.
 - `ai-usage -f cyclonedx`: each `prompt_flow` finding with a route adds a `scanoss:ai:flow` property
   after its location, from the source call to the sink.
+- `ai-usage` types calls through the Python clients of groq, together, ollama, cohere and
+  google-generativeai (`Groq().chat.completions.create(...)`), so rule cards for these SDKs match them.
 
 ## [0.28.0] - 2026-12-11
 
