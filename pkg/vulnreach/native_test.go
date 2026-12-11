@@ -451,3 +451,24 @@ func TestNativeConditionNotMetIsConditional(t *testing.T) {
 		t.Fatalf("lz4: verdict %s (%s), outcome %s", v.Verdict, v.Reason, v.ConditionsOutcome)
 	}
 }
+
+// A project that compiles its own copy of the component's code, one the scan attributes to the
+// project (sbitx's top-level mongoose.c, while the scan found mongoose's web/src tree as the
+// copy), calls those functions, not the copy's. The copy's targets read unreachable although the
+// same functions are reached in the project: the verdict is unknown, defined_in_project.
+func TestNativeTargetDefinedInProjectIsNotUnreachable(t *testing.T) {
+	report := analyzeNative(t, func(root string) {
+		if err := os.RemoveAll(filepath.Join(root, "src", "codec")); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(root, "src", "lz4_amalgamation.c"), `int LZ4_decompress_safe(const char* src, char* dst, int srcSize, int dstCapacity) { return src[0] + srcSize + dstCapacity; }
+`)
+		writeFile(t, filepath.Join(root, "src", "main.c"), `int LZ4_decompress_safe(const char* src, char* dst, int srcSize, int dstCapacity);
+int main(void) { char dst[64]; return LZ4_decompress_safe("frame", dst, 5, 64); }
+`)
+	}, nil)
+	v := verdictOf(t, report, lz4Advis)
+	if v.Verdict != engine.Unknown || v.Reason != ReasonDefinedInProject {
+		t.Fatalf("lz4: %s/%s, want unknown/%s", v.Verdict, v.Reason, ReasonDefinedInProject)
+	}
+}

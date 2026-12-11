@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory of the project, or whose name is that directory's. The files under one directory form
   one copy, at the version most of them have. A file that looks vendored but that no match
   attributes is reported on stderr as `vendored component not attributed`.
+- `vulnerabilities reach --scan-results`: a copy's `unreachable` verdict becomes `unknown`
+  (`defined_in_project`) when the project's own code, outside the copies, defines one of the
+  advisory's target functions. sbitx compiles its top-level `mongoose.c`, which the scan attributes
+  to sbitx, while the copy the scan found is mongoose's `web/src` tree: its targets were not reached
+  only because the project calls its own definitions.
 
 - Rulesets (`vulnerabilities reach`, crypto rules): the UAT API's lease signing key (`uat-2026-11`)
   is built in, trusted only when `--api-url` is `uat.scanoss.com`. Before, every run against UAT

@@ -272,6 +272,42 @@ func nativeMacros(root string) map[string][]string {
 	return macros
 }
 
+// ReasonDefinedInProject: a copy's targets are not reached, but the project's own code (outside
+// the copies) defines a function of the same name, a copy of the component the scan attributes to
+// the project: its calls reach that one, which no card annotates.
+const ReasonDefinedInProject = "defined_in_project"
+
+// unreachableDefinedInProject makes unknown the unreachable verdicts of copies whose targets the
+// project also defines (sbitx compiles its top-level mongoose.c while the scan found mongoose's
+// web/src tree as the copy): unreachable would be said of code the project does not build.
+func unreachableDefinedInProject(verdicts []engine.AdvisoryVerdict, project *gf.GraphFragmentExport) {
+	if project == nil || len(project.Functions) == 0 {
+		return
+	}
+	defined := map[string]bool{}
+	for _, fn := range project.Functions {
+		if name, _ := gf.NativeLinkName(fn.Key); name != "" {
+			defined[name] = true
+		}
+	}
+	for i := range verdicts {
+		v := &verdicts[i]
+		if v.Verdict != engine.Unreachable {
+			continue
+		}
+		for _, t := range v.Targets {
+			if slices.ContainsFunc(t.Resolved, func(key string) bool {
+				name, _ := gf.NativeLinkName(key)
+				return defined[name]
+			}) {
+				slog.Warn("the project defines a function an advisory targets in a copy; the verdict is unknown", "advisory", v.Advisory, "purl", v.Purl, "function", t.Function)
+				v.Verdict, v.Reason = engine.Unknown, ReasonDefinedInProject
+				break
+			}
+		}
+	}
+}
+
 // nativeInput fills the native group's part of the engine input: where each copy's files are
 // upstream, the macros, and the advisories known to affect the copies.
 func nativeInput(in *engine.Input, root string, located map[engine.ComponentKey]Located, known map[string][]string) {
