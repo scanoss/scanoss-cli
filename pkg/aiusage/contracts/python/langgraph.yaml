@@ -11,11 +11,21 @@ contracts:
   - {method: langgraph.graph.state.StateGraph, arity: 1, return: {type: langgraph.graph.state.StateGraph, confidence: high}, role: factory}
   - {method: langgraph.graph.state.StateGraph.<init>, arity: 1, return: {type: langgraph.graph.state.StateGraph, confidence: high}, role: factory}
   - method: langgraph.graph.StateGraph.add_node
+    arity: 1
+    return: {type: langgraph.graph.StateGraph, confidence: high}
+    parameters:
+      - {index: 0, name: node, role: callback}
+  - method: langgraph.graph.StateGraph.add_node
     arity: 2
     return: {type: langgraph.graph.StateGraph, confidence: high}
     parameters:
       - {index: 0, name: node, role: callback}
       - {index: 1, name: action, role: callback}
+  - method: langgraph.graph.state.StateGraph.add_node
+    arity: 1
+    return: {type: langgraph.graph.state.StateGraph, confidence: high}
+    parameters:
+      - {index: 0, name: node, role: callback}
   - method: langgraph.graph.state.StateGraph.add_node
     arity: 2
     return: {type: langgraph.graph.state.StateGraph, confidence: high}
