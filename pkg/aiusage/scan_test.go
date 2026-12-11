@@ -217,6 +217,9 @@ cards:
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("findings = %v, want %v", got, want)
 	}
+	if n := report.Rules[0].SkippedCards; n != 3 {
+		t.Errorf("skipped_cards = %d, want 3", n)
+	}
 	out := buf.String()
 	for _, w := range []string{
 		"rule=ai.test.acme-future file=python/acme/future.cards",
@@ -290,6 +293,9 @@ func TestScanReportsCrossFileFlow(t *testing.T) {
 	report, err := Scan(context.Background(), filepath.Join(root, "project"), Options{RulesDir: filepath.Join(root, "rules"), Reachability: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if n := report.Rules[0].SkippedCards; n != 0 {
+		t.Errorf("skipped_cards = %d, want none", n)
 	}
 	var flows []sbom.AIUsageFinding
 	for _, f := range report.Findings {

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model's output takes across files to the sink (`flow`), with its `source`, `sink`, provider and
   model. Rulesets without flow cards are scanned and reported as before.
 - `ai-usage` skips a rule card it cannot read with a warning naming the rule, file and reason,
-  instead of failing; the other cards still run.
+  instead of failing, and counts it in the report's `rules[].skipped_cards`; the other cards still run.
 
 ## [0.28.0] - 2026-12-11
 
