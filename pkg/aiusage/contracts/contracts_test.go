@@ -24,6 +24,7 @@
 package contracts
 
 import (
+	"fmt"
 	"testing"
 
 	reachcontracts "github.com/scanoss/reach/callgraph/contracts"
@@ -44,6 +45,37 @@ func TestContractsLoad(t *testing.T) {
 	} {
 		if got := kb.AttributeType(c.class, c.attr); got != c.want {
 			t.Errorf("%s.%s = %q, want %q", c.class, c.attr, got, c.want)
+		}
+	}
+}
+
+// The flow contracts name the arguments a prompt flow passes: the functions a
+// graph runs and the text a raw SQL builder returns.
+func TestFlowContracts(t *testing.T) {
+	for _, c := range []struct {
+		ecosystem, method, role string
+		arity                   int
+		want                    []int
+	}{
+		{"python", "langgraph.graph.StateGraph.add_node", reachcontracts.ParameterCallback, 2, []int{0, 1}},
+		{"python", "langgraph.graph.state.StateGraph.add_node", reachcontracts.ParameterCallback, 2, []int{0, 1}},
+		{"node", "drizzle-orm.sql.raw", reachcontracts.ParameterReturned, 1, []int{0}},
+		{"node", "@prisma/client.Prisma.raw", reachcontracts.ParameterReturned, 1, []int{0}},
+	} {
+		kb, err := reachcontracts.LoadFS(files, c.ecosystem)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctrs := kb.ContractsFor(c.method, c.arity)
+		if len(ctrs) != 1 {
+			t.Fatalf("%s: %d contracts", c.method, len(ctrs))
+		}
+		var got []int
+		for _, p := range ctrs[0].ParametersWithRole(c.role) {
+			got = append(got, *p.Index)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%s %s arguments = %v, want %v", c.method, c.role, got, c.want)
 		}
 	}
 }

@@ -1,0 +1,27 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: langgraph
+  coordinates: [langgraph]
+  version_range: ">=0.2"
+  description: StateGraph runs the functions registered with add_node, as add_node(name, fn) or add_node(fn).
+contracts:
+  - {method: langgraph.graph.StateGraph, arity: 1, return: {type: langgraph.graph.StateGraph, confidence: high}, role: factory}
+  - {method: langgraph.graph.StateGraph.<init>, arity: 1, return: {type: langgraph.graph.StateGraph, confidence: high}, role: factory}
+  - {method: langgraph.graph.state.StateGraph, arity: 1, return: {type: langgraph.graph.state.StateGraph, confidence: high}, role: factory}
+  - {method: langgraph.graph.state.StateGraph.<init>, arity: 1, return: {type: langgraph.graph.state.StateGraph, confidence: high}, role: factory}
+  - method: langgraph.graph.StateGraph.add_node
+    arity: 2
+    return: {type: langgraph.graph.StateGraph, confidence: high}
+    parameters:
+      - {index: 0, name: node, role: callback}
+      - {index: 1, name: action, role: callback}
+  - method: langgraph.graph.state.StateGraph.add_node
+    arity: 2
+    return: {type: langgraph.graph.state.StateGraph, confidence: high}
+    parameters:
+      - {index: 0, name: node, role: callback}
+      - {index: 1, name: action, role: callback}
+hierarchy:
+  langgraph.graph.StateGraph: [builtins.object]
+  langgraph.graph.state.StateGraph: [builtins.object]
