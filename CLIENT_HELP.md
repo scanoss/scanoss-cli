@@ -925,6 +925,7 @@ scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 | `--max-chains` | `5` | Call chains kept per advisory (the table prints the shortest) |
 | `--python-packages` | none | Extra virtual environments or site-packages to read installed Python distributions from |
 | `--include-tests` | off | Also read test files |
+| `--all` | off | Table: list every verdict (by default, above 15 undecided ones are counted by reason) |
 | `--scan-results` | none | SCANOSS scan result of the project (v3 JSON or `scan --format raw`): the C and C++ components (`pkg:github`) copied into the tree by file match are analyzed on this machine (see below) |
 
 Verdicts and their VEX statement: `reachable` is `exploitable`; `unreachable` is `not_affected` with
@@ -934,6 +935,13 @@ partial, or a target matched by name only is `unknown` (reason `dependency_witho
 `partial_card`, `lenient_target_resolution`, ...), never `unreachable`. An advisory reached only from
 functions your entry points never call (dead code) is `unknown` with reason `only_from_uncalled_code`,
 with its chains, when the project has a recognized entry point (`main`, a framework handler).
+
+The table's WHY column says each verdict in a sentence: for `reachable`, the function the shortest
+chain ends at; for `unknown` and `not_analyzed`, the reason, followed by its code. A card the rules
+pipeline parked (generated but not confirmed) reads `card parked (low confidence)`. Decisive verdicts
+(`reachable`, `conditional`, `unreachable`) are always listed; above 15 undecided ones (`unknown`,
+`not_analyzed`), the table counts them by reason instead, and `--all` lists them. `--fail-on` counts
+every verdict either way; `--format json` lists them all.
 
 Dependencies are resolved from lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
 `go.mod`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, ...) with their edges, and from

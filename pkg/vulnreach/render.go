@@ -85,16 +85,45 @@ func shortestChain(v engine.AdvisoryVerdict) string {
 	return strings.Join(names, " -> ")
 }
 
+// collapseAbove is how many undecided verdicts (unknown, not_analyzed) the table lists one per
+// row; above it they are counted by reason.
+const collapseAbove = 15
+
+// tableLegend explains the verdicts in a sentence each.
+const tableLegend = `legend:
+  reachable     a call chain from your code reaches the vulnerable function
+  conditional   a chain reaches it, but a condition of the advisory is not met or not decided
+  unreachable   no call chain from your code reaches it
+  unknown       the analysis could not decide (see why); never read as unreachable
+  not_analyzed  no usable card for the advisory
+`
+
 func renderTable(report *Report) string {
 	var b strings.Builder
-	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "DEPENDENCY\tADVISORY\tVERDICT\tREASON\tSHORTEST CHAIN")
+	undecided := 0
 	for _, v := range report.Verdicts {
-		_, _ = fmt.Fprintf(w, "%s@%s\t%s\t%s\t%s\t%s\n", strings.TrimPrefix(v.Purl, "pkg:"), v.Version, v.Advisory, v.Verdict, dash(v.Reason), dash(shortestChain(v)))
+		if v.Verdict == engine.Unknown || v.Verdict == engine.NotAnalyzed {
+			undecided++
+		}
+	}
+	collapse := !report.ListAll && undecided > collapseAbove
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "DEPENDENCY\tADVISORY\tVERDICT\tWHY\tSHORTEST CHAIN")
+	for _, v := range report.Verdicts {
+		if collapse && (v.Verdict == engine.Unknown || v.Verdict == engine.NotAnalyzed) {
+			continue
+		}
+		_, _ = fmt.Fprintf(w, "%s@%s\t%s\t%s\t%s\t%s\n", strings.TrimPrefix(v.Purl, "pkg:"), v.Version, v.Advisory, v.Verdict, report.whyWithCode(v), dash(shortestChain(v)))
 	}
 	_ = w.Flush()
 	if len(report.Verdicts) == 0 {
 		b.WriteString("no advisory with a card applies to a dependency of this project\n")
+	}
+	if collapse {
+		for _, verdict := range []engine.Verdict{engine.Unknown, engine.NotAnalyzed} {
+			report.writeCounts(&b, verdict)
+		}
+		b.WriteString("(every row: --all, or --format json)\n")
 	}
 	b.WriteString("\n")
 	b.WriteString(summaryLine(report))
@@ -113,7 +142,129 @@ func renderTable(report *Report) string {
 	for _, c := range report.InvalidCards {
 		fmt.Fprintf(&b, "invalid card (not analyzed): %s\n", c)
 	}
+	if len(report.Verdicts) > 0 {
+		b.WriteString("\n" + tableLegend)
+	}
 	return b.String()
+}
+
+// writeCounts writes the verdicts of one kind counted by why, most first.
+func (report *Report) writeCounts(b *strings.Builder, verdict engine.Verdict) {
+	counts := map[string]int{}
+	var order []string
+	for _, v := range report.Verdicts {
+		if v.Verdict != verdict {
+			continue
+		}
+		line := report.whyWithCode(v)
+		if counts[line] == 0 {
+			order = append(order, line)
+		}
+		counts[line]++
+	}
+	if len(order) == 0 {
+		return
+	}
+	slices.SortStableFunc(order, func(x, y string) int { return counts[y] - counts[x] })
+	total := 0
+	for _, line := range order {
+		total += counts[line]
+	}
+	label := "not decided"
+	if verdict == engine.NotAnalyzed {
+		label = "without a usable card"
+	}
+	fmt.Fprintf(b, "\n%s: %d %s\n", verdict, total, label)
+	for _, line := range order {
+		fmt.Fprintf(b, "  %5d  %s\n", counts[line], line)
+	}
+}
+
+// parkedNoSink is in the no_sink text vuln_rules writes on a parked card (ParkedWhy): a card the
+// generator wrote but that could not be confirmed, which gives no verdict.
+const parkedNoSink = "could not be confirmed automatically"
+
+// reasonWords say a reason code in words.
+var reasonWords = map[string]string{
+	SkipVersionConflict:                  "another version of this package is the one analyzed",
+	SkipUnpinned:                         "the version is not pinned",
+	engine.ReasonDependencyWithoutGraph:  "no call graph or source for this dependency version",
+	engine.ReasonUnresolvedTargets:       "functions the card names are not in this version",
+	engine.ReasonNoTargetResolved:        "no function the card names is in this version",
+	engine.ReasonLenientTargetResolution: "the card's functions matched by name only, so unreachable is not claimed",
+	engine.ReasonAffectedRangeUnknown:    "the card does not say whether this version is affected",
+	engine.ReasonNoCard:                  "no card for this advisory",
+	engine.ReasonNoSink:                  "the card names no vulnerable function",
+	"ambiguous_symbol":                   "a function the card names is defined more than once",
+	"ambiguous_dispatch":                 "a call on the way could go to several functions",
+	"unresolved_dispatch":                "a call on the way could not be resolved",
+	"search_capped":                      "the search for a call chain hit its limit",
+	"defined_in_project":                 "your project defines the same function outside the vendored copy",
+	"dependency_entry_point_only":        "only the dependency's own entry points reach it",
+	"no_containing_function":             "the vulnerable code is outside any function",
+	"only_from_uncalled_code":            "only code nothing calls reaches it",
+	engine.ReasonConditionsNotMet:        "but the advisory's condition is not met in your code",
+	engine.ReasonConditionsNotMetPartial: "but the advisory's condition is not met (the card may be incomplete)",
+	engine.ReasonPartialCard:             "but the card may miss part of the flaw",
+	engine.ReasonDependencyNotEntered:    "your code never calls into this dependency",
+}
+
+// why says in words why a verdict is what it is.
+func (report *Report) why(v engine.AdvisoryVerdict) string {
+	switch v.Verdict {
+	case engine.Reachable:
+		return "a call chain from your code reaches " + reachedTarget(v)
+	case engine.Conditional:
+		tail, ok := reasonWords[v.Reason]
+		if !ok || !strings.HasPrefix(tail, "but ") {
+			tail = "but a condition of the advisory could not be decided"
+		}
+		return "a chain reaches " + reachedTarget(v) + ", " + tail
+	case engine.Unreachable:
+		if text, ok := reasonWords[v.Reason]; ok && !strings.HasPrefix(text, "but ") {
+			return text
+		}
+		return "no call chain from your code reaches the vulnerable functions"
+	}
+	if v.Reason == engine.ReasonNoSink {
+		if text := report.noSink[verdictKey(v)]; strings.Contains(text, parkedNoSink) {
+			return "card parked (low confidence)"
+		}
+	}
+	if text, ok := reasonWords[v.Reason]; ok {
+		return text
+	}
+	return dash(v.Reason)
+}
+
+// whyWithCode is why, followed for an undecided verdict by its reason code, which scripts and
+// the documentation use.
+func (report *Report) whyWithCode(v engine.AdvisoryVerdict) string {
+	line := report.why(v)
+	if v.Verdict != engine.Unknown && v.Verdict != engine.NotAnalyzed || v.Reason == "" || line == v.Reason || strings.HasSuffix(line, ")") {
+		return line
+	}
+	return line + " (" + v.Reason + ")"
+}
+
+// reachedTarget is the function a reachable verdict's shortest chain ends at.
+func reachedTarget(v engine.AdvisoryVerdict) string {
+	var best []engine.Frame
+	for _, c := range v.CallChains {
+		if len(c.Frames) > 0 && (best == nil || len(c.Frames) < len(best)) {
+			best = c.Frames
+		}
+	}
+	if len(best) > 0 {
+		last := best[len(best)-1]
+		return cmp.Or(last.Name, last.Function)
+	}
+	for _, t := range v.Targets {
+		if t.Reachability == "reachable" {
+			return t.Function
+		}
+	}
+	return "the vulnerable function"
 }
 
 func dash(s string) string {

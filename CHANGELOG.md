@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `vulnerabilities reach` table: the REASON column is now WHY, a sentence for every verdict (the
+  function a reachable chain ends at, why a verdict is unknown, followed by its code). A card that
+  vuln_rules parked shows "card parked (low confidence)" instead of a bare `no_sink`. Above 15
+  undecided verdicts (unknown, not_analyzed), the table counts them by reason; `--all` lists every
+  row. A legend explains the verdicts. JSON and SARIF output are unchanged.
+
 ### Fixed
 
 - `vulnerabilities reach --scan-results`: a header-only C++ component (cpp-httplib's `httplib.h`)
