@@ -24,6 +24,7 @@
 package vulnreach
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"io/fs"
@@ -31,6 +32,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -147,11 +149,15 @@ func isNativeSource(name string) bool {
 	return ext == ".h" || cSourceExts[ext] || cppSourceExts[ext]
 }
 
-// splitNative splits C and C++ files between the two parsers.
+// splitNative splits C and C++ files between the two parsers. A .h header that is C++ (a
+// header-only C++ library such as cpp-httplib's httplib.h) goes with the C++ sources; any other
+// .h goes with the C sources when there are any.
 func splitNative(files []string) (c, cpp []string) {
 	var headers []string
 	for _, f := range files {
 		switch ext := strings.ToLower(filepath.Ext(f)); {
+		case ext == ".h" && isCppHeader(f):
+			cpp = append(cpp, f)
 		case ext == ".h":
 			headers = append(headers, f)
 		case cSourceExts[ext]:
@@ -164,6 +170,52 @@ func splitNative(files []string) (c, cpp []string) {
 		return append(c, headers...), cpp
 	}
 	return c, append(cpp, headers...)
+}
+
+// cppHeaderMarkers are lines only C++ writes: a namespace or class body, a template, or a C++
+// standard header. A C header's extern "C" guard is not one.
+var cppHeaderMarkers = regexp.MustCompile(`(?m)^\s*(namespace\s+[A-Za-z_][\w:]*\s*\{|template\s*<|class\s+[A-Za-z_]\w*[^;(]*\{|#\s*include\s*<(string|vector|map|memory|functional|iostream|sstream|fstream|thread|mutex|atomic|regex|array|utility|algorithm|cstdint|cstring|cstdlib|cstdio)>)`)
+
+// isCppHeader reports whether the .h file is C++. Lines a C compiler skips (inside `#ifdef
+// __cplusplus`, as a C library offers C++ helpers to C++ callers) do not count.
+func isCppHeader(file string) bool {
+	data, err := os.ReadFile(file)
+	return err == nil && cppHeaderMarkers.Match(outsideCplusplus(data))
+}
+
+// cplusplusIf is a conditional a C compiler takes as false: `#ifdef __cplusplus`, `#if
+// defined(__cplusplus)`, `#if __cplusplus >= 201103L`.
+var cplusplusIf = regexp.MustCompile(`^\s*#\s*(ifdef\s+__cplusplus\b|if\s+(defined\s*\(?\s*)?__cplusplus\b)`)
+
+// conditional matches the directives that open, switch or close a conditional block.
+var conditional = regexp.MustCompile(`^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b`)
+
+// outsideCplusplus is the source without the lines that only a C++ compiler reads.
+func outsideCplusplus(data []byte) []byte {
+	var out bytes.Buffer
+	var cppOnly []bool // per open conditional: is its current branch read only by C++
+	skipping := func() bool { return slices.Contains(cppOnly, true) }
+	for line := range bytes.Lines(data) {
+		if m := conditional.FindSubmatch(line); m != nil {
+			switch string(m[1]) {
+			case "if", "ifdef", "ifndef":
+				cppOnly = append(cppOnly, cplusplusIf.Match(line))
+			case "elif", "else":
+				if n := len(cppOnly); n > 0 {
+					cppOnly[n-1] = false
+				}
+			case "endif":
+				if n := len(cppOnly); n > 0 {
+					cppOnly = cppOnly[:n-1]
+				}
+			}
+			continue
+		}
+		if !skipping() {
+			out.Write(line)
+		}
+	}
+	return out.Bytes()
 }
 
 // errNoNativeSource: a tree with no C or C++ file has no native graph.
