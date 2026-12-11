@@ -71,7 +71,9 @@ project's virtual environment or --python-packages (Python), Cargo's registry so
 (Rust), and -sources.jar files of the local Maven repository (Java). A dependency whose source
 is missing is unknown. C and C++ components come from --scan-results: the pkg:github components a
 SCANOSS scan matched by whole files in the project tree (e.g. lz4 vendored under third_party/lz4),
-at the version the scan gave. Each copy is a component of its own, the project is its tree without
+at the version the scan gave. When the scan's top match of a vendored file is the project's own
+repository, the later match that names the copy is taken; a file that looks vendored and that no
+match attributes is reported as "vendored component not attributed". Each copy is a component of its own, the project is its tree without
 the copies, and calls link by symbol name. They are always analyzed on this machine, also with
 --offline=false. A copy seen only in snippets is not analyzed. A Python project without a lockfile takes the rest of its closure from
 its virtual environment: what the declared distributions require there, at the installed
@@ -286,6 +288,9 @@ func readScanInstances(file string) (vulnreach.ScanInventory, error) {
 	}
 	for _, in := range scan.Instances {
 		slog.Debug("component copy", "purl", in.Purl, "version", in.Version, "root", in.Root, "files", len(in.Files), "match_kinds", strings.Join(in.MatchKinds, ","))
+	}
+	for _, f := range scan.Unattributed {
+		warnf("vendored component not attributed: %s (the scan matched it only to %s, the project itself; its advisories are not checked)", f.Path, f.Host)
 	}
 	for _, f := range scan.Flagged {
 		slog.Debug("component flagged", "purl", f.Purl, "version", f.Version, "reason", f.Reason, "files", len(f.Files))

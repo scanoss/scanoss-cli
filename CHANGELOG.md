@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vulnerabilities reach --scan-results`: a C or C++ component vendored in a public project is now
+  found. The KB names the project's own repository as the top match of the files it vendors, so
+  sbitx (mongoose) and eml2sql (cpp-httplib) got no verdict and no message. Such a file is now
+  attributed to the later match that names the copy: the component whose layout lines up under a
+  directory of the project, or whose name is that directory's. The files under one directory form
+  one copy, at the version most of them have. A file that looks vendored but that no match
+  attributes is reported on stderr as `vendored component not attributed`.
+
 - Rulesets (`vulnerabilities reach`, crypto rules): the UAT API's lease signing key (`uat-2026-11`)
   is built in, trusted only when `--api-url` is `uat.scanoss.com`. Before, every run against UAT
   failed with exit code 3 unless `SCANOSS_RULESET_PUBKEYS` was set. Other hosts trust only the

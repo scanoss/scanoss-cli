@@ -208,3 +208,78 @@ func TestInstanceRoot(t *testing.T) {
 		}
 	}
 }
+
+// A public project's scan names the project itself as the primary match of the files it vendors
+// (sbitx's mongoose, eml2sql's httplib.h): the KB holds the host repository with the copy in it.
+// The copy is then taken from the later candidates: the one whose layout lines up under a
+// directory of the project, or whose name is that directory's. A forked host (same layout, root
+// ".") and a redistributor with another layout are not copies. The files so attributed under one
+// directory are one copy, of one component at one version. A file other projects ship
+// elsewhere that no candidate attributes is reported as unattributed, not silently dropped.
+func TestInstancesHostProjectIsPrimary(t *testing.T) {
+	got := readInstances(t, []byte(`{
+	  "files": [
+	    {"path": "main.c", "match_type": "file", "matches": [{"url_hash": "host", "oss_file_path": "main.c", "match_index": 0}, {"url_hash": "fork", "oss_file_path": "main.c", "match_index": 1}]},
+	    {"path": "web/src/net.c", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "web/src/net.c", "match_index": 0},
+	      {"url_hash": "fork", "oss_file_path": "web/src/net.c", "match_index": 1},
+	      {"url_hash": "mongoose", "oss_file_path": "src/net.c", "match_index": 2}]},
+	    {"path": "ext/cpp-httplib-0.12.6/httplib.h", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "httplib.h", "match_index": 0},
+	      {"url_hash": "redist", "oss_file_path": "third_party/httplib.h", "match_index": 1},
+	      {"url_hash": "httplib", "oss_file_path": "httplib.h", "match_index": 2}]},
+	    {"path": "ext/nlohmann/json.hpp", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "ext/nlohmann/json.hpp", "match_index": 0},
+	      {"url_hash": "nlohmann", "oss_file_path": "single_include/nlohmann/json.hpp", "match_index": 2},
+	      {"url_hash": "kismet", "oss_file_path": "nlohmann/json.hpp", "match_index": 4}]},
+	    {"path": "web/src/dns.c", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "web/src/dns.c", "match_index": 0},
+	      {"url_hash": "mongoose", "oss_file_path": "src/dns.c", "match_index": 2}]},
+	    {"path": "web/src/version.h", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "web/src/version.h", "match_index": 0},
+	      {"url_hash": "mongoose-old", "oss_file_path": "src/version.h", "match_index": 2}]},
+	    {"path": "web/src/extra.c", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "web/src/extra.c", "match_index": 0},
+	      {"url_hash": "redist", "oss_file_path": "vendor/x/extra.c", "match_index": 1}]},
+	    {"path": "ext/blob/blob.c", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "ext/blob/blob.c", "match_index": 0},
+	      {"url_hash": "redist", "oss_file_path": "vendor/b/blob.c", "match_index": 1}]}
+	  ],
+	  "components": {
+	    "host": {"purls": ["pkg:github/acme/app"], "version": "1.0"},
+	    "fork": {"purls": ["pkg:github/other/app"], "version": "2.0"},
+	    "mongoose": {"purls": ["pkg:github/cesanta/mongoose"], "version": "7.9"},
+	    "mongoose-old": {"purls": ["pkg:github/cesanta/mongoose"], "version": "7.8"},
+	    "redist": {"purls": ["pkg:github/big/monorepo"], "version": "3.0"},
+	    "httplib": {"purls": ["pkg:github/yhirose/cpp-httplib"], "version": "v0.12.6"},
+	    "nlohmann": {"purls": ["pkg:github/nlohmann/json"], "version": "v3.11.2"},
+	    "kismet": {"purls": ["pkg:github/kismetwireless/kismet"], "version": "2023"}
+	  }
+	}`))
+	type copyOf struct{ purl, version, root string }
+	var copies []copyOf
+	for _, in := range got.Instances {
+		copies = append(copies, copyOf{in.Purl, in.Version, in.Root})
+	}
+	want := []copyOf{
+		{"pkg:github/acme/app", "1.0", "."},
+		{"pkg:github/cesanta/mongoose", "7.9", "web"},
+		{"pkg:github/nlohmann/json", "v3.11.2", "ext/nlohmann"},
+		{"pkg:github/yhirose/cpp-httplib", "v0.12.6", "ext/cpp-httplib-0.12.6"},
+	}
+	if !reflect.DeepEqual(copies, want) {
+		t.Errorf("copies:\n got %+v\nwant %+v", copies, want)
+	}
+	if n := len(got.Instances[0].Files); n != 2 {
+		t.Errorf("the host keeps %d files, want 2 (main.c and the unattributed blob.c)", n)
+	}
+	// The mongoose copy is one copy at 7.9: version.h, which only 7.8 matched, and extra.c,
+	// which no candidate names, are files of it.
+	if n := len(got.Instances[1].Files); n != 4 {
+		t.Errorf("the mongoose copy holds %d files, want 4: %+v", n, got.Instances[1].Files)
+	}
+	wantUnattributed := []UnattributedFile{{Path: "ext/blob/blob.c", Host: "pkg:github/acme/app"}}
+	if !reflect.DeepEqual(got.Unattributed, wantUnattributed) {
+		t.Errorf("unattributed:\n got %+v\nwant %+v", got.Unattributed, wantUnattributed)
+	}
+}
