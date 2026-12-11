@@ -1,0 +1,13 @@
+schema_version: "2"
+ecosystem: node
+library:
+  name: drizzle-orm
+  coordinates: [drizzle-orm]
+  version_range: ">=0.28"
+  description: sql.raw splices its text into the statement unescaped, so the result carries the text.
+contracts:
+  - method: drizzle-orm.sql.raw
+    arity: 1
+    return: {type: drizzle-orm.SQL, confidence: high}
+    parameters:
+      - {index: 0, role: returned}

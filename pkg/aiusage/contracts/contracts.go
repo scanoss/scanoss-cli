@@ -23,7 +23,8 @@
 
 // Package contracts holds the types of the AI SDK client objects (what a
 // constructor returns, what its attributes hold), which reach needs to type
-// calls such as client.chat.completions.create.
+// calls such as client.chat.completions.create, and the library calls a
+// prompt flow passes: callbacks a library runs, and calls returning an argument.
 package contracts
 
 import (
@@ -33,7 +34,7 @@ import (
 	reachcontracts "github.com/scanoss/reach/callgraph/contracts"
 )
 
-//go:embed python/*.yaml
+//go:embed python/*.yaml node/*.yaml
 var files embed.FS
 
 var install sync.Once
