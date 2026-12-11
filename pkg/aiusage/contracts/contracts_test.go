@@ -57,7 +57,9 @@ func TestFlowContracts(t *testing.T) {
 		arity                   int
 		want                    []int
 	}{
+		{"python", "langgraph.graph.StateGraph.add_node", reachcontracts.ParameterCallback, 1, []int{0}},
 		{"python", "langgraph.graph.StateGraph.add_node", reachcontracts.ParameterCallback, 2, []int{0, 1}},
+		{"python", "langgraph.graph.state.StateGraph.add_node", reachcontracts.ParameterCallback, 1, []int{0}},
 		{"python", "langgraph.graph.state.StateGraph.add_node", reachcontracts.ParameterCallback, 2, []int{0, 1}},
 		{"node", "drizzle-orm.sql.raw", reachcontracts.ParameterReturned, 1, []int{0}},
 		{"node", "@prisma/client.Prisma.raw", reachcontracts.ParameterReturned, 1, []int{0}},
