@@ -81,6 +81,10 @@ type Options struct {
 	// MaxStale is how old a cached ruleset may be when the API is unreachable (default MaxStale,
 	// at most MaxStaleLimit).
 	MaxStale time.Duration
+	// LatestTTL is how long a cached "latest" is used before the API is asked whether it moved
+	// (default TTLLatest). Asking is a release lookup; the bundle is downloaded only when the
+	// release changed.
+	LatestTTL time.Duration
 	// Strict fails when the API is unreachable instead of using an expired cached copy.
 	Strict bool
 	// RunDir is where run-* directories are created (default <CacheDir>/runs). Unpacked rules are

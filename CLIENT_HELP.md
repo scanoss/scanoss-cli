@@ -882,7 +882,11 @@ For each advisory that affects a dependency of the project, decides whether the 
 reaches the vulnerable code. The vulnerability cards come from `--rules-dir` (a local directory)
 or, without it, from the ruleset the SCANOSS API serves (`--ruleset`, default
 `vuln-cards@latest`), which needs an API key (`--api-key`, `SCANOSS_API_KEY` or
-`config set api_key`; exit code 3 without one).
+`config set api_key`; exit code 3 without one). The cards are cached like the AI rules; a cached
+`latest` is used for an hour, then the API is asked whether a newer release is out (a lookup, not a
+download). stderr says which release the run used and how old the cached copy is
+(`Vulnerability cards: 26052 (vuln-cards v0.1.54, cached 38m ago; --no-cache downloads again)`),
+and the JSON report and the VEX document carry it (`vuln_rules_version`, `scanoss:vuln_rules_version`).
 
 Two modes:
 
@@ -916,6 +920,7 @@ scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 |------|---------|---------|
 | `--rules-dir` | none | Directory of vulnerability card files (`scanoss-cards/3`); without it the ruleset is downloaded |
 | `--ruleset` | `vuln-cards@latest` | Ruleset to download, `name@version` (needs an API key) |
+| `--no-cache` | off | Download the cards again and refresh the cache |
 | `--offline` | `true` | `false` asks the SCANOSS API first (see above) |
 | `--no-offline-fallback` | off | With `--offline=false`: leave the dependencies the API has no data for `unknown` instead of analyzing them here |
 | `--api-url`, `--api-key`, `--proxy`, `--ca-cert` | as other commands | API endpoint and credentials |

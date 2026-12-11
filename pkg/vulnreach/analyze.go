@@ -95,9 +95,10 @@ type Report struct {
 	Graphs []GraphStatus `json:"graphs,omitempty"`
 	// InvalidCards are the cards that failed validation. They are not analyzed.
 	InvalidCards []string `json:"invalid_cards,omitempty"`
-	// VulnRulesVersion is the version of the vulnerability cards the SCANOSS API answered
-	// with, in online mode. It covers the verdicts the server gave; those answered locally
-	// come from the cards the run loaded.
+	// VulnRulesVersion is the version of the vulnerability cards: in online mode, the one the
+	// SCANOSS API answered with, which covers the verdicts the server gave (those answered
+	// locally come from the cards the run loaded); offline, the release of the cards the run
+	// loaded. Empty for cards read from a directory.
 	VulnRulesVersion string `json:"vuln_rules_version,omitempty"`
 	// Online records how the online mode answered: how many dependencies the server and this
 	// machine each answered. Nil in offline mode.

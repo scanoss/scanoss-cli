@@ -124,6 +124,7 @@ func init() {
 	fs.StringSlice("python-packages", nil, "Virtual environments or site-packages directories to read installed Python distributions from")
 	fs.Bool("include-tests", false, "Also read test files, of the project and of its dependencies")
 	fs.Bool("all", false, "List every verdict in the table: by default, when there are many, undecided ones are counted by reason")
+	fs.Bool("no-cache", false, "Download the vulnerability cards again and refresh the cache")
 	fs.StringSlice("toolchain", nil, toolchainFlagHelp)
 	fs.String("scan-results", "", "SCANOSS scan result of the project (v3 JSON, or scan --format raw): the C and C++ components (pkg:github) copied into its tree, by file match, are analyzed on this machine")
 }
@@ -188,7 +189,8 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	cards, release, err := vulnreach.LoadCards(cmd.Context(), vulnreach.Rules{Dir: rulesDir, Ruleset: ruleset, API: api})
+	noCache, _ := cmd.Flags().GetBool("no-cache")
+	cards, origin, release, err := vulnreach.LoadCards(cmd.Context(), vulnreach.Rules{Dir: rulesDir, Ruleset: ruleset, API: api, NoCache: noCache})
 	if err != nil {
 		if vulnreach.IsRulesUnavailable(err) {
 			return &exitError{code: rulesets.ExitCode, err: err}
@@ -196,7 +198,7 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer release()
-	infof("Vulnerability cards: %d", len(cards.Cards))
+	infof("Vulnerability cards: %d (%s)", len(cards.Cards), origin)
 
 	closure, err := resolveClosure(cmd, root)
 	if err != nil {
@@ -221,6 +223,10 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if report.VulnRulesVersion == "" {
+		// Offline, or the server named none: the cards this machine read.
+		report.VulnRulesVersion = origin.Version
 	}
 	if st := report.Online; st != nil {
 		infof("Dependencies answered by the API: %d, on this machine: %d, without data: %d", st.ServerDependencies, st.LocalDependencies, st.WithoutData)

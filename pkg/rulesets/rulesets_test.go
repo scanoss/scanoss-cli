@@ -631,3 +631,29 @@ func TestPruneStaleRuns(t *testing.T) {
 		t.Fatalf("left %v, want %v", left, want)
 	}
 }
+
+// LatestTTL asks the API sooner whether "latest" moved: a cheap release check, which renews the
+// cache when it did not and downloads the new release when it did.
+func TestFetchLatestTTLOption(t *testing.T) {
+	f, srv := newFakeAPI(t)
+	clk := &clock{t0}
+	c, err := New(Options{Domain: "ai", APIURL: srv.URL, APIKey: "k", CacheDir: t.TempDir(), RunDir: t.TempDir(),
+		Keys: map[string]ed25519.PublicKey{testKeyID: f.pub}, Now: clk.Now, LatestTTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch(t, c, "latest")
+	clk.now = t0.Add(30 * time.Minute)
+	if rs := fetch(t, c, "latest"); rs.Source != SourceCache {
+		t.Fatalf("within the hour: source %s", rs.Source)
+	}
+	clk.now = t0.Add(2 * time.Hour)
+	if rs := fetch(t, c, "latest"); rs.Source != SourceRevalidated || f.downloads != 1 || f.releases != 1 {
+		t.Fatalf("past the hour, same release: source %s downloads=%d releases=%d", rs.Source, f.downloads, f.releases)
+	}
+	clk.now = t0.Add(4 * time.Hour)
+	f.version, f.files = "v1.1.0", map[string]string{"python/models.cards": "card: two\n"}
+	if rs := fetch(t, c, "latest"); rs.Source != SourceNetwork || rs.Version != "v1.1.0" {
+		t.Fatalf("new release: %+v", rs)
+	}
+}

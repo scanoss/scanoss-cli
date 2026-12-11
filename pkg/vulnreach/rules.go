@@ -64,41 +64,92 @@ type Rules struct {
 	Strict   bool
 }
 
+// CardsLatestTTL is how long cached "latest" cards are used before the API is asked whether a
+// newer release is out: a release lookup, not a download. Cards change more often than other
+// rulesets, and a stale card set gives stale verdicts.
+const CardsLatestTTL = time.Hour
+
+// CardsOrigin says where the cards of a run came from: a directory, or a ruleset release and how
+// it was obtained.
+type CardsOrigin struct {
+	Dir       string // the --rules-dir directory, when set
+	Name      string
+	Version   string // the release, never "latest"
+	Source    rulesets.Source
+	FetchedAt time.Time
+}
+
+// String says where the cards came from, for the run's stderr.
+func (o CardsOrigin) String() string { return o.describe(time.Now()) }
+
+func (o CardsOrigin) describe(now time.Time) string {
+	if o.Dir != "" {
+		return "from " + o.Dir
+	}
+	release := o.Name + " " + o.Version
+	age := now.Sub(o.FetchedAt).Round(time.Minute)
+	switch o.Source {
+	case rulesets.SourceNetwork:
+		return release + ", downloaded"
+	case rulesets.SourceRevalidated:
+		return release + ", cached, still the latest"
+	case rulesets.SourceStale:
+		return fmt.Sprintf("%s, cached %s ago; the API is unreachable, so it may not be the latest", release, shortDuration(age))
+	default:
+		return fmt.Sprintf("%s, cached %s ago; --no-cache downloads again", release, shortDuration(age))
+	}
+}
+
+// shortDuration is d without a trailing zero seconds: 3h10m, not 3h10m0s.
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		return strings.TrimSuffix(s, "0s")
+	}
+	return s
+}
+
 // LoadCards returns the cards of Rules.Dir, or of the ruleset the API serves (it needs an API
-// key), and a function
-// that releases what was downloaded. A directory that holds no valid card is an error: a run
+// key), where they came from, and a function that releases what was downloaded. A directory that holds no valid card is an error: a run
 // with nothing to match would read as clean.
-func LoadCards(ctx context.Context, r Rules) (*engine.CardSet, func(), error) {
-	dir, release := r.Dir, func() {}
+func LoadCards(ctx context.Context, r Rules) (*engine.CardSet, CardsOrigin, func(), error) {
+	dir, release, origin := r.Dir, func() {}, CardsOrigin{Dir: r.Dir}
 	if dir == "" {
 		rs, err := fetchRuleset(ctx, r)
 		if err != nil {
-			return nil, nil, err
+			return nil, origin, nil, err
 		}
 		dir, release = rs.Dir, func() { _ = rs.Close() }
+		origin = CardsOrigin{Name: rs.Name, Version: rs.Version, Source: rs.Source, FetchedAt: rs.FetchedAt}
 	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	set, err := loadCardDir(dir)
+	if err != nil {
 		release()
-		return nil, nil, fmt.Errorf("%w: %s is not a directory of vulnerability cards", ErrRulesUnavailable, dir)
+		return nil, origin, nil, err
+	}
+	return set, origin, release, nil
+}
+
+// loadCardDir loads the cards of dir; a directory with no valid card is an error.
+func loadCardDir(dir string) (*engine.CardSet, error) {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%w: %s is not a directory of vulnerability cards", ErrRulesUnavailable, dir)
 	}
 	if !hasCardFiles(dir) {
-		release()
-		return nil, nil, fmt.Errorf("%w: no vulnerability cards in %s (no .cards files)", ErrRulesUnavailable, dir)
+		return nil, fmt.Errorf("%w: no vulnerability cards in %s (no .cards files)", ErrRulesUnavailable, dir)
 	}
 	set, err := engine.LoadDir(dir)
 	if err != nil {
-		release()
-		return nil, nil, fmt.Errorf("%w: load cards from %s: %w", ErrRulesUnavailable, dir, err)
+		return nil, fmt.Errorf("%w: load cards from %s: %w", ErrRulesUnavailable, dir, err)
 	}
 	if len(set.Cards) == 0 {
-		release()
 		msg := "no vulnerability cards"
 		if len(set.Invalid) > 0 {
 			msg = fmt.Sprintf("no valid vulnerability cards (%d invalid, first: %v)", len(set.Invalid), set.Invalid[0])
 		}
-		return nil, nil, fmt.Errorf("%w: %s in %s", ErrRulesUnavailable, msg, dir)
+		return nil, fmt.Errorf("%w: %s in %s", ErrRulesUnavailable, msg, dir)
 	}
-	return set, release, nil
+	return set, nil
 }
 
 // hasCardFiles reports whether dir holds a .cards file at any depth.
@@ -131,7 +182,8 @@ func fetchRuleset(ctx context.Context, r Rules) (*rulesets.Ruleset, error) {
 		return nil, err
 	}
 	client, err := rulesets.New(rulesets.Options{Domain: RulesDomain, APIURL: r.API.APIURL, APIKey: r.API.APIKey,
-		HTTPClient: hc, CacheDir: r.CacheDir, NoCache: r.NoCache, MaxStale: r.MaxStale, Strict: r.Strict})
+		HTTPClient: hc, CacheDir: r.CacheDir, NoCache: r.NoCache, MaxStale: r.MaxStale, Strict: r.Strict,
+		LatestTTL: CardsLatestTTL})
 	if err != nil {
 		return nil, err
 	}

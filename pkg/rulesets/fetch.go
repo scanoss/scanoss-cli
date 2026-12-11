@@ -96,7 +96,7 @@ func (c *Client) Fetch(ctx context.Context, name, version string) (*Ruleset, err
 	}
 	if cached != nil {
 		age := now.Sub(cached.meta.FetchedAt)
-		if age >= 0 && age < ttl(version) {
+		if age >= 0 && age < c.ttl(version) {
 			return c.open(name, version, cached.bundle, cached.lease, SourceCache, cached.meta.FetchedAt)
 		}
 		rs, err := c.revalidate(ctx, name, version, cached)
@@ -133,7 +133,7 @@ func (c *Client) revalidate(ctx context.Context, name, version string, cached *c
 		return nil, err
 	}
 	if rel.Version == cached.lease.Version && rel.PayloadSHA256 == cached.lease.PayloadSHA256 &&
-		cached.lease.ExpiresAt.Sub(now) > ttl(version) {
+		cached.lease.ExpiresAt.Sub(now) > c.ttl(version) {
 		meta := cached.meta
 		meta.FetchedAt = now.UTC()
 		if werr := c.writeMeta(c.cachePath(name, version), meta); werr != nil {
