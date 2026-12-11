@@ -373,6 +373,77 @@ func TestFlowTreesOnlyForFlowCards(t *testing.T) {
 	}
 }
 
+// Card directories of languages this version does not scan (a later ruleset's go/, java/) change
+// nothing: same findings, no error.
+func TestScanIgnoresCardsOfOtherLanguages(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, flowRules)
+	writeTree(t, root, flowProject)
+	rules := filepath.Join(root, "rules")
+	before, err := Scan(context.Background(), filepath.Join(root, "project"), Options{RulesDir: rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Invented rules for tests: acme is not a real library.
+	for _, lang := range []string{"go", "java"} {
+		writeTree(t, rules, map[string]string{lang + "/acme/flow.cards": `format: scanoss-cards/4
+rules:
+  ai.test.acme-` + lang + `:
+    severity: "INFO"
+    message: "acme text reaches a shell"
+    ai: {type: prompt_flow, risk: critical, tier: open}
+cards:
+- rule: ai.test.acme-` + lang + `
+  flow:
+    from: {call: [acme.Ask]}
+    to: {call: [exec.Command]}
+`})
+	}
+	after, err := Scan(context.Background(), filepath.Join(root, "project"), Options{RulesDir: rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.Findings) == 0 || !reflect.DeepEqual(before.Findings, after.Findings) {
+		t.Fatalf("findings with other languages' cards = %+v, want %+v", after.Findings, before.Findings)
+	}
+}
+
+// Every card language this version scans runs flow cards. A flow card of a language the reader
+// cannot run flows on is skipped and listed, so it is warned about rather than failing the scan.
+func TestFlowCardsRunOnEveryScannedLanguage(t *testing.T) {
+	card := `format: scanoss-cards/4
+rules:
+  ai.test.acme-flow:
+    severity: "INFO"
+    message: "acme text reaches a shell"
+    ai: {type: prompt_flow, risk: critical, tier: open}
+cards:
+- rule: ai.test.acme-flow
+  flow:
+    from: {call: [acme.ask]}
+    to: {call: [os.system]}
+`
+	langs := map[string]bool{"go": false}
+	for _, l := range cardLanguages {
+		langs[l.cards] = true
+	}
+	for lang, runs := range langs {
+		dir := t.TempDir()
+		writeTree(t, dir, map[string]string{"acme/flow.cards": card})
+		assets, err := loadCards(dir, lang)
+		if err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		skipped := assets.Skipped()
+		if assets.ReadsFlowTrees() != runs || (len(skipped) == 0) != runs {
+			t.Errorf("%s: reads flow trees %v, skipped %+v; want flows to run: %v", lang, assets.ReadsFlowTrees(), skipped, runs)
+		}
+		if !runs && (len(skipped) != 1 || skipped[0].Rule != "ai.test.acme-flow" || !strings.Contains(skipped[0].Reason, "do not run")) {
+			t.Errorf("%s: skipped %+v, want the flow card and why", lang, skipped)
+		}
+	}
+}
+
 // flowNodes counts the nodes only a value flow walk reads.
 func flowNodes(g *callgraph.CallGraph) int {
 	var count func([]callgraph.SourceNode) int
