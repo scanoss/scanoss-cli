@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vuln_rules parked shows "card parked (low confidence)" instead of a bare `no_sink`. Above 15
   undecided verdicts (unknown, not_analyzed), the table counts them by reason; `--all` lists every
   row. A legend explains the verdicts. JSON and SARIF output are unchanged.
+- `vulnerabilities reach` says which vulnerability cards it used: stderr names the release and,
+  for a cached copy, its age (`vuln-cards v0.1.54, cached 38m ago`); the JSON report's
+  `vuln_rules_version` (and the VEX property) is now also set offline. `--no-cache` downloads the
+  cards again. A cached `latest` is rechecked after an hour instead of 24 hours: a release lookup,
+  and a download only when a newer release is out. Other rulesets (`ai-usage`) keep 24 hours.
 
 ### Fixed
 

@@ -35,6 +35,8 @@ import (
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	engine "github.com/scanoss/reach/vulnreach"
+
+	"github.com/scanoss/scanoss.go/pkg/vulnreach"
 )
 
 const vulnReachFixtures = "../pkg/vulnreach/testdata"
@@ -152,6 +154,7 @@ func TestVulnReachRulesAndModes(t *testing.T) {
 		"bad fail-on":   {[]string{"--rules-dir", project, "--fail-on", "high"}, 1, "unsupported --fail-on"},
 		"both sources":  {[]string{"--rules-dir", project, "--ruleset", "x"}, 1, "exclusive"},
 		"bad max-chain": {[]string{"--rules-dir", project, "--max-chains", "0"}, 1, "--max-chains"},
+		"cache flag":    {[]string{"--rules-dir", project, "--no-cache"}, 1, "--no-cache"},
 	} {
 		_, _, err := runBare(t, append([]string{"vulnerabilities", "reach", project}, tc.argv...)...)
 		if err == nil || exitCodeOf(err) != tc.code || !strings.Contains(err.Error(), tc.want) {
@@ -309,6 +312,26 @@ func TestVulnReachScanResultsNative(t *testing.T) {
 	for k, w := range want {
 		if got[k] != w {
 			t.Errorf("%s: %q, want %q", k, got[k], w)
+		}
+	}
+}
+
+// The report names the local cards' release only when no verdict came from the server: the
+// server's verdicts come from cards it did not name.
+func TestStampRulesVersion(t *testing.T) {
+	origin := vulnreach.CardsOrigin{Name: "vuln-cards", Version: "v0.1.54"}
+	for name, tc := range map[string]struct {
+		report vulnreach.Report
+		want   string
+	}{
+		"offline":           {vulnreach.Report{}, "v0.1.54"},
+		"server named it":   {vulnreach.Report{VulnRulesVersion: "v0.1.60", Online: &vulnreach.OnlineStats{ServerDependencies: 3}}, "v0.1.60"},
+		"server unnamed":    {vulnreach.Report{Online: &vulnreach.OnlineStats{ServerDependencies: 3}}, ""},
+		"all answered here": {vulnreach.Report{Online: &vulnreach.OnlineStats{LocalDependencies: 3}}, "v0.1.54"},
+	} {
+		stampRulesVersion(&tc.report, origin)
+		if tc.report.VulnRulesVersion != tc.want {
+			t.Errorf("%s: %q, want %q", name, tc.report.VulnRulesVersion, tc.want)
 		}
 	}
 }

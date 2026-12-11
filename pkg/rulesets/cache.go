@@ -80,8 +80,12 @@ type cacheEntry struct {
 	bundle []byte
 }
 
-func ttl(version string) time.Duration {
+// ttl is how long a cached version is used without asking the API.
+func (c *Client) ttl(version string) time.Duration {
 	if version == latest {
+		if c.opts.LatestTTL > 0 {
+			return c.opts.LatestTTL
+		}
 		return TTLLatest
 	}
 	return TTLPinned
