@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `vulnerabilities reach --format json` (and SARIF): a verdict whose card vuln_rules parked now has
+- `vulnerabilities reach --format json`: a verdict whose card vuln_rules parked now has
   reason `card_parked` instead of `no_sink`, and the report lists those verdicts in `parked_cards`
   with the gate's `park_reason` (`targets_not_in_fix`, `unadjudicated_flagged`, ...) when the card
   says it. Until now only the table told a parked card apart, so tools reading JSON (Earnie) said
