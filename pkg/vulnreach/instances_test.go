@@ -286,3 +286,57 @@ func TestInstancesHostProjectIsPrimary(t *testing.T) {
 		t.Errorf("unattributed:\n got %+v\nwant %+v", got.Unattributed, wantUnattributed)
 	}
 }
+
+// A library vendored in its upstream layout is the primary match of its files at the project's
+// root, like a host project. A redistributor that ships a file one directory shallower is not the
+// copy: the library keeps it, and nothing is reported unattributed.
+func TestInstancesUpstreamLayoutKeepsItsLibrary(t *testing.T) {
+	got := readInstances(t, []byte(`{
+	  "files": [
+	    {"path": "main.c", "match_type": "file", "matches": [{"url_hash": "app", "oss_file_path": "main.c", "match_index": 0}]},
+	    {"path": "util.c", "match_type": "file", "matches": [{"url_hash": "app", "oss_file_path": "util.c", "match_index": 0}]},
+	    {"path": "include/nlohmann/json.hpp", "match_type": "file", "matches": [
+	      {"url_hash": "nlohmann", "oss_file_path": "include/nlohmann/json.hpp", "match_index": 0},
+	      {"url_hash": "kismet", "oss_file_path": "nlohmann/json.hpp", "match_index": 1}]},
+	    {"path": "lib/common/xxhash.c", "match_type": "file", "matches": [
+	      {"url_hash": "zstd", "oss_file_path": "lib/common/xxhash.c", "match_index": 0},
+	      {"url_hash": "redist", "oss_file_path": "common/xxhash.c", "match_index": 1}]}
+	  ],
+	  "components": {
+	    "app": {"purls": ["pkg:github/acme/app"], "version": "1.0"},
+	    "nlohmann": {"purls": ["pkg:github/nlohmann/json"], "version": "v3.11.2"},
+	    "kismet": {"purls": ["pkg:github/kismetwireless/kismet"], "version": "2023"},
+	    "zstd": {"purls": ["pkg:github/facebook/zstd"], "version": "v1.5.5"},
+	    "redist": {"purls": ["pkg:github/big/monorepo"], "version": "3.0"}
+	  }
+	}`))
+	type copyOf struct{ purl, version, root string }
+	var copies []copyOf
+	for _, in := range got.Instances {
+		copies = append(copies, copyOf{in.Purl, in.Version, in.Root})
+	}
+	want := []copyOf{
+		{"pkg:github/acme/app", "1.0", "."},
+		{"pkg:github/facebook/zstd", "v1.5.5", "."},
+		{"pkg:github/nlohmann/json", "v3.11.2", "."},
+	}
+	if !reflect.DeepEqual(copies, want) {
+		t.Errorf("copies:\n got %+v\nwant %+v", copies, want)
+	}
+	if len(got.Unattributed) != 0 {
+		t.Errorf("unattributed: %+v, want none", got.Unattributed)
+	}
+}
+
+// Evidence without a match_index, in a scan that records the order elsewhere, does not displace a
+// file's primary match.
+func TestInstancesPartialMatchOrder(t *testing.T) {
+	zero := 0
+	got := InstancesOf(sbom.Inventory{Components: []sbom.Component{
+		{Purl: "pkg:github/big/monorepo", Version: "3.0", Evidence: []sbom.FileEvidence{{Path: "lz4.c", OssFilePath: "lz4.c", MatchType: MatchFile}}},
+		{Purl: "pkg:github/lz4/lz4", Version: "v1.9.4", Evidence: []sbom.FileEvidence{{Path: "lz4.c", OssFilePath: "lz4.c", MatchType: MatchFile, MatchIndex: &zero}}},
+	}})
+	if len(got.Instances) != 1 || got.Instances[0].Purl != "pkg:github/lz4/lz4" {
+		t.Errorf("instances: %+v, want the lz4 copy", got.Instances)
+	}
+}

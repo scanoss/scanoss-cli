@@ -969,7 +969,15 @@ Other ecosystems (NuGet, Ruby, ...) have no source lookup: their dependencies ar
 
 C and C++ components come from `--scan-results`: each `pkg:github` component the scan matched by
 whole files is a copy, at the version the scan gave, rooted where the matched path inside the
-component starts (one copy per purl, version and directory, from each file's primary match). The
+component starts (one copy per purl, version and directory, from each file's primary match).
+When the project itself is public, the scan's primary match of a vendored file is the project's
+own repository (the component that is the primary match of the most files at the same path):
+such a file goes to the later match that names the copy (its name or vendor is a directory or the
+file's stem, as `ext/cpp-httplib-0.12.6/` for `yhirose/cpp-httplib`), or, without one, to the
+match that ships it at the same path under a directory of the project when several files agree.
+A file the project's repository itself names keeps its primary match. A file of the project's
+repository that another project ships under another path, and that no copy holds, is reported on
+stderr as `vendored component not attributed: <file>`: its advisories are not checked. The
 project is its tree without the files of the copies; each copy is a component of its own, built
 from its matched files with the C and the C++ parser, and calls link to it by symbol name (through
 function-like macros one level deep). A card's target file is matched against the path the scan

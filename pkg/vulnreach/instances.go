@@ -258,7 +258,8 @@ func fileCandidates(inv sbom.Inventory) []scannedFile {
 	}
 	out := make([]scannedFile, 0, len(files))
 	for _, f := range files {
-		slices.SortStableFunc(f.candidates, func(a, b fileMatch) int { return cmp.Compare(a.index, b.index) })
+		// Evidence without a position goes last: it never displaces a ranked match.
+		slices.SortStableFunc(f.candidates, func(a, b fileMatch) int { return cmp.Compare(uint(a.index), uint(b.index)) })
 		out = append(out, *f)
 	}
 	return out
@@ -274,13 +275,15 @@ type attributedFile struct {
 }
 
 // attributeFiles decides where each file was copied from: its primary match, or every candidate
-// when the scan recorded no order. The project's own repository (a host: the primary match of a
-// file at the same path in the project and in it) is also the primary match of the files it
-// vendors, when the KB holds the public repository: such a file is attributed to the later
-// candidate that names the copy (see vendorScore). The files attributed that way under one
-// directory are one copy, of the component most of them name, at the version most of them have;
-// any other file of the host in that directory joins it. A file of the host that looks vendored
-// (another project ships it under another path) and that no copy holds is returned unattributed.
+// when the scan recorded no order. The project's own repository (the host: the component that is
+// the primary match of the most files at the same path in the project and in it) is also the
+// primary match of the files it vendors, when the KB holds the public repository: such a file is
+// attributed to the later candidate that names the copy (see vendorScore), unless the host itself
+// names the file. The files attributed that way under one directory are one copy, of the
+// component most of them name, at the version most of them have, when a component names one of
+// them or they are several (minLayoutCopy); any other file of the host in that directory joins
+// it. A file of the host that looks vendored (another project ships it under another path) and
+// that no copy holds is returned unattributed.
 func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 	out := make([]attributedFile, 0, len(files))
 	if noOrder {
@@ -289,16 +292,23 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 		}
 		return out
 	}
-	hosts := map[string]bool{}
+	rootedHere := map[string]int{}
 	for _, f := range files {
 		if len(f.candidates) > 0 && f.candidates[0].index == 0 && instanceRoot(f.path, f.candidates[0].ossPath) == "." {
-			hosts[canonicalPurl(f.candidates[0].purl)] = true
+			rootedHere[canonicalPurl(f.candidates[0].purl)]++
+		}
+	}
+	host := ""
+	for _, p := range slices.Sorted(maps.Keys(rootedHere)) {
+		if host == "" || rootedHere[p] > rootedHere[host] {
+			host = p
 		}
 	}
 	type vendored struct {
-		at    int // in out
-		c     fileMatch
-		score int
+		at        int // in out
+		c         fileMatch
+		score     int
+		elsewhere bool // another project ships the file under another path
 	}
 	byRoot := map[string][]vendored{}
 	type orphan struct {
@@ -312,7 +322,7 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 		}
 		primary := f.candidates[0]
 		out = append(out, attributedFile{path: f.path, from: []fileMatch{primary}})
-		if !hosts[canonicalPurl(primary.purl)] || path.Dir(cleanScanPath(f.path)) == "." {
+		if canonicalPurl(primary.purl) != host || path.Dir(cleanScanPath(f.path)) == "." || vendorScore(f.path, primary) >= 2 {
 			continue
 		}
 		best, bestScore, elsewhere := fileMatch{}, 0, false
@@ -329,12 +339,22 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 		}
 		if bestScore > 0 {
 			root := instanceRoot(f.path, best.ossPath)
-			byRoot[root] = append(byRoot[root], vendored{at: len(out) - 1, c: best, score: bestScore})
+			byRoot[root] = append(byRoot[root], vendored{at: len(out) - 1, c: best, score: bestScore, elsewhere: elsewhere})
 			continue
 		}
 		orphans = append(orphans, orphan{at: len(out) - 1, vendored: elsewhere && isNativeSource(f.path)})
 	}
 
+	for root, files := range byRoot {
+		// A copy is named by its component, or laid out under the same directory over several
+		// files: one file one directory shallower in another project is too weak.
+		if len(files) < minLayoutCopy && !slices.ContainsFunc(files, func(v vendored) bool { return v.score >= 2 }) {
+			for _, v := range files {
+				orphans = append(orphans, orphan{at: v.at, vendored: v.elsewhere && isNativeSource(out[v.at].path)})
+			}
+			delete(byRoot, root)
+		}
+	}
 	roots := slices.Sorted(maps.Keys(byRoot))
 	for _, root := range roots {
 		files := byRoot[root]
@@ -392,6 +412,11 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 	}
 	return out
 }
+
+// minLayoutCopy is how many files a copy no candidate names must hold: the layout alone (a file
+// at its path in the component, under a directory of the project) shows a copy only over several
+// files.
+const minLayoutCopy = 3
 
 // vendorScore is how well a later candidate of a file names the component the file was copied
 // from, 0 when it does not: 2 when the component's name or vendor is a directory of the file
