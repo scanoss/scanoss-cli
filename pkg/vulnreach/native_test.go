@@ -470,6 +470,8 @@ int main(void) { char dst[64]; return LZ4_decompress_safe("frame", dst, 5, 64); 
 	v := verdictOf(t, report, lz4Advis)
 	if v.Verdict != engine.Unknown || v.Reason != ReasonDefinedInProject {
 		t.Fatalf("lz4: %s/%s, want unknown/%s", v.Verdict, v.Reason, ReasonDefinedInProject)
+	}
+}
 
 // A header-only C++ component (cpp-httplib's httplib.h) has no .cpp file, only a .h. It is read
 // with the C++ parser when the header is C++, so its namespaces, classes and inline members
@@ -518,5 +520,29 @@ private:
 	}
 	if v := verdictOf(t, report, "CVE-TEST-HL"); v.Verdict != engine.Reachable {
 		t.Fatalf("hl: %s/%s, targets %+v", v.Verdict, v.Reason, v.Targets)
+	}
+}
+
+// A C header's C++ inside an `#ifdef __cplusplus` block (mimalloc.h's STL allocator) does not
+// make it C++; a header whose C++ is unguarded is.
+func TestIsCppHeaderIgnoresCplusplusBlocks(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string]bool{
+		"guarded.h": false,
+		"plain.h":   true,
+	}
+	files := map[string]string{
+		"guarded.h": "#ifndef MI_H\n#define MI_H\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid *mi_malloc(int n);\n#ifdef __cplusplus\n}\n#endif\n" +
+			"#if defined(__cplusplus)\n#include <cstdint>\n#if __cplusplus >= 201103L\ntemplate<class T> struct alloc { T *p; };\n#endif\n#endif\n#endif\n",
+		"plain.h": "#ifdef __cplusplus\n#include <cstdint>\n#endif\nnamespace httplib {\nint x;\n}\n",
+	}
+	for name, want := range cases {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(files[name]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := isCppHeader(p); got != want {
+			t.Errorf("isCppHeader(%s) = %v, want %v", name, got, want)
+		}
 	}
 }
