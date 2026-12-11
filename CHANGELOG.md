@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ai-usage` reads `scanoss-cards/4` rulesets: a `prompt_flow` finding now carries the route a
+  model's output takes across files to the sink (`flow`), with its `source`, `sink`, provider and
+  model. Rulesets without flow cards are scanned and reported as before.
+- `ai-usage` skips a rule card it cannot read with a warning naming the rule, file and reason,
+  instead of failing; the other cards still run.
+
 ## [0.28.0] - 2026-12-11
 
 ### Added

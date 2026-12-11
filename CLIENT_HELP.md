@@ -568,6 +568,12 @@ operator publishes. A key with a built-in id replaces the built-in key. The same
 }
 ```
 
+**Flows.** A `prompt_flow` finding of a flow rule lists the places the model's output passes, from
+the call that returns it to the sink, as `flow` (`file`, `line`, `kind`, `function`); its `source`,
+`sink`, `provider` and `model` come from the ends of that flow. A flow cut short is marked
+`flow_truncated` and its reachability is `unknown`. A rule card this version cannot read is skipped
+with a warning naming the rule, file and reason; the rest of the scan runs.
+
 **Reachability.** Each source finding is `reachable` from an `entry_point` (a framework route,
 a `main`, top-level code), `unreachable`, or `unknown`; MCP findings are `not_applicable`.
 `--reachability=false` skips the walk.
