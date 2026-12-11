@@ -189,6 +189,7 @@ var reasonWords = map[string]string{
 	SkipVersionConflict:                  "another version of this package is the one analyzed",
 	SkipUnpinned:                         "the version is not pinned",
 	engine.ReasonDependencyWithoutGraph:  "no call graph or source for this dependency version",
+	ReasonServerGraphStale:               "graph outdated on server; analyze it locally or wait for it to be mined again",
 	engine.ReasonUnresolvedTargets:       "functions the card names are not in this version",
 	engine.ReasonNoTargetResolved:        "no function the card names is in this version",
 	engine.ReasonLenientTargetResolution: "the card's functions matched by name only, so unreachable is not claimed",

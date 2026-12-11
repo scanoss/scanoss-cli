@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/scanoss/reach/appreach"
 	engine "github.com/scanoss/reach/vulnreach"
@@ -39,6 +40,18 @@ import (
 // run did not answer locally (--no-offline-fallback). It is the engine's own reason for a
 // dependency without a graph, so reports read the same in both modes.
 const ReasonNoServerData = engine.ReasonDependencyWithoutGraph
+
+// ReasonServerGraphStale is the reason of an advisory whose dependency the server holds a graph
+// for, but one mined by an older graph algorithm than the server answers from: the server
+// answers it NO_INFO, info_message "graph_stale: ...", as if it had no graph. The run analyzes
+// it locally like any NO_INFO dependency; with --no-offline-fallback it stays unknown for this
+// reason.
+const ReasonServerGraphStale = "graph_stale"
+
+// serverGraphStale reports whether the server answered dto NO_INFO because its graph is stale.
+func serverGraphStale(dto engine.DependencyDTO) bool {
+	return dto.InfoCode == engine.InfoNoInfo && strings.HasPrefix(dto.InfoMessage, ReasonServerGraphStale+":")
+}
 
 // OnlineOptions configure AnalyzeOnline.
 type OnlineOptions struct {
@@ -128,7 +141,11 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 			if !ok {
 				dto = engine.DependencyDTO{Purl: d.Purl, Version: d.Version, Direct: d.Direct, InfoCode: engine.InfoNoInfo}
 			}
-			slog.Debug("the server holds no reachability data for the dependency", "dependency", d.Purl+"@"+d.Version, "info_message", dto.InfoMessage)
+			if serverGraphStale(dto) {
+				slog.Debug("the server's graph for the dependency is outdated", "dependency", d.Purl+"@"+d.Version, "info_message", dto.InfoMessage)
+			} else {
+				slog.Debug("the server holds no reachability data for the dependency", "dependency", d.Purl+"@"+d.Version, "info_message", dto.InfoMessage)
+			}
 			noData = append(noData, dto)
 			if online.NoOfflineFallback {
 				stats.WithoutData++
@@ -213,8 +230,11 @@ func askGroup(ctx context.Context, root, eco string, deps []appreach.Dependency,
 // that applies to the dependency, so none reads as clean.
 func withoutData(report *Report, deps []engine.DependencyDTO, opts Options) {
 	for _, dto := range deps {
-		report.Graphs = append(report.Graphs, GraphStatus{Purl: dto.Purl, Version: dto.Version,
-			Reason: "no reachability data on the server (" + cmp.Or(dto.InfoMessage, string(dto.InfoCode)) + ")"})
+		reason, graph := ReasonNoServerData, "no reachability data on the server ("+cmp.Or(dto.InfoMessage, string(dto.InfoCode))+")"
+		if serverGraphStale(dto) {
+			reason, graph = ReasonServerGraphStale, "graph outdated on server ("+strings.TrimPrefix(dto.InfoMessage, ReasonServerGraphStale+": ")+")"
+		}
+		report.Graphs = append(report.Graphs, GraphStatus{Purl: dto.Purl, Version: dto.Version, Reason: graph})
 		if len(dto.Advisories) > 0 {
 			report.Verdicts = append(report.Verdicts, dto.Advisories...)
 			report.NotAffectedVersion = append(report.NotAffectedVersion, dto.NotAffectedVersion...)
@@ -224,7 +244,7 @@ func withoutData(report *Report, deps []engine.DependencyDTO, opts Options) {
 		for _, cand := range Select([]appreach.Dependency{dep}, opts.Cards) {
 			for _, c := range append(append([]*engine.Card{}, cand.InRange...), cand.Undecided...) {
 				report.Verdicts = append(report.Verdicts, engine.AdvisoryVerdict{Purl: dto.Purl, Version: dto.Version, Direct: dto.Direct,
-					Advisory: c.Advisory, Aliases: c.Aliases, Severity: c.Severity, Verdict: engine.Unknown, Reason: ReasonNoServerData})
+					Advisory: c.Advisory, Aliases: c.Aliases, Severity: c.Severity, Verdict: engine.Unknown, Reason: reason})
 			}
 		}
 	}

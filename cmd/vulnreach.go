@@ -91,7 +91,9 @@ Modes:
                          sent to the SCANOSS API (--api-url, --api-key), which holds the call
                          graphs of published dependency versions and answers for them. The
                          dependencies it holds no data for are decided on this machine as
-                         above; --no-offline-fallback leaves them unknown instead. The cards
+                         above, and so are those whose server graph is outdated (graph_stale:
+                         mined by an older analyzer than the server answers from);
+                         --no-offline-fallback leaves them unknown instead. The cards
                          are still loaded, for that local answer. The online endpoint is not in
                          production yet: use it against an API that serves it.
 
@@ -117,7 +119,7 @@ func init() {
 	fs.String("rules-dir", "", "Directory of vulnerability card files (default: download the ruleset)")
 	fs.String("ruleset", "", "Vulnerability ruleset to download, name@version (default vuln-cards@latest; needs an API key)")
 	fs.Bool("offline", true, "Analyze on this machine from local dependency sources; --offline=false asks the SCANOSS API (--api-url, --api-key) first and sends it the dependencies and your call sites, never source")
-	fs.Bool("no-offline-fallback", false, "With --offline=false: do not analyze locally the dependencies the API holds no data for; report them unknown (dependency_without_graph)")
+	fs.Bool("no-offline-fallback", false, "With --offline=false: do not analyze locally the dependencies the API holds no data for; report them unknown (dependency_without_graph, or graph_stale when the server's graph is outdated)")
 	fs.StringP("format", "f", string(vulnreach.FormatTable), "Output format: table, json, cyclonedx-vex")
 	fs.String("fail-on", "", "Exit with code 2 when a verdict is this or more severe: reachable, conditional, unknown")
 	fs.Int("max-chains", 5, "Call chains to keep for each advisory")

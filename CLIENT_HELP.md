@@ -897,8 +897,11 @@ Two modes:
   key, proxy and CA settings as the other commands. The API holds the call graphs of published
   dependency versions and answers for every dependency it has one for. The ones it holds no data
   for are decided on this machine, as in the offline mode, building graphs only for them and for
-  the dependencies that lead to them; with `--no-offline-fallback` they stay `unknown` (reason
-  `dependency_without_graph`) instead. The summary counts the merged verdicts, and the rules version
+  the dependencies that lead to them. So are the ones whose stored graph the API reports outdated
+  (`graph_stale`: mined by an older analyzer than the server answers from). With
+  `--no-offline-fallback` they stay `unknown` instead, with reason `dependency_without_graph`, or
+  `graph_stale` for an outdated server graph, which the table reports as "graph outdated on
+  server". The summary counts the merged verdicts, and the rules version
   the server used is recorded as `vuln_rules_version` in the JSON report and as the
   `scanoss:vuln_rules_version` property of the VEX document. A refused request (`INVALID_REQUEST`,
   `UNSUPPORTED_SCHEMA`), an HTTP error or a network failure ends the run with exit code 1.
@@ -922,7 +925,7 @@ scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 | `--ruleset` | `vuln-cards@latest` | Ruleset to download, `name@version` (needs an API key) |
 | `--no-cache` | off | Download the cards again and refresh the cache |
 | `--offline` | `true` | `false` asks the SCANOSS API first (see above) |
-| `--no-offline-fallback` | off | With `--offline=false`: leave the dependencies the API has no data for `unknown` instead of analyzing them here |
+| `--no-offline-fallback` | off | With `--offline=false`: leave the dependencies the API has no data for, or an outdated graph for (`graph_stale`), `unknown` instead of analyzing them here |
 | `--api-url`, `--api-key`, `--proxy`, `--ca-cert` | as other commands | API endpoint and credentials |
 | `--format`, `-f` | `table` | `table`, `json` or `cyclonedx-vex` (CycloneDX 1.6) |
 | `--output`, `-o` | stdout | Output file |

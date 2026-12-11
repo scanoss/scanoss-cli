@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `vulnerabilities reach --offline=false`: a dependency the SCANOSS API answers `graph_stale` (it
+  holds a graph for it, but one mined by an older analyzer than it answers from; scanoss.api
+  `min_graph_algo`) is analyzed on this machine, like one it has no graph for. With
+  `--no-offline-fallback` its advisories stay `unknown`, reason `graph_stale`, and the table says
+  "graph outdated on server" with the stored and the minimum graph algorithm.
+
 ### Changed
 
 - `vulnerabilities reach` table: the REASON column is now WHY, a sentence for every verdict (the
