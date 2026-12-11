@@ -24,14 +24,18 @@
 package aiusage
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
@@ -138,6 +142,78 @@ cards:
 	sort.Strings(models)
 	if !reflect.DeepEqual(models, []string{"inner", "outer"}) {
 		t.Fatalf("models = %v, want [inner outer]", models)
+	}
+}
+
+// A card this version cannot read (an unknown key, in a match card or a flow card) is left out
+// with a warning naming it; every other card of the ruleset, of the same file too, still reports.
+func TestScanWarnsOnSkippedCards(t *testing.T) {
+	rules := filepath.Join(t.TempDir(), "rules")
+	if err := os.CopyFS(rules, os.DirFS("testdata/rules")); err != nil {
+		t.Fatal(err)
+	}
+	// Invented rules for tests: acme is not a real library.
+	future := `format: scanoss-cards/3
+rules:
+  ai.test.acme-load:
+    severity: "INFO"
+    message: "acme.load loads a model"
+    ai: {type: model_load, provider: acme, api: acme.load, risk: info, tier: open}
+  ai.test.acme-future:
+    severity: "INFO"
+    message: "a card with a key this version does not know"
+    ai: {type: model_load, provider: acme, api: acme.load, risk: high, tier: open}
+cards:
+- rule: ai.test.acme-load
+  match: {call: acme.load}
+- rule: ai.test.acme-future
+  match: {call: acme.load}
+  teleport: true
+`
+	flow := `format: scanoss-cards/4
+rules:
+  ai.test.acme-flow-future:
+    severity: "INFO"
+    message: "a flow card with a key this version does not know"
+    ai: {type: prompt_flow, risk: critical, tier: open}
+cards:
+- rule: ai.test.acme-flow-future
+  flow:
+    from: {teleport: {output: text}}
+    to: {call: [os.system]}
+`
+	for name, text := range map[string]string{"future.cards": future, "flow.cards": flow} {
+		if err := os.WriteFile(filepath.Join(rules, "python", "acme", name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	report, err := Scan(context.Background(), "testdata/project", Options{RulesDir: rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range report.Findings {
+		got = append(got, fmt.Sprintf("%s:%d", f.RuleID, f.Line))
+	}
+	want := []string{"ai.test.acme-load:5", "ai.test.acme-load-unsafe:5", "ai.test.acme-load:9"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("findings = %v, want %v", got, want)
+	}
+	out := buf.String()
+	for _, w := range []string{
+		"rule=ai.test.acme-future file=python/acme/future.cards",
+		"rule=ai.test.acme-flow-future file=python/acme/flow.cards",
+	} {
+		if !strings.Contains(out, "level=WARN") || !strings.Contains(out, w) {
+			t.Errorf("warnings = %q, want one for %s", out, w)
+		}
+	}
+	if !strings.Contains(out, "teleport") {
+		t.Errorf("warnings = %q, want the reason naming the unknown key", out)
 	}
 }
 

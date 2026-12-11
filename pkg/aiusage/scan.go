@@ -196,7 +196,7 @@ func scanMCP(ctx context.Context, root string, api scanoss.VulnerabilityAPI) ([]
 func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, error) {
 	ecosystem := cardLanguages[cards].ecosystem
 	cardsDir := filepath.Join(opts.RulesDir, cards)
-	assets, err := cardmatch.Load("", cardsDir, "", cardmatch.Options{MetadataKey: MetadataKey, LanguageOf: func(string) string { return cards }})
+	assets, err := loadCards(cardsDir, cards)
 	if err != nil {
 		return nil, fmt.Errorf("load cards: %w", err)
 	}
@@ -221,6 +221,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 	if err != nil {
 		return nil, fmt.Errorf("match cards: %w", err)
 	}
+	warnSkipped(cards, assets.Skipped())
 	var reach *reachability
 	if opts.Reachability || hasCategory(ruleMeta, CategoryAgentTool) {
 		reach = newReachability(root, ecosystem, graph)
@@ -248,6 +249,23 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 		out = append(out, finding)
 	}
 	return out, nil
+}
+
+// loadCards loads the cards of one card language. A card this version cannot read is left out
+// (Assets.Skipped) so a newer ruleset still runs its other cards.
+func loadCards(cardsDir, cards string) (*cardmatch.Assets, error) {
+	return cardmatch.Load("", cardsDir, "", cardmatch.Options{
+		MetadataKey:  MetadataKey,
+		LanguageOf:   func(string) string { return cards },
+		SkipBadCards: true,
+	})
+}
+
+// warnSkipped names each card the scan ran without, so a quietly shorter scan is not read as clean.
+func warnSkipped(cards string, skipped []cardmatch.SkippedCard) {
+	for _, sk := range skipped {
+		slog.Warn("AI rule card skipped", "rule", sk.Rule, "file", filepath.ToSlash(filepath.Join(cards, sk.File)), "reason", sk.Reason)
+	}
 }
 
 func buildGraph(root, ecosystem string, includeTests bool) (*callgraph.CallGraph, error) {
