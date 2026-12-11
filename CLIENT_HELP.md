@@ -929,8 +929,19 @@ with its chains, when the project has a recognized entry point (`main`, a framew
 Dependencies are resolved from lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
 `go.mod`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, ...) with their edges, and from
 manifests no lockfile covers. Only exact versions are analyzed: a range with no lockfile pin
-(`requests>=2`, `^4.17`) or a second version of a package is listed as not analyzed, and is `unknown`
-when a card names the package. Maven `pom.xml` and Gradle files are flat-parsed (declared, no
+(`requests>=2`, `^4.17`) is listed as not analyzed, and is `unknown` when a card names the package.
+One version per package is analyzed, the one the project builds or installs:
+
+- Go: the version minimal version selection builds (`go list -m all`); the lower versions in the
+  module graph are not built and are not listed.
+- Several manifests: the one a lockfile resolved first, then the one nearest the project root.
+  A different version from another manifest (a lab's `requirements.txt` in a subfolder) is not
+  merged in.
+- npm: the version `package.json` declares, else the hoisted copy (`node_modules/<name>`, the one
+  your code's `require` loads).
+
+Every other version is listed as not analyzed (`version_conflict`, with the manifest it comes from
+in `skipped[].manifest`), and is `unknown` for each advisory whose affected range holds it. Maven `pom.xml` and Gradle files are flat-parsed (declared, no
 transitive closure) unless a `gradle.lockfile` exists.
 
 Where the dependency source comes from (nothing is downloaded or run):
