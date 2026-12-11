@@ -52,6 +52,9 @@ type AIRuleset struct {
 	// tenant, and a hash of the rule files for a local one.
 	ChecksumSHA256 string          `json:"checksum_sha256,omitempty"`
 	Lease          *AIRulesetLease `json:"lease,omitempty"`
+	// SkippedCards counts the cards this version could not read and left out, as crypto-finder
+	// reports them: their rules were not looked for. Absent when none.
+	SkippedCards int `json:"skipped_cards,omitempty"`
 }
 
 // AIRulesetLease is the signed lease a remote ruleset was served with. It names neither the

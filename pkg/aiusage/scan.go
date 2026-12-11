@@ -121,11 +121,12 @@ func Scan(ctx context.Context, target string, opts Options) (*sbom.AIUsage, erro
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		found, err := scanLanguage(root, lang, opts)
+		found, skipped, err := scanLanguage(root, lang, opts)
 		if err != nil {
 			return nil, fmt.Errorf("aiusage: %s: %w", lang, err)
 		}
 		findings = append(findings, found...)
+		rules.info.SkippedCards += skipped
 	}
 	report := newReport([]sbom.AIRuleset{rules.info}, findings)
 	if opts.Reachability {
@@ -193,36 +194,37 @@ func scanMCP(ctx context.Context, root string, api scanoss.VulnerabilityAPI) ([]
 	return mcp.Findings(servers, verdicts), nil
 }
 
-func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, error) {
+func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, int, error) {
 	ecosystem := cardLanguages[cards].ecosystem
 	cardsDir := filepath.Join(opts.RulesDir, cards)
 	assets, err := loadCards(cardsDir, cards)
 	if err != nil {
-		return nil, fmt.Errorf("load cards: %w", err)
+		return nil, 0, fmt.Errorf("load cards: %w", err)
 	}
 	ruleMeta, err := loadRuleMetadata(cardsDir)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	graph, err := buildGraph(root, ecosystem, opts.IncludeTests, assets.ReadsFlowTrees())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	export := fragbuild.Build(fragbuild.Input{Graph: graph, Ecosystem: ecosystem, ProjectRoot: root})
 	compactInternalEdges(&export)
 	raw, err := json.Marshal(export)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var frag cardmatch.FragmentJSON
 	if err := json.Unmarshal(raw, &frag); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	matched, _, err := assets.Match(&frag)
 	if err != nil {
-		return nil, fmt.Errorf("match cards: %w", err)
+		return nil, 0, fmt.Errorf("match cards: %w", err)
 	}
-	warnSkipped(cards, assets.Skipped())
+	skipped := assets.Skipped()
+	warnSkipped(cards, skipped)
 	var reach *reachability
 	if opts.Reachability || hasCategory(ruleMeta, CategoryAgentTool) {
 		reach = newReachability(root, ecosystem, graph)
@@ -236,7 +238,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 		}
 		finding, err := newFinding(f.RuleID, f.File, f.Line, meta)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		switch {
 		case finding.Category == CategoryAgentTool:
@@ -259,7 +261,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 		}
 		out = append(out, finding)
 	}
-	return out, nil
+	return out, len(skipped), nil
 }
 
 // loadCards loads the cards of one card language. A card this version cannot read is left out
