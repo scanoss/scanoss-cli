@@ -279,8 +279,8 @@ type attributedFile struct {
 // vendors, when the KB holds the public repository: such a file is attributed to the later
 // candidate that names the copy (see vendorScore). The files attributed that way under one
 // directory are one copy, of the component most of them name, at the version most of them have;
-// a file of the host in that directory joins it. A file of the host that looks vendored (another
-// project ships it under another path) and that no copy holds is returned unattributed.
+// any other file of the host in that directory joins it. A file of the host that looks vendored
+// (another project ships it under another path) and that no copy holds is returned unattributed.
 func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 	out := make([]attributedFile, 0, len(files))
 	if noOrder {
@@ -301,7 +301,11 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 		score int
 	}
 	byRoot := map[string][]vendored{}
-	var orphans []int // in out: host files that look vendored
+	type orphan struct {
+		at       int  // in out
+		vendored bool // another project ships the file under another path
+	}
+	var orphans []orphan // files of a host below the project root that no candidate attributes
 	for _, f := range files {
 		if len(f.candidates) == 0 || f.candidates[0].index != 0 {
 			continue
@@ -323,13 +327,12 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 				best, bestScore = c, score
 			}
 		}
-		switch {
-		case bestScore > 0:
+		if bestScore > 0 {
 			root := instanceRoot(f.path, best.ossPath)
 			byRoot[root] = append(byRoot[root], vendored{at: len(out) - 1, c: best, score: bestScore})
-		case elsewhere && isNativeSource(f.path):
-			orphans = append(orphans, len(out)-1)
+			continue
 		}
+		orphans = append(orphans, orphan{at: len(out) - 1, vendored: elsewhere && isNativeSource(f.path)})
 	}
 
 	roots := slices.Sorted(maps.Keys(byRoot))
@@ -368,16 +371,19 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 			out[v.at].from, out[v.at].root = []candidate{c}, root
 		}
 	}
-	for _, i := range orphans {
-		// The deepest copy found above that holds the file takes it.
-		holder := ""
+	for _, o := range orphans {
+		// The deepest copy found above that holds the file takes it: a file of the copy the
+		// KB knows only from the host (and its forks).
+		i, holder := o.at, ""
 		for _, root := range roots {
 			if root != "." && within(path.Dir(cleanScanPath(out[i].path)), root) && len(root) > len(holder) {
 				holder = root
 			}
 		}
 		if holder == "" {
-			out[i].unattributed = out[i].from[0].purl
+			if o.vendored {
+				out[i].unattributed = out[i].from[0].purl
+			}
 			continue
 		}
 		c := out[byRoot[holder][0].at].from[0]

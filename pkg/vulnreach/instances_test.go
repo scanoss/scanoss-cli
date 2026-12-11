@@ -235,6 +235,9 @@ func TestInstancesHostProjectIsPrimary(t *testing.T) {
 	    {"path": "web/src/dns.c", "match_type": "file", "matches": [
 	      {"url_hash": "host", "oss_file_path": "web/src/dns.c", "match_index": 0},
 	      {"url_hash": "mongoose", "oss_file_path": "src/dns.c", "match_index": 2}]},
+	    {"path": "web/src/http.c", "match_type": "file", "matches": [
+	      {"url_hash": "host", "oss_file_path": "web/src/http.c", "match_index": 0},
+	      {"url_hash": "fork", "oss_file_path": "web/src/http.c", "match_index": 1}]},
 	    {"path": "web/src/version.h", "match_type": "file", "matches": [
 	      {"url_hash": "host", "oss_file_path": "web/src/version.h", "match_index": 0},
 	      {"url_hash": "mongoose-old", "oss_file_path": "src/version.h", "match_index": 2}]},
@@ -273,10 +276,10 @@ func TestInstancesHostProjectIsPrimary(t *testing.T) {
 	if n := len(got.Instances[0].Files); n != 2 {
 		t.Errorf("the host keeps %d files, want 2 (main.c and the unattributed blob.c)", n)
 	}
-	// The mongoose copy is one copy at 7.9: version.h, which only 7.8 matched, and extra.c,
-	// which no candidate names, are files of it.
-	if n := len(got.Instances[1].Files); n != 4 {
-		t.Errorf("the mongoose copy holds %d files, want 4: %+v", n, got.Instances[1].Files)
+	// The mongoose copy is one copy at 7.9: version.h, which only 7.8 matched, extra.c, which
+	// no candidate names, and http.c, which only the host and its fork have, are files of it.
+	if n := len(got.Instances[1].Files); n != 5 {
+		t.Errorf("the mongoose copy holds %d files, want 5: %+v", n, got.Instances[1].Files)
 	}
 	wantUnattributed := []UnattributedFile{{Path: "ext/blob/blob.c", Host: "pkg:github/acme/app"}}
 	if !reflect.DeepEqual(got.Unattributed, wantUnattributed) {
