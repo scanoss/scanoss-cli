@@ -31,10 +31,12 @@ package vulnreach
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/scanoss/reach/appreach"
+	"github.com/scanoss/reach/vulnreach/affected"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 )
@@ -44,8 +46,9 @@ import (
 const (
 	// SkipUnpinned: the project declares a version range or no version, and no lockfile pins it.
 	SkipUnpinned = "unpinned_version"
-	// SkipVersionConflict: the closure holds the package at another version too, and the
-	// analysis takes one version per package.
+	// SkipVersionConflict: the project installs the package at another version too (a nested
+	// npm or Cargo copy, another manifest of the repository), and the analysis takes one version
+	// per package. Manifest names where the version left out comes from.
 	SkipVersionConflict = "version_conflict"
 )
 
@@ -54,6 +57,8 @@ type Skipped struct {
 	Purl    string `json:"purl"`
 	Version string `json:"version,omitempty"`
 	Reason  string `json:"reason"`
+	// Manifest is the manifest the skipped version comes from, when one is known.
+	Manifest string `json:"manifest,omitempty"`
 }
 
 // Closure is the pinned dependency closure of a project.
@@ -68,66 +73,182 @@ type Closure struct {
 // marks what a manifest declares; Requires carries the edges of a lockfile root, so a project
 // with only flat manifests has direct dependencies and no edges. Dev dependencies and the
 // project's own packages are not in the inventory's closure and are left out.
+//
+// The analysis takes one version per package, the one the project builds or installs:
+//   - Within one manifest, a Go module is at the highest version its graph holds, the one
+//     minimal version selection builds (go list -m all); the lower ones are not built at all
+//     and are dropped. Elsewhere (npm and Cargo install several copies) the version the
+//     manifest declares wins, then the copy its own code loads by name (npm's hoisted copy),
+//     then the copy most packages depend on, then the highest; every other copy is a
+//     version_conflict, analyzed by no one until reach keys a closure by copy.
+//   - Across manifests, the version of the manifest the project installs wins: the one nearest
+//     the project root, and at the same depth one a lockfile resolved before a flat one (an
+//     example's poetry.lock in a subfolder does not outrank the root's requirements.txt). A different version
+//     from another manifest (a lab's requirements.txt beside the project's) is a
+//     version_conflict naming that manifest, never merged in.
+//
+// Versions are ordered by their ecosystem (semver, PEP 440, Maven), never as strings.
 func ClosureOf(inv sbom.Inventory) Closure {
-	byRef := map[string]string{}
-	type entry struct {
-		purl, version string
-		direct        bool
-	}
-	var entries []entry
+	byRef, refVersion := map[string]string{}, map[string]string{}
+	var cands []candidate
+	unpinned := map[string][]candidate{}
 	for _, c := range inv.Components {
 		if c.Local {
 			continue
 		}
 		purl := canonicalPurl(c.Purl)
 		byRef[c.Ref()] = purl
-		direct := false
-		for _, ev := range c.Evidence {
-			direct = direct || ev.MatchType == "declared"
+		version := closureVersion(purl, c.Version)
+		refVersion[c.Ref()] = version
+		evidence := c.Evidence
+		if len(evidence) == 0 {
+			evidence = []sbom.FileEvidence{{}}
 		}
-		entries = append(entries, entry{purl, closureVersion(purl, c.Version), direct})
+		for _, ev := range evidence {
+			cand := candidate{purl: purl, version: version, manifest: ev.Path, direct: ev.MatchType == "declared"}
+			if isPinned(version) {
+				cands = append(cands, cand)
+			} else {
+				unpinned[purl] = append(unpinned[purl], cand)
+			}
+		}
 	}
 	requires := map[string][]string{}
+	dependents := map[[3]string]int{}
+	hoisted := map[[3]string]bool{}
 	for _, root := range inv.Dependencies {
+		for _, ref := range root.Hoisted {
+			hoisted[[3]string{root.Manifest, byRef[ref], refVersion[ref]}] = true
+		}
 		for _, e := range root.Edges {
 			from, to := byRef[e.From], byRef[e.To]
-			if from == "" || to == "" || from == to || slices.Contains(requires[from], to) {
+			if from == "" || to == "" || from == to {
 				continue
 			}
-			requires[from] = append(requires[from], to)
+			dependents[[3]string{root.Manifest, to, refVersion[e.To]}]++
+			if !slices.Contains(requires[from], to) {
+				requires[from] = append(requires[from], to)
+			}
 		}
 	}
-	slices.SortFunc(entries, func(a, b entry) int {
-		return cmp.Or(cmp.Compare(a.purl, b.purl), -boolCmp(a.direct, b.direct), cmp.Compare(a.version, b.version))
-	})
+	rank := manifestRanks(inv.Dependencies)
 
+	byPurl := map[string][]candidate{}
+	for _, c := range cands {
+		byPurl[c.purl] = append(byPurl[c.purl], c)
+	}
 	var out Closure
-	pinnedPurls := map[string]bool{}
-	for _, e := range entries {
-		if isPinned(e.version) {
-			pinnedPurls[e.purl] = true
+	for _, purl := range slices.Sorted(maps.Keys(byPurl)) {
+		dep, skipped := pickVersion(purl, byPurl[purl], rank, func(m, version string) (bool, int) {
+			k := [3]string{m, purl, version}
+			return hoisted[k], dependents[k]
+		})
+		dep.Requires = requires[purl]
+		out.Dependencies = append(out.Dependencies, dep)
+		out.Skipped = append(out.Skipped, skipped...)
+	}
+	for _, purl := range slices.Sorted(maps.Keys(unpinned)) {
+		// A range beside the pin a lockfile gave the same package is covered by the pin.
+		if _, pinned := byPurl[purl]; pinned {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, c := range unpinned[purl] {
+			if !seen[c.version] {
+				seen[c.version] = true
+				out.Skipped = append(out.Skipped, Skipped{Purl: purl, Version: c.version, Reason: SkipUnpinned})
+			}
 		}
 	}
-	taken := map[string]int{}
-	for _, e := range entries {
-		switch {
-		case !isPinned(e.version):
-			// A range beside the pin a lockfile gave the same package is covered by the pin.
-			if !pinnedPurls[e.purl] {
-				out.Skipped = append(out.Skipped, Skipped{Purl: e.purl, Version: e.version, Reason: SkipUnpinned})
-			}
-		case taken[e.purl] > 0:
-			i := slices.IndexFunc(out.Dependencies, func(d appreach.Dependency) bool { return d.Purl == e.purl })
-			if out.Dependencies[i].Version != e.version {
-				out.Skipped = append(out.Skipped, Skipped{Purl: e.purl, Version: e.version, Reason: SkipVersionConflict})
-			}
-			out.Dependencies[i].Direct = out.Dependencies[i].Direct || e.direct
-		default:
-			taken[e.purl]++
-			out.Dependencies = append(out.Dependencies, appreach.Dependency{Purl: e.purl, Version: e.version, Direct: e.direct, Requires: requires[e.purl]})
-		}
-	}
+	slices.SortFunc(out.Skipped, func(a, b Skipped) int {
+		return cmp.Or(cmp.Compare(a.Purl, b.Purl), compareVersions(a.Purl, a.Version, b.Version), cmp.Compare(a.Manifest, b.Manifest))
+	})
 	return out
+}
+
+// candidate is one version of a package as one manifest holds it.
+type candidate struct {
+	purl, version, manifest string
+	direct                  bool
+}
+
+// pickVersion takes the version of purl the analysis runs against and lists the other
+// versions the project installs as version_conflict. See ClosureOf for the rule.
+//
+// loads reports, for a version in a manifest, whether the manifest's own code loads that copy
+// by name (npm's hoisted copy) and how many packages of the manifest depend on it.
+func pickVersion(purl string, cands []candidate, rank map[string]int, loads func(manifest, version string) (hoisted bool, dependents int)) (appreach.Dependency, []Skipped) {
+	byManifest := map[string][]candidate{}
+	for _, c := range cands {
+		byManifest[c.manifest] = append(byManifest[c.manifest], c)
+	}
+	manifests := slices.SortedFunc(maps.Keys(byManifest), func(a, b string) int {
+		return cmp.Or(cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), cmp.Compare(rank[a], rank[b]), cmp.Compare(a, b))
+	})
+	type pick struct{ version, manifest string }
+	var picks []pick
+	var conflicts []pick
+	for _, m := range manifests {
+		in := byManifest[m]
+		best := slices.MaxFunc(in, func(a, b candidate) int {
+			if purlType(purl) != "golang" {
+				if c := boolCmp(a.direct, b.direct); c != 0 {
+					return c
+				}
+				ha, da := loads(m, a.version)
+				hb, db := loads(m, b.version)
+				if c := cmp.Or(boolCmp(ha, hb), cmp.Compare(da, db)); c != 0 {
+					return c
+				}
+			}
+			return compareVersions(purl, a.version, b.version)
+		})
+		picks = append(picks, pick{best.version, m})
+		if purlType(purl) == "golang" {
+			continue // minimal version selection builds the highest version only
+		}
+		for _, c := range in {
+			if c.version != best.version {
+				conflicts = append(conflicts, pick{c.version, m})
+			}
+		}
+	}
+	chosen := picks[0].version
+	dep := appreach.Dependency{Purl: purl, Version: chosen}
+	for _, c := range cands {
+		dep.Direct = dep.Direct || (c.version == chosen && c.direct)
+	}
+	var skipped []Skipped
+	seen := map[string]bool{chosen: true}
+	for _, p := range append(picks[1:], conflicts...) {
+		if seen[p.version] {
+			continue
+		}
+		seen[p.version] = true
+		skipped = append(skipped, Skipped{Purl: purl, Version: p.version, Reason: SkipVersionConflict, Manifest: p.manifest})
+	}
+	return dep, skipped
+}
+
+// manifestRanks orders the manifests at one depth that decide a version: one a lockfile (or the
+// toolchain) resolved into a graph comes before one parsed flat.
+func manifestRanks(roots []sbom.DependencyRoot) map[string]int {
+	rank := map[string]int{}
+	for _, r := range roots {
+		if r.Status != sbom.GraphUnknown {
+			rank[r.Manifest] = -1
+		}
+	}
+	return rank
+}
+
+// compareVersions orders two versions of purl by its ecosystem's ordering, and as strings only
+// when the ecosystem has none or cannot read one of them.
+func compareVersions(purl, a, b string) int {
+	if c, err := affected.Compare(ecosystemOf(purl), a, b); err == nil {
+		return c
+	}
+	return cmp.Compare(a, b)
 }
 
 func boolCmp(a, b bool) int {

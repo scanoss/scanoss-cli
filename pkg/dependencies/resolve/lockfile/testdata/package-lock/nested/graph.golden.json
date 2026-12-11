@@ -54,7 +54,8 @@
         },
         {
           "id": "pkg:npm/lib@1.0.0",
-          "direct": true
+          "direct": true,
+          "hoisted": true
         },
         {
           "id": "pkg:npm/lib@2.0.0",

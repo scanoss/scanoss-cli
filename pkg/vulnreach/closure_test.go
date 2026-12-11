@@ -24,15 +24,19 @@
 package vulnreach
 
 import (
+	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/scanoss/reach/appreach"
 	engine "github.com/scanoss/reach/vulnreach"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
+	"github.com/scanoss/scanoss.go/pkg/sbom/depsource"
 )
 
 func comp(purl, version string, matchType string) sbom.Component {
@@ -110,7 +114,8 @@ func TestClosureOf(t *testing.T) {
 }
 
 // A range no lockfile pins is skipped, not guessed; a range beside the pin of the same package
-// is covered by the pin; a second version of a package is skipped, the declared one kept.
+// is covered by the pin; a second version of a package is skipped, the declared one kept, except
+// a Go module's lower version, which minimal version selection does not build.
 func TestClosureOfSkips(t *testing.T) {
 	inv := sbom.Inventory{Components: []sbom.Component{
 		comp("pkg:pypi/requests", ">=2.0", "declared"),
@@ -130,7 +135,6 @@ func TestClosureOfSkips(t *testing.T) {
 		t.Errorf("dependencies = %v, want %v", deps, want)
 	}
 	wantSkipped := []Skipped{
-		{Purl: "pkg:golang/example.com/m", Version: "v1.2.0", Reason: SkipVersionConflict},
 		{Purl: "pkg:maven/org.x/a", Version: "${a.version}", Reason: SkipUnpinned},
 		{Purl: "pkg:pypi/requests", Version: ">=2.0", Reason: SkipUnpinned},
 	}
@@ -209,5 +213,136 @@ func TestClosureOfGoStdlib(t *testing.T) {
 	got := ClosureOf(sbom.Inventory{Components: []sbom.Component{comp("pkg:golang/stdlib", "go1.25.0", "transitive")}})
 	if len(got.Skipped) != 0 || len(got.Dependencies) != 1 || got.Dependencies[0].Version != "1.25.0" {
 		t.Errorf("closure = %+v", got)
+	}
+}
+
+// A Go module is analyzed at the version minimal version selection builds, the highest one its
+// graph holds, ordered as semver (v2.2.10 is above v2.2.8). The lower ones are not built, so they
+// are no conflict; a second module of the repository that selects another version is one.
+// Before D9 the lowest version string was analyzed and the built one reported version_conflict.
+func TestClosureOfGoTakesTheBuiltVersion(t *testing.T) {
+	gomod := func(manifest, version string) sbom.Component {
+		return sbom.Component{Purl: "pkg:golang/gopkg.in/yaml.v2", Version: version, Scope: sbom.ScopeDeclared,
+			Evidence: []sbom.FileEvidence{{Path: manifest, MatchType: "declared"}}}
+	}
+	inv := sbom.Inventory{
+		Components: []sbom.Component{
+			gomod("go.mod", "v2.0.0-20170812160011-eb3733d160e7"),
+			gomod("go.mod", "v2.2.1"),
+			gomod("go.mod", "v2.2.8"),
+			gomod("go.mod", "v2.2.10"),
+			gomod("tools/go.mod", "v2.2.1"),
+		},
+		Dependencies: []sbom.DependencyRoot{
+			{Manifest: "go.mod", Lockfile: "go.mod", Ecosystem: "golang", Status: sbom.GraphComplete},
+			{Manifest: "tools/go.mod", Lockfile: "tools/go.mod", Ecosystem: "golang", Status: sbom.GraphComplete},
+		},
+	}
+	got := ClosureOf(inv)
+	want := []appreach.Dependency{{Purl: "pkg:golang/gopkg.in/yaml.v2", Version: "v2.2.10", Direct: true}}
+	if !reflect.DeepEqual(got.Dependencies, want) {
+		t.Errorf("dependencies = %+v\nwant %+v", got.Dependencies, want)
+	}
+	wantSkipped := []Skipped{{Purl: "pkg:golang/gopkg.in/yaml.v2", Version: "v2.2.1", Reason: SkipVersionConflict, Manifest: "tools/go.mod"}}
+	if !reflect.DeepEqual(got.Skipped, wantSkipped) {
+		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, wantSkipped)
+	}
+}
+
+// The pygoat repro: the project installs its root requirements.txt, and lab manifests in
+// subfolders pin other versions for their own containers. The root's versions are analyzed and
+// the labs' are conflicts naming their manifest, never merged in. Before D9 the lowest version
+// string won: Django 3.2.18 from a lab, and Pillow "12.1.0" over "8.0.0" only as strings.
+func TestClosureOfPythonTakesTheProjectManifest(t *testing.T) {
+	got := fixtureClosure(t, "testdata/closure/pygoat")
+	if want := []string{"pkg:pypi/django@4.2", "pkg:pypi/flask@2.0.3", "pkg:pypi/pillow@12.1.0"}; !reflect.DeepEqual(depRefs(got), want) {
+		t.Errorf("dependencies = %v, want %v", depRefs(got), want)
+	}
+	wantSkipped := []Skipped{
+		{Purl: "pkg:pypi/django", Version: "3.2.18", Reason: SkipVersionConflict, Manifest: "dockerized_labs/sensitive_data_exposure/requirements.txt"},
+		{Purl: "pkg:pypi/pillow", Version: "8.0.0", Reason: SkipVersionConflict, Manifest: "dockerized_labs/a9_uckv_lab/requirements.txt"},
+	}
+	if !reflect.DeepEqual(got.Skipped, wantSkipped) {
+		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, wantSkipped)
+	}
+}
+
+// npm installs qs three times. The hoisted copy, the one the project's own require('qs') and
+// every package without a nested copy load, is analyzed; it is neither the lowest nor the highest
+// version. Before D9 the lowest version string (express's nested 2.2.4) was.
+func TestClosureOfNpmTakesTheHoistedCopy(t *testing.T) {
+	got := fixtureClosure(t, "testdata/closure/npm-nested")
+	if !slices.Contains(depRefs(got), "pkg:npm/qs@2.4.2") {
+		t.Errorf("dependencies = %v, want qs@2.4.2", depRefs(got))
+	}
+	wantSkipped := []Skipped{
+		{Purl: "pkg:npm/qs", Version: "2.2.4", Reason: SkipVersionConflict, Manifest: "package.json"},
+		{Purl: "pkg:npm/qs", Version: "6.5.2", Reason: SkipVersionConflict, Manifest: "package.json"},
+	}
+	if !reflect.DeepEqual(got.Skipped, wantSkipped) {
+		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, wantSkipped)
+	}
+}
+
+func fixtureClosure(t *testing.T, root string) Closure {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, failed := depsource.Inventory(context.Background(), root, depsource.Select(files), depsource.Options{})
+	if len(failed) != 0 {
+		t.Fatalf("failed: %v", failed)
+	}
+	return ClosureOf(inv)
+}
+
+func depRefs(c Closure) []string {
+	var out []string
+	for _, d := range c.Dependencies {
+		out = append(out, d.Purl+"@"+d.Version)
+	}
+	return out
+}
+
+// A version left out by a conflict is pinned, so only the cards whose ranges hold it make an
+// unknown row; before D9 every card of the package did (pygoat: all 127 Django advisories on 4.2).
+func TestSkippedVerdictsConflictInRangeOnly(t *testing.T) {
+	cards := writeCards(t, map[string]string{
+		"django/GHSA-old.cards": card("GHSA-old", "pkg:pypi/django", `[{introduced: "0.91", fixed: "0.91.2"}]`),
+		"django/GHSA-new.cards": card("GHSA-new", "pkg:pypi/django", `[{introduced: "3.0", fixed: "3.2.19"}]`),
+	})
+	got := SkippedVerdicts([]Skipped{{Purl: "pkg:pypi/django", Version: "3.2.18", Reason: SkipVersionConflict}}, cards)
+	if len(got) != 1 || got[0].Advisory != "GHSA-new" || got[0].Verdict != engine.Unknown || got[0].Reason != SkipVersionConflict {
+		t.Errorf("verdicts = %+v", got)
+	}
+}
+
+// Depth decides before the lockfile: an example's poetry.lock in a subfolder does not outrank the
+// project's own requirements.txt at the root.
+func TestClosureOfRootManifestBeatsADeeperLockfile(t *testing.T) {
+	pin := func(manifest, version string) sbom.Component {
+		return sbom.Component{Purl: "pkg:pypi/django", Version: version, Scope: sbom.ScopeDeclared,
+			Evidence: []sbom.FileEvidence{{Path: manifest, MatchType: "declared"}}}
+	}
+	inv := sbom.Inventory{
+		Components: []sbom.Component{pin("requirements.txt", "4.2"), pin("examples/demo/pyproject.toml", "3.2.18")},
+		Dependencies: []sbom.DependencyRoot{
+			{Manifest: "examples/demo/pyproject.toml", Lockfile: "examples/demo/poetry.lock", Ecosystem: "pypi", Status: sbom.GraphComplete},
+		},
+	}
+	got := ClosureOf(inv)
+	if want := []string{"pkg:pypi/django@4.2"}; !reflect.DeepEqual(depRefs(got), want) {
+		t.Errorf("dependencies = %v, want %v", depRefs(got), want)
+	}
+	wantSkipped := []Skipped{{Purl: "pkg:pypi/django", Version: "3.2.18", Reason: SkipVersionConflict, Manifest: "examples/demo/pyproject.toml"}}
+	if !reflect.DeepEqual(got.Skipped, wantSkipped) {
+		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, wantSkipped)
 	}
 }

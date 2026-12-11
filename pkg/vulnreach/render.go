@@ -99,6 +99,10 @@ func renderTable(report *Report) string {
 	b.WriteString("\n")
 	b.WriteString(summaryLine(report))
 	for _, s := range report.Skipped {
+		if s.Manifest != "" {
+			fmt.Fprintf(&b, "not analyzed: %s %s (%s, from %s)\n", strings.TrimPrefix(s.Purl, "pkg:"), s.Version, s.Reason, s.Manifest)
+			continue
+		}
 		fmt.Fprintf(&b, "not analyzed: %s %s (%s)\n", strings.TrimPrefix(s.Purl, "pkg:"), s.Version, s.Reason)
 	}
 	for _, g := range report.Graphs {
