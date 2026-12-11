@@ -25,6 +25,7 @@ package sbom
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -170,5 +171,50 @@ func TestCycloneDXRatesASharedAdvisoryByItsHighestRisk(t *testing.T) {
 	v := (*bom.Vulnerabilities)[0]
 	if got := (*v.Ratings)[0].Severity; got != cdx.SeverityCritical || len(*v.Affects) != 2 {
 		t.Fatalf("severity %s with %d affected servers, want critical over both", got, len(*v.Affects))
+	}
+}
+
+// A prompt_flow finding's route follows its location under the vulnerability, source to sink.
+func TestCycloneDXRendersAIFlowRoute(t *testing.T) {
+	ends := func(d AIDetails) AIDetails {
+		d.Extra = map[string]any{
+			"source": map[string]any{"api": "acme.ask", "file": "llm.py", "line": 5},
+			"sink":   map[string]any{"api": "os.system", "file": "tools.py", "line": 5},
+		}
+		return d
+	}
+	meta := AIDetails{Risk: "critical", CWE: []string{"CWE-78"}}
+	full := aiFinding("ai.test.exec", "prompt_flow", "tools.py", 5, ends(meta))
+	full.Flow = []AIFlowStep{
+		{File: "llm.py", Line: 5, Kind: "source", Function: "llm.ask"},
+		{File: "app.py", Line: 6, Kind: "call_arg", Function: "app.main"},
+		{File: "tools.py", Line: 5, Kind: "sink", Function: "tools.shell"},
+	}
+	cut := aiFinding("ai.test.exec", "prompt_flow", "tools.py", 9, ends(meta))
+	cut.Flow, cut.FlowTruncated = full.Flow[:2], true
+	plain := aiFinding("ai.test.exec", "prompt_flow", "e.py", 9, meta)
+	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{full, cut, plain}}
+	out, err := Generate(Inventory{}, FormatCycloneDX, WithProjectName("proj"), WithAIUsage(usage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom cdx.BOM
+	if err := cdx.NewBOMDecoder(strings.NewReader(out), cdx.BOMFileFormatJSON).Decode(&bom); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range *(*bom.Vulnerabilities)[0].Properties {
+		got = append(got, p.Name+"="+p.Value)
+	}
+	want := []string{
+		"scanoss:ai:rule=ai.test.exec",
+		"scanoss:ai:location=tools.py:5 reachable",
+		"scanoss:ai:flow=llm.py:5 acme.ask -> app.py:6 -> tools.py:5 os.system",
+		"scanoss:ai:location=tools.py:9 reachable",
+		"scanoss:ai:flow=llm.py:5 acme.ask -> app.py:6 (truncated)",
+		"scanoss:ai:location=e.py:9 reachable",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("properties =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

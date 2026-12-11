@@ -114,6 +114,9 @@ func appendAIUsage(bom *cdx.BOM, u *AIUsage, projectRef string) {
 		}
 		// One per finding: where the risk is and whether that code runs.
 		*v.Properties = append(*v.Properties, cdx.Property{Name: aiPropPrefix + "location", Value: f.File + ":" + strconv.Itoa(f.Line) + " " + f.Reachability})
+		if route := aiFlowRoute(f, meta); route != "" {
+			*v.Properties = append(*v.Properties, cdx.Property{Name: aiPropPrefix + "flow", Value: route})
+		}
 	}
 	if len(services) > 0 {
 		list := make([]cdx.Service, 0, len(services))
@@ -140,6 +143,28 @@ func appendAIUsage(bom *cdx.BOM, u *AIUsage, projectRef string) {
 		}
 		bom.Vulnerabilities = &list
 	}
+}
+
+// aiFlowRoute is a finding's route as `file:line` steps from source to sink, with the source and
+// sink APIs; empty when the finding has no route.
+func aiFlowRoute(f AIUsageFinding, meta AIDetails) string {
+	steps := make([]string, 0, len(f.Flow))
+	for _, s := range f.Flow {
+		step := s.File + ":" + strconv.Itoa(s.Line)
+		if s.Kind == "source" || s.Kind == "sink" {
+			if end, ok := meta.Extra[s.Kind].(map[string]any); ok {
+				if api, _ := end["api"].(string); api != "" {
+					step += " " + api
+				}
+			}
+		}
+		steps = append(steps, step)
+	}
+	route := strings.Join(steps, " -> ")
+	if route != "" && f.FlowTruncated {
+		route += " (truncated)"
+	}
+	return route
 }
 
 // aiVulnerabilityID names the risk a rule reports, e.g. SCANOSS-AI-MODEL-LOAD-TORCH-LOAD.
