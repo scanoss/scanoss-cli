@@ -87,15 +87,15 @@ type FlaggedComponent struct {
 type ScanInventory struct {
 	Instances []Instance
 	Flagged   []FlaggedComponent
-	// NoMatchOrder: the scan result records no file's fileMatch order (a raw inventory written
-	// before match_index existed), so every fileMatch of a file was taken as where it came from,
+	// NoMatchOrder: the scan result records no file's candidate order (a raw inventory written
+	// before match_index existed), so every candidate of a file was taken as where it came from,
 	// and forks or mirrors of a copy may be listed as copies of their own.
 	NoMatchOrder bool
 	// Advisories are the advisory ids the scan results list for each copy, by "purl@version"
 	// (a raw inventory carries them; a v3 result does not).
 	Advisories map[string][]string
 	// Unattributed are the C and C++ files that look vendored (other projects ship them under
-	// another path) but whose only attribution is the project itself: no fileMatch of the file
+	// another path) but whose only attribution is the project itself: no candidate of the file
 	// names the component it was copied from, so no advisory of that component is checked.
 	Unattributed []UnattributedFile
 }
@@ -273,11 +273,11 @@ type attributedFile struct {
 	unattributed string // the host project, for a file that looks vendored and has no copy
 }
 
-// attributeFiles decides where each file was copied from: its primary match, or every fileMatch
+// attributeFiles decides where each file was copied from: its primary match, or every candidate
 // when the scan recorded no order. The project's own repository (a host: the primary match of a
 // file at the same path in the project and in it) is also the primary match of the files it
 // vendors, when the KB holds the public repository: such a file is attributed to the later
-// fileMatch that names the copy (see vendorScore). The files attributed that way under one
+// candidate that names the copy (see vendorScore). The files attributed that way under one
 // directory are one copy, of the component most of them name, at the version most of them have;
 // any other file of the host in that directory joins it. A file of the host that looks vendored
 // (another project ships it under another path) and that no copy holds is returned unattributed.
@@ -305,7 +305,7 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 		at       int  // in out
 		vendored bool // another project ships the file under another path
 	}
-	var orphans []orphan // files of a host below the project root that no fileMatch attributes
+	var orphans []orphan // files of a host below the project root that no candidate attributes
 	for _, f := range files {
 		if len(f.candidates) == 0 || f.candidates[0].index != 0 {
 			continue
