@@ -241,7 +241,7 @@ func (report *Report) why(v engine.AdvisoryVerdict) string {
 // the documentation use.
 func (report *Report) whyWithCode(v engine.AdvisoryVerdict) string {
 	line := report.why(v)
-	if v.Verdict != engine.Unknown && v.Verdict != engine.NotAnalyzed || v.Reason == "" || line == v.Reason {
+	if v.Verdict != engine.Unknown && v.Verdict != engine.NotAnalyzed || v.Reason == "" || line == v.Reason || strings.HasSuffix(line, ")") {
 		return line
 	}
 	return line + " (" + v.Reason + ")"
