@@ -149,7 +149,7 @@ cards:
 	}
 }
 
-// A card this version cannot read (an unknown key, in a match card or a flow card) is left out
+// A card this version cannot read (an unknown key in a card, a call pattern or a flow card) is left out
 // with a warning naming it; every other card of the ruleset, of the same file too, still reports.
 func TestScanWarnsOnSkippedCards(t *testing.T) {
 	rules := filepath.Join(t.TempDir(), "rules")
@@ -186,7 +186,17 @@ cards:
     from: {teleport: {output: text}}
     to: {call: [os.system]}
 `
-	for name, text := range map[string]string{"future.cards": future, "flow.cards": flow} {
+	pattern := `format: scanoss-cards/4
+rules:
+  ai.test.acme-pattern-future:
+    severity: "INFO"
+    message: "a pattern with a key this version does not know"
+    ai: {type: model_load, provider: acme, api: acme.load, risk: high, tier: open}
+cards:
+- rule: ai.test.acme-pattern-future
+  match: {call: acme.load, teleport: true}
+`
+	for name, text := range map[string]string{"future.cards": future, "flow.cards": flow, "pattern.cards": pattern} {
 		if err := os.WriteFile(filepath.Join(rules, "python", "acme", name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -211,6 +221,7 @@ cards:
 	for _, w := range []string{
 		"rule=ai.test.acme-future file=python/acme/future.cards",
 		"rule=ai.test.acme-flow-future file=python/acme/flow.cards",
+		"rule=ai.test.acme-pattern-future file=python/acme/pattern.cards",
 	} {
 		if !strings.Contains(out, "level=WARN") || !strings.Contains(out, w) {
 			t.Errorf("warnings = %q, want one for %s", out, w)
