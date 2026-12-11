@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-11
+
 ### Added
 
 - `vulnerabilities reach --offline=false`: a dependency the SCANOSS API answers `graph_stale` (it
@@ -29,6 +31,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a download only when a newer release is out. Other rulesets (`ai-usage`) keep 24 hours.
 
 ### Fixed
+
+- `vulnerabilities reach` (reach v0.75.0): fewer false `unreachable` verdicts.
+  - npm: a package that defines its exports in a loop of getters (body-parser 1.0-1.11) exposes
+    each file as its own export, and a function used as a namespace (lodash `runInContext`) no
+    longer reaches every function on it (`graph-algo-node-22`).
+  - Python: the `if __name__ == "__main__":` body is an entry point of its own, and reading a
+    property calls its getter (`graph-algo-py-47`).
+  - C: a function that reads a file-scope table of function pointers references every function
+    the table names (`graph-algo-c-6`). C++: a file whose `#if` blocks split a statement is parsed
+    again (`graph-algo-cpp-10`). A C/C++ card's `file:` is a hint, not a filter.
+  - Rust: async clients reach their connection code (Future/Stream `poll`), and builder chains
+    such as `Client::builder().x().build()` are typed from the dependency's return types
+    (`graph-algo-rs-16`).
+  - Java and Python frameworks: code a framework runs once the application starts it (Spring Boot
+    embedded servers and metrics filters, aiohttp static files) is an entry point.
+  Local analysis takes these fixes right away. Graphs the server mined at the older ids are stale
+  until they are mined again.
 
 - `vulnerabilities reach --scan-results`: a header-only C++ component (cpp-httplib's `httplib.h`)
   is read with the C++ parser. A copy with only `.h` files went to the C parser, which drops
