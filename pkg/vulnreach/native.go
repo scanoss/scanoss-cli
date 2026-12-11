@@ -31,6 +31,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -147,11 +148,15 @@ func isNativeSource(name string) bool {
 	return ext == ".h" || cSourceExts[ext] || cppSourceExts[ext]
 }
 
-// splitNative splits C and C++ files between the two parsers.
+// splitNative splits C and C++ files between the two parsers. A .h header that is C++ (a
+// header-only C++ library such as cpp-httplib's httplib.h) goes with the C++ sources; any other
+// .h goes with the C sources when there are any.
 func splitNative(files []string) (c, cpp []string) {
 	var headers []string
 	for _, f := range files {
 		switch ext := strings.ToLower(filepath.Ext(f)); {
+		case ext == ".h" && isCppHeader(f):
+			cpp = append(cpp, f)
 		case ext == ".h":
 			headers = append(headers, f)
 		case cSourceExts[ext]:
@@ -164,6 +169,16 @@ func splitNative(files []string) (c, cpp []string) {
 		return append(c, headers...), cpp
 	}
 	return c, append(cpp, headers...)
+}
+
+// cppHeaderMarkers are lines only C++ writes: a namespace or class body, a template, or a C++
+// standard header. A C header's extern "C" guard is not one.
+var cppHeaderMarkers = regexp.MustCompile(`(?m)^\s*(namespace\s+[A-Za-z_][\w:]*\s*\{|template\s*<|class\s+[A-Za-z_]\w*[^;(]*\{|#\s*include\s*<(string|vector|map|memory|functional|iostream|sstream|fstream|thread|mutex|atomic|regex|array|utility|algorithm|cstdint|cstring|cstdlib|cstdio)>)`)
+
+// isCppHeader reports whether the .h file is C++.
+func isCppHeader(file string) bool {
+	data, err := os.ReadFile(file)
+	return err == nil && cppHeaderMarkers.Match(data)
 }
 
 // errNoNativeSource: a tree with no C or C++ file has no native graph.

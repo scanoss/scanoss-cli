@@ -470,5 +470,53 @@ int main(void) { char dst[64]; return LZ4_decompress_safe("frame", dst, 5, 64); 
 	v := verdictOf(t, report, lz4Advis)
 	if v.Verdict != engine.Unknown || v.Reason != ReasonDefinedInProject {
 		t.Fatalf("lz4: %s/%s, want unknown/%s", v.Verdict, v.Reason, ReasonDefinedInProject)
+
+// A header-only C++ component (cpp-httplib's httplib.h) has no .cpp file, only a .h. It is read
+// with the C++ parser when the header is C++, so its namespaces, classes and inline members
+// resolve: a card naming httplib::detail::read_chunked is reached from the project's server.
+func TestNativeHeaderOnlyCppComponent(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "app")
+	files := map[string]string{
+		"serve.cc": `#include "ext/hl/hl.h"
+int main() { hl::Server svr; return svr.listen(8080); }
+`,
+		"ext/hl/hl.h": `#pragma once
+#include <string>
+namespace hl {
+namespace detail {
+inline int read_chunked(const std::string& body) { return (int)body.size(); }
+} // namespace detail
+class Server {
+public:
+  int listen(int port) { return process(port); }
+private:
+  int process(int port) { std::string b(port, 'x'); return detail::read_chunked(b); }
+};
+} // namespace hl
+`,
+	}
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, body)
+	}
+	key := engine.ComponentKey{Purl: "pkg:github/acme/hl", Version: "v0.12.6"}
+	instance := Instance{Purl: key.Purl, Version: key.Version, Root: "ext/hl", MatchKinds: []string{MatchFile}, Files: []InstanceFile{
+		{Path: "ext/hl/hl.h", OssPath: "hl.h", MatchType: MatchFile},
+	}}
+	closure, instances := WithInstances(Closure{}, []Instance{instance})
+	card := &engine.Card{
+		RuleID: engine.RuleIDPrefix + "CVE-TEST-HL", Advisory: "CVE-TEST-HL", PURL: key.Purl,
+		Affected: affected.Affected{Versions: []string{key.Version}},
+		Targets:  []engine.Target{{Function: "hl::detail::read_chunked", File: "hl.h", Role: engine.RoleRootCause}},
+	}
+	report, err := Analyze(context.Background(), root, closure, Options{Cards: &engine.CardSet{Cards: []*engine.Card{card}}, Sources: SourceOptions{Instances: instances}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := verdictOf(t, report, "CVE-TEST-HL"); v.Verdict != engine.Reachable {
+		t.Fatalf("hl: %s/%s, targets %+v", v.Verdict, v.Reason, v.Targets)
 	}
 }

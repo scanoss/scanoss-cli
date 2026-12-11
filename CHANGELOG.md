@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vulnerabilities reach --scan-results`: a header-only C++ component (cpp-httplib's `httplib.h`)
+  is read with the C++ parser. A copy with only `.h` files went to the C parser, which drops
+  namespaces, classes and inline members, so every target of its cards was unresolved. A `.h` is C++
+  when it opens a namespace or class body, declares a template or includes a C++ standard header.
+
 - `vulnerabilities reach --scan-results`: a C or C++ component vendored in a public project is now
   found. The KB names the project's own repository as the top match of the files it vendors, so
   sbitx (mongoose) and eml2sql (cpp-httplib) got no verdict and no message. Such a file is now
