@@ -204,7 +204,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 	if err != nil {
 		return nil, err
 	}
-	graph, err := buildGraph(root, ecosystem, opts.IncludeTests)
+	graph, err := buildGraph(root, ecosystem, opts.IncludeTests, assets.ReadsFlowTrees())
 	if err != nil {
 		return nil, err
 	}
@@ -231,6 +231,9 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 	for _, f := range matched {
 		meta := typedMetadata(f.MetadataFields(), ruleMeta[f.RuleID])
 		resolveModel(meta, ruleMeta[f.RuleID], f.Constants)
+		if meta["type"] == CategoryPromptFlow {
+			flowEnds(meta, f, ruleMeta)
+		}
 		finding, err := newFinding(f.RuleID, f.File, f.Line, meta)
 		if err != nil {
 			return nil, err
@@ -246,6 +249,13 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 		case opts.Reachability:
 			v := reach.of(f.Caller)
 			finding.Reachability, finding.EntryPoint = v.status, v.entry
+		}
+		for _, st := range f.Flow {
+			finding.Flow = append(finding.Flow, sbom.AIFlowStep{File: filepath.ToSlash(st.File), Line: st.Line, Kind: st.Kind, Function: st.Caller})
+		}
+		if f.FlowTruncated {
+			// A flow cut short does not say where it starts, so nor whether it runs.
+			finding.FlowTruncated, finding.Reachability, finding.EntryPoint = true, sbom.AIUnknown, nil
 		}
 		out = append(out, finding)
 	}
@@ -269,9 +279,10 @@ func warnSkipped(cards string, skipped []cardmatch.SkippedCard) {
 	}
 }
 
-func buildGraph(root, ecosystem string, includeTests bool) (*callgraph.CallGraph, error) {
+// buildGraph parses root; flows also records the value flow trees, which only flow cards read.
+func buildGraph(root, ecosystem string, includeTests, flows bool) (*callgraph.CallGraph, error) {
 	aicontracts.Install()
-	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests))
+	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests), callgraph.WithFlowReturns(flows))
 	builder := callgraph.NewBuilderForEcosystem(ecosystem, parser)
 	patterns := skip.DefaultPatterns()
 	if !includeTests {
@@ -287,6 +298,38 @@ func buildGraph(root, ecosystem string, includeTests bool) (*callgraph.CallGraph
 		return nil, fmt.Errorf("build call graph: %w", err)
 	}
 	return graph, nil
+}
+
+// CategoryPromptFlow is model output that reaches a dangerous call.
+const CategoryPromptFlow = "prompt_flow"
+
+// flowEnds sets a prompt_flow finding's sink (where its flow ends) and, from the finding the flow
+// starts at, its source and that call's provider and model. A truncated flow has no source.
+func flowEnds(meta map[string]any, f *cardmatch.Finding, ruleMeta map[string]map[string]any) {
+	if n := len(f.Flow); n > 0 && f.Flow[n-1].Kind == "sink" {
+		last := f.Flow[n-1]
+		meta["sink"] = map[string]any{"file": filepath.ToSlash(last.File), "line": last.Line, "api": last.Call}
+	}
+	src := f.Source
+	if src == nil {
+		return
+	}
+	rule := ruleMeta[src.RuleID]
+	from := typedMetadata(src.MetadataFields(), rule)
+	resolveModel(from, rule, src.Constants)
+	for _, k := range []string{"provider", "model", "model_resolution", "model_expr"} {
+		if v, ok := from[k].(string); ok && v != "" {
+			meta[k] = v
+		}
+	}
+	source := map[string]any{"file": filepath.ToSlash(src.File), "line": src.Line}
+	if src.RuleID != "" { // a call-pattern source has no rule
+		source["rule"] = src.RuleID
+	}
+	if api, ok := from["api"].(string); ok && api != "" {
+		source["api"] = api
+	}
+	meta["source"] = source
 }
 
 // CategoryAgentTool is a dangerous call (shell, eval, file write, network) an agent tool runs.

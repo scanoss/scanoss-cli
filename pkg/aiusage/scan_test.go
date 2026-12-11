@@ -26,6 +26,7 @@ package aiusage
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,6 +38,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/scanoss/reach/callgraph"
+	"github.com/scanoss/reach/fragbuild"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
 	"github.com/scanoss/scanoss.go/pkg/scanoss"
@@ -215,6 +219,183 @@ cards:
 	if !strings.Contains(out, "teleport") {
 		t.Errorf("warnings = %q, want the reason naming the unknown key", out)
 	}
+}
+
+// writeTree writes files (path relative to root: text) under root.
+func writeTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, text := range files {
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Invented rules for tests: acme is not a real library. The flow card takes its sources from the
+// rules whose ai block reports text output.
+var flowRules = map[string]string{
+	"rules/python/acme/usage.cards": `format: scanoss-cards/3
+rules:
+  ai.test.acme-ask:
+    severity: "INFO"
+    message: "acme.ask returns text"
+    ai: {type: model_usage, provider: acme, api: acme.ask, model: $MODEL, risk: info, tier: open, output: text}
+cards:
+- rule: ai.test.acme-ask
+  match: {call: acme.ask, args: {model: {bind: MODEL, string: true}}}
+`,
+	"rules/python/acme/flow.cards": `format: scanoss-cards/4
+rules:
+  ai.test.acme-to-shell:
+    severity: "INFO"
+    message: "acme text reaches a shell"
+    ai: {type: prompt_flow, risk: critical, owasp: LLM05, cwe: [CWE-78], tier: open}
+cards:
+- rule: ai.test.acme-to-shell
+  flow:
+    from: {rules: {output: text}}
+    to: {call: [os.system]}
+    mode: cross-file
+`,
+}
+
+// A model's answer passes through three files to a shell.
+var flowProject = map[string]string{
+	"project/llm.py":   "import acme\n\n\ndef ask(q):\n    return acme.ask(q, model=\"m1\")\n",
+	"project/tools.py": "import os\n\n\ndef shell(cmd):\n    os.system(cmd)\n",
+	"project/app.py":   "from llm import ask\nfrom tools import shell\n\n\ndef main():\n    shell(ask(\"q\"))\n",
+}
+
+// A prompt_flow finding carries its flow rule's metadata, each step of the flow across the files
+// with its function, and the source call's provider and model, with that call (source) and the sink.
+func TestScanReportsCrossFileFlow(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, flowRules)
+	writeTree(t, root, flowProject)
+	report, err := Scan(context.Background(), filepath.Join(root, "project"), Options{RulesDir: filepath.Join(root, "rules"), Reachability: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flows []sbom.AIUsageFinding
+	for _, f := range report.Findings {
+		if f.Category == CategoryPromptFlow {
+			flows = append(flows, f)
+		}
+	}
+	if len(flows) != 1 {
+		t.Fatalf("got %d prompt_flow findings, want 1: %+v", len(flows), report.Findings)
+	}
+	f := flows[0]
+	ai := f.Metadata.AI
+	if f.RuleID != "ai.test.acme-to-shell" || f.File != "tools.py" || f.Line != 5 || ai.Risk != "critical" || ai.OWASP != "LLM05" {
+		t.Errorf("finding = %s %s:%d %+v, want the flow rule's at the sink", f.RuleID, f.File, f.Line, ai)
+	}
+	if ai.Provider != "acme" || ai.Model != "m1" || ai.ModelResolution != ModelLiteral {
+		t.Errorf("provider %q model %q (%s), want acme m1 (literal)", ai.Provider, ai.Model, ai.ModelResolution)
+	}
+	ends, _ := json.Marshal([]any{ai.Extra["source"], ai.Extra["sink"]})
+	if want := `[{"api":"acme.ask","file":"llm.py","line":5,"rule":"ai.test.acme-ask"},{"api":"os.system","file":"tools.py","line":5}]`; string(ends) != want {
+		t.Errorf("source and sink = %s, want %s", ends, want)
+	}
+	var steps []string
+	for _, st := range f.Flow {
+		steps = append(steps, fmt.Sprintf("%s %s:%d %s", st.Kind, st.File, st.Line, st.Function))
+	}
+	want := []string{"source llm.py:5 llm.ask", "return app.py:6 app.main", "call_arg app.py:6 app.main", "parameter tools.py:4 tools.shell", "sink tools.py:5 tools.shell"}
+	if !reflect.DeepEqual(steps, want) {
+		t.Errorf("steps = %q, want %q", steps, want)
+	}
+	if f.FlowTruncated || f.Reachability != sbom.AIReachable || f.EntryPoint == nil || f.EntryPoint.File != "app.py" {
+		t.Errorf("truncated %v, reachability %q from %+v; want reachable from app.py", f.FlowTruncated, f.Reachability, f.EntryPoint)
+	}
+}
+
+// A flow from a call pattern starts at the call itself: its source names no rule.
+func TestScanFlowFromCallPatternHasNoSourceRule(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"rules/python/acme/flow.cards": `format: scanoss-cards/4
+rules:
+  ai.test.acme-to-shell:
+    severity: "INFO"
+    message: "acme text reaches a shell"
+    ai: {type: prompt_flow, risk: critical, owasp: LLM05, cwe: [CWE-78], tier: open}
+cards:
+- rule: ai.test.acme-to-shell
+  flow:
+    from: {call: [acme.ask]}
+    to: {call: [os.system]}
+`,
+		"project/app.py": "import os\nimport acme\n\n\ndef run():\n    os.system(acme.ask(\"q\"))\n",
+	})
+	report, err := Scan(context.Background(), filepath.Join(root, "project"), Options{RulesDir: filepath.Join(root, "rules")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Findings) != 1 {
+		t.Fatalf("got %d findings, want 1: %+v", len(report.Findings), report.Findings)
+	}
+	ai := report.Findings[0].Metadata.AI
+	src, _ := json.Marshal(ai.Extra["source"])
+	if string(src) != `{"file":"app.py","line":6}` || ai.Provider != "" || ai.Model != "" {
+		t.Errorf("source = %s, provider %q, model %q; want the call without a rule, provider or model", src, ai.Provider, ai.Model)
+	}
+}
+
+// Only a ruleset with flow cards has the graph record value flow trees: with format-3 rules the
+// graph is built as before.
+func TestFlowTreesOnlyForFlowCards(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, flowRules)
+	writeTree(t, root, flowProject)
+	for _, tc := range []struct {
+		rules string
+		flows bool
+	}{{"testdata/rules/python", false}, {filepath.Join(root, "rules", "python"), true}} {
+		assets, err := loadCards(tc.rules, "python")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if assets.ReadsFlowTrees() != tc.flows {
+			t.Fatalf("%s: reads flow trees = %v, want %v", tc.rules, !tc.flows, tc.flows)
+		}
+		graph, err := buildGraph(filepath.Join(root, "project"), fragbuild.EcosystemPython, false, assets.ReadsFlowTrees())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := flowNodes(graph); (n > 0) != tc.flows {
+			t.Errorf("%s: %d flow nodes in the graph, want some: %v", tc.rules, n, tc.flows)
+		}
+	}
+}
+
+// flowNodes counts the nodes only a value flow walk reads.
+func flowNodes(g *callgraph.CallGraph) int {
+	var count func([]callgraph.SourceNode) int
+	count = func(nodes []callgraph.SourceNode) int {
+		n := 0
+		for i := range nodes {
+			if callgraph.FlowOnly(nodes[i].Type) {
+				n++
+			}
+			n += count(nodes[i].SourceNodes)
+		}
+		return n
+	}
+	n := 0
+	for _, fn := range g.Functions {
+		n += count(fn.ReturnSources)
+		for i := range fn.Calls {
+			for _, arg := range fn.Calls[i].ArgumentSources {
+				n += count(arg)
+			}
+		}
+	}
+	return n
 }
 
 func TestScanRejectsUnknownLanguage(t *testing.T) {

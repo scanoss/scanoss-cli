@@ -85,7 +85,16 @@ type AIUsageFinding struct {
 	Reachability  string        `json:"reachability"`
 	EntryPoint    *AIEntryPoint `json:"entry_point,omitempty"`
 	FlowTruncated bool          `json:"flow_truncated,omitempty"`
+	Flow          []AIFlowStep  `json:"flow,omitempty"`
 	Metadata      AIMetadata    `json:"metadata"`
+}
+
+// AIFlowStep is one place a cross-file flow passes, source to sink, and the function it is in.
+type AIFlowStep struct {
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Kind     string `json:"kind"`
+	Function string `json:"function,omitempty"`
 }
 
 // AIMetadata is a finding's metadata: the ai block.
