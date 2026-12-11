@@ -58,7 +58,8 @@ run.
 
 Verdicts (CycloneDX VEX state in parentheses):
   reachable    a call chain from the project reaches the flaw (exploitable)
-  conditional  a chain exists but a condition of the advisory could not be decided (in_triage)
+  conditional  a chain exists but a condition of the advisory could not be decided, or is
+               decided not met (in_triage)
   unreachable  no chain reaches the flaw, and every part of it is in the graph (not_affected,
                justification code_not_reachable)
   unknown      the analysis could not decide, for example a dependency whose source is not on

@@ -419,3 +419,35 @@ func TestRenamedCards(t *testing.T) {
 		t.Fatal("without known advisories the card set must be returned as is")
 	}
 }
+
+// A chain reaches the decoder but the card's condition on its argument is decided not met (the
+// application passes 64, the card names 65536): the advisory is conditional, never unreachable
+// (reach v0.74.1). A narrow condition or a misread argument must not clear it.
+func TestNativeConditionNotMetIsConditional(t *testing.T) {
+	root, closure, opts := nativeFixture(t, nil, nil)
+	src := filepath.Join("testdata", "native", "cards", "c", "github", "lz4", "lz4", "CVE-2021-3520.cards")
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := strings.Replace(string(raw), "    vuln:\n",
+		"    conditions:\n      arg_value: {target: LZ4_decompress_safe, index: 3, in: [\"65536\"]}\n    vuln:\n", 1)
+	dir := filepath.Join(t.TempDir(), "c", "github", "lz4", "lz4")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "CVE-2021-3520.cards"), card)
+	cards, err := engine.LoadDir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(dir)))))
+	if err != nil || len(cards.Invalid) != 0 {
+		t.Fatalf("cards: %v %v", err, cards.Invalid)
+	}
+	opts.Cards = cards
+	report, err := Analyze(context.Background(), root, closure, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := verdictOf(t, report, lz4Advis)
+	if v.Verdict != engine.Conditional || v.Reason != engine.ReasonConditionsNotMet || v.ConditionsOutcome != engine.NotMet {
+		t.Fatalf("lz4: verdict %s (%s), outcome %s", v.Verdict, v.Reason, v.ConditionsOutcome)
+	}
+}
