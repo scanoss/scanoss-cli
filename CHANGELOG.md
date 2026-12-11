@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model. Rulesets without flow cards are scanned and reported as before.
 - `ai-usage` skips a rule card it cannot read with a warning naming the rule, file and reason,
   instead of failing, and counts it in the report's `rules[].skipped_cards`; the other cards still run.
+- `ai-usage -f cyclonedx`: each `prompt_flow` finding with a route adds a `scanoss:ai:flow` property
+  after its location, from the source call to the sink.
 
 ## [0.28.0] - 2026-12-11
 
