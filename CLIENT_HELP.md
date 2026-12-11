@@ -953,7 +953,9 @@ with its chains, when the project has a recognized entry point (`main`, a framew
 
 The table's WHY column says each verdict in a sentence: for `reachable`, the function the shortest
 chain ends at; for `unknown` and `not_analyzed`, the reason, followed by its code. A card the rules
-pipeline parked (generated but not confirmed) reads `card parked (low confidence)`. Decisive verdicts
+pipeline parked (generated but not confirmed) reads `card parked (low confidence)`; its reason code is
+`card_parked` in every format, and `--format json` lists those verdicts in `parked_cards` with the
+gate's `park_reason`. A card that names no vulnerable function and is not parked keeps `no_sink`. Decisive verdicts
 (`reachable`, `conditional`, `unreachable`) are always listed; above 15 undecided ones (`unknown`,
 `not_analyzed`), the table counts them by reason instead, and `--all` lists them. `--fail-on` counts
 every verdict either way; `--format json` lists them all.

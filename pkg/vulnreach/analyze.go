@@ -106,24 +106,39 @@ type Report struct {
 	// ListAll makes the table list every verdict: by default undecided ones are counted by
 	// reason when there are many.
 	ListAll bool `json:"-"`
-	// noSink is the no_sink text of the card behind each not_analyzed/no_sink verdict, by
-	// verdictKey: why it has no sink, or that the card was parked.
-	noSink map[string]string
+	// ParkedCards are the verdicts whose card vuln_rules parked (reason card_parked), with the
+	// reason it was parked for when the card says it.
+	ParkedCards []ParkedCard `json:"parked_cards,omitempty"`
 }
 
-// verdictKey identifies a verdict: its dependency and advisory.
-func verdictKey(v engine.AdvisoryVerdict) string {
-	return v.Purl + "@" + v.Version + " " + v.Advisory
+// ParkedCard is a verdict whose card vuln_rules parked.
+type ParkedCard struct {
+	Purl     string `json:"purl"`
+	Version  string `json:"version"`
+	Advisory string `json:"advisory"`
+	// ParkReason is the gate's reason (targets_not_in_fix, unadjudicated_flagged, ...).
+	ParkReason string `json:"park_reason,omitempty"`
 }
 
-// noteNoSink records the no_sink text of the cards behind the no_sink verdicts. The card is the
-// one filed under the verdict's purl or, as renamedCards copies it, under another owner of the
-// same repository.
+// ReasonCardParked is the reason of a not_analyzed verdict whose card vuln_rules parked: the
+// generator wrote it, but it could not be confirmed, so it gives no verdict. reach itself says
+// no_sink for it.
+const ReasonCardParked = "card_parked"
+
+// parkedNoSink is in the no_sink text vuln_rules writes on a parked card (ParkedWhy, "No card:
+// the generated card could not be confirmed automatically (<reason>), so ..."): a card the
+// generator wrote but that could not be confirmed, which gives no verdict.
+const parkedNoSink = "could not be confirmed automatically"
+
+// noteNoSink turns the no_sink verdicts whose card vuln_rules parked into card_parked ones, and
+// lists them in ParkedCards. The card is the one filed under the verdict's purl or, as
+// renamedCards copies it, under another owner of the same repository. This is the one place a
+// parked card is told apart: every output format reads the reason it sets.
 func noteNoSink(report *Report, cards *engine.CardSet) {
 	if cards == nil {
 		return
 	}
-	for _, v := range report.Verdicts {
+	for i, v := range report.Verdicts {
 		if v.Reason != engine.ReasonNoSink {
 			continue
 		}
@@ -139,13 +154,29 @@ func noteNoSink(report *Report, cards *engine.CardSet) {
 				text = c.Provenance.NoSink
 			}
 		}
-		if text != "" {
-			if report.noSink == nil {
-				report.noSink = map[string]string{}
-			}
-			report.noSink[verdictKey(v)] = text
+		if !strings.Contains(text, parkedNoSink) {
+			continue
 		}
+		report.Verdicts[i].Reason = ReasonCardParked
+		report.ParkedCards = append(report.ParkedCards, ParkedCard{
+			Purl: v.Purl, Version: v.Version, Advisory: v.Advisory, ParkReason: parkReason(text),
+		})
 	}
+}
+
+// parkReason is the gate's reason in a parked card's no_sink text: the words in the parentheses
+// after parkedNoSink, or "" when there are none.
+func parkReason(text string) string {
+	_, after, _ := strings.Cut(text, parkedNoSink)
+	after = strings.TrimSpace(after)
+	if !strings.HasPrefix(after, "(") {
+		return ""
+	}
+	reason, _, ok := strings.Cut(after[1:], ")")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(reason)
 }
 
 // Analyze answers, for each advisory with a card that applies to a dependency of closure,

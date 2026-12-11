@@ -180,10 +180,6 @@ func (report *Report) writeCounts(b *strings.Builder, verdict engine.Verdict) {
 	}
 }
 
-// parkedNoSink is in the no_sink text vuln_rules writes on a parked card (ParkedWhy): a card the
-// generator wrote but that could not be confirmed, which gives no verdict.
-const parkedNoSink = "could not be confirmed automatically"
-
 // reasonWords say a reason code in words.
 var reasonWords = map[string]string{
 	SkipVersionConflict:                  "another version of this package is the one analyzed",
@@ -196,6 +192,7 @@ var reasonWords = map[string]string{
 	engine.ReasonAffectedRangeUnknown:    "the card does not say whether this version is affected",
 	engine.ReasonNoCard:                  "no card for this advisory",
 	engine.ReasonNoSink:                  "the card names no vulnerable function",
+	ReasonCardParked:                     "card parked (low confidence)",
 	"ambiguous_symbol":                   "a function the card names is defined more than once",
 	"ambiguous_dispatch":                 "a call on the way could go to several functions",
 	"unresolved_dispatch":                "a call on the way could not be resolved",
@@ -226,11 +223,6 @@ func (report *Report) why(v engine.AdvisoryVerdict) string {
 			return text
 		}
 		return "no call chain from your code reaches the vulnerable functions"
-	}
-	if v.Reason == engine.ReasonNoSink {
-		if text := report.noSink[verdictKey(v)]; strings.Contains(text, parkedNoSink) {
-			return "card parked (low confidence)"
-		}
 	}
 	if text, ok := reasonWords[v.Reason]; ok {
 		return text
