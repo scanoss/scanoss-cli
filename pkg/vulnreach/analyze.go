@@ -102,6 +102,38 @@ type Report struct {
 	// Online records how the online mode answered: how many dependencies the server and this
 	// machine each answered. Nil in offline mode.
 	Online *OnlineStats `json:"online,omitempty"`
+	// ListAll makes the table list every verdict: by default undecided ones are counted by
+	// reason when there are many.
+	ListAll bool `json:"-"`
+	// noSink is the no_sink text of the card behind each not_analyzed/no_sink verdict, by
+	// verdictKey: why it has no sink, or that the card was parked.
+	noSink map[string]string
+}
+
+// verdictKey identifies a verdict: its dependency and advisory.
+func verdictKey(v engine.AdvisoryVerdict) string {
+	return v.Purl + "@" + v.Version + " " + v.Advisory
+}
+
+// noteNoSink records the no_sink text of the cards behind the no_sink verdicts.
+func noteNoSink(report *Report, cards *engine.CardSet) {
+	if cards == nil {
+		return
+	}
+	for _, v := range report.Verdicts {
+		if v.Reason != engine.ReasonNoSink {
+			continue
+		}
+		for _, c := range cards.Cards {
+			if c.Advisory == v.Advisory && c.Provenance.NoSink != "" && canonicalPurl(c.PURL) == canonicalPurl(v.Purl) {
+				if report.noSink == nil {
+					report.noSink = map[string]string{}
+				}
+				report.noSink[verdictKey(v)] = c.Provenance.NoSink
+				break
+			}
+		}
+	}
 }
 
 // Analyze answers, for each advisory with a card that applies to a dependency of closure,
@@ -141,6 +173,7 @@ func Analyze(ctx context.Context, root string, closure Closure, opts Options) (*
 	})
 	sort.SliceStable(report.Graphs, func(i, j int) bool { return report.Graphs[i].Purl < report.Graphs[j].Purl })
 	attachExcerpts(ctx, report.Verdicts, root, closure.Dependencies, sources)
+	noteNoSink(report, opts.Cards)
 	return report, nil
 }
 

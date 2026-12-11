@@ -159,6 +159,7 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 		a, b := report.Verdicts[i], report.Verdicts[j]
 		return cmp.Or(cmp.Compare(a.Purl, b.Purl), cmp.Compare(a.Advisory, b.Advisory)) < 0
 	})
+	noteNoSink(report, opts.Cards)
 	report.VulnRulesVersion = rules
 	report.Online = &stats
 	return report, nil

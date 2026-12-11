@@ -26,6 +26,7 @@ package vulnreach
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -193,5 +194,46 @@ func TestRulesVersionRecorded(t *testing.T) {
 	}
 	if out, _ := Render(sample(), FormatVEX, "demo"); strings.Contains(out, "vuln_rules_version") {
 		t.Error("an offline report names a rules version")
+	}
+}
+
+// The table is for a person: each verdict says why in words, decisive verdicts are listed one
+// per row, and a flood of undecided ones (hundreds of version_conflict rows) is counted by
+// reason instead of listed. A parked card says so. A legend explains the verdicts.
+func TestRenderTableForPeople(t *testing.T) {
+	report := sample()
+	parked := engine.AdvisoryVerdict{Purl: "pkg:cargo/regex", Version: "1.5.4", Advisory: "GHSA-m5pq", Verdict: engine.NotAnalyzed, Reason: engine.ReasonNoSink}
+	report.Verdicts = append(report.Verdicts, parked)
+	report.noSink = map[string]string{verdictKey(parked): "No card: the generated card could not be confirmed automatically (unadjudicated_flagged), so it gives no verdict until the generator or the adjudication gate improves."}
+	for i := range 40 {
+		report.Verdicts = append(report.Verdicts, engine.AdvisoryVerdict{Purl: "pkg:golang/golang.org/x/net", Version: "v0.0.1", Advisory: fmt.Sprintf("GO-2026-%04d", i), Verdict: engine.Unknown, Reason: SkipVersionConflict})
+	}
+	report.Summary = map[engine.Verdict]int{}
+	for _, v := range report.Verdicts {
+		report.Summary[v.Verdict]++
+	}
+	out, err := Render(report, FormatTable, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"WHY",
+		"a call chain from your code reaches yaml.load",
+		"no call chain from your code reaches the vulnerable functions",
+		"unknown: 41 not decided",
+		"40  another version of this package is the one analyzed (version_conflict)",
+		"card parked (low confidence)",
+		"legend:",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("table lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "GO-2026-0007") {
+		t.Errorf("the undecided rows are listed one by one:\n%s", out)
+	}
+	report.ListAll = true
+	if out, _ := Render(report, FormatTable, "demo"); !strings.Contains(out, "GO-2026-0007") {
+		t.Errorf("ListAll does not list every row:\n%s", out)
 	}
 }
