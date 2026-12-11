@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.4] - 2026-12-11
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.74.1): when a call chain reaches an advisory's target but the
+  card's conditions are decided not met, the verdict is now `conditional` (reason `conditions_not_met`,
+  VEX `in_triage`) instead of `unreachable`. A narrow card condition, or an argument read wrong, can
+  no longer clear an advisory. `unreachable` now means no target is reached. Verdicts are computed on
+  this machine, so the server's graphs need no re-mine.
+
 ## [0.27.3] - 2026-12-11
 
 ### Fixed
