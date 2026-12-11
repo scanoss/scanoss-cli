@@ -150,6 +150,9 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	if ruleset != "" && rulesDir != "" {
 		return usageError(cmd, "--ruleset and --rules-dir are exclusive")
 	}
+	if noCache, _ := cmd.Flags().GetBool("no-cache"); noCache && rulesDir != "" {
+		return usageError(cmd, "--no-cache applies to downloaded cards, not to --rules-dir")
+	}
 	maxChains, _ := cmd.Flags().GetInt("max-chains")
 	if maxChains < 1 {
 		return usageError(cmd, "--max-chains must be at least 1")
@@ -224,10 +227,7 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if report.VulnRulesVersion == "" {
-		// Offline, or the server named none: the cards this machine read.
-		report.VulnRulesVersion = origin.Version
-	}
+	stampRulesVersion(report, origin)
 	if st := report.Online; st != nil {
 		infof("Dependencies answered by the API: %d, on this machine: %d, without data: %d", st.ServerDependencies, st.LocalDependencies, st.WithoutData)
 	}
@@ -304,4 +304,13 @@ func readScanInstances(file string) (vulnreach.ScanInventory, error) {
 		slog.Debug("component flagged", "purl", f.Purl, "version", f.Version, "reason", f.Reason, "files", len(f.Files))
 	}
 	return scan, nil
+}
+
+// stampRulesVersion names in the report the release of the cards this machine read, when every
+// verdict came from them: offline, or online when the server answered no dependency. The
+// server's verdicts come from its own cards, which only the server can name.
+func stampRulesVersion(report *vulnreach.Report, origin vulnreach.CardsOrigin) {
+	if report.VulnRulesVersion == "" && (report.Online == nil || report.Online.ServerDependencies == 0) {
+		report.VulnRulesVersion = origin.Version
+	}
 }
