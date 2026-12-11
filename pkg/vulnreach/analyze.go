@@ -234,6 +234,9 @@ func analyzeGroup(ctx context.Context, report *Report, root, eco string, deps []
 	if err != nil {
 		return err
 	}
+	if eco == EcosystemNative {
+		unreachableDefinedInProject(out.Verdicts, in.CallSites)
+	}
 	report.Verdicts = append(report.Verdicts, out.Verdicts...)
 	report.NotAffectedVersion = append(report.NotAffectedVersion, out.NotAffectedVersion...)
 	return nil

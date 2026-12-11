@@ -27,6 +27,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -93,6 +94,17 @@ type ScanInventory struct {
 	// Advisories are the advisory ids the scan results list for each copy, by "purl@version"
 	// (a raw inventory carries them; a v3 result does not).
 	Advisories map[string][]string
+	// Unattributed are the C and C++ files that look vendored (other projects ship them under
+	// another path) but whose only attribution is the project itself: no candidate of the file
+	// names the component it was copied from, so no advisory of that component is checked.
+	Unattributed []UnattributedFile
+}
+
+// UnattributedFile is a file that looks vendored and that the scan attributes only to the
+// project that holds it (Host).
+type UnattributedFile struct {
+	Path string
+	Host string
 }
 
 // ReadScanResults parses a SCANOSS scan result into an inventory. It reads the v3 scan result
@@ -149,17 +161,13 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 	out.NoMatchOrder = lacksMatchOrder(inv)
 	type key struct{ purl, version, root string }
 	groups := map[key][]InstanceFile{}
-	for _, c := range inv.Components {
-		for _, e := range c.Evidence {
-			if e.MatchType != MatchFile && e.MatchType != MatchSnippet {
-				continue
-			}
-			if !e.IsPrimary() && !out.NoMatchOrder {
-				continue
-			}
-			f := InstanceFile{Path: e.Path, OssPath: e.OssFilePath, MatchType: e.MatchType}
-			k := key{c.Purl, c.Version, instanceRoot(e.Path, e.OssFilePath)}
-			groups[k] = append(groups[k], f)
+	for _, f := range attributeFiles(fileCandidates(inv), out.NoMatchOrder) {
+		if f.unattributed != "" {
+			out.Unattributed = append(out.Unattributed, UnattributedFile{Path: f.path, Host: f.unattributed})
+		}
+		for _, c := range f.from {
+			root := cmp.Or(f.root, instanceRoot(f.path, c.ossPath))
+			groups[key{c.purl, c.version, root}] = append(groups[key{c.purl, c.version, root}], InstanceFile{Path: f.path, OssPath: c.ossPath, MatchType: c.matchType})
 		}
 	}
 
@@ -210,6 +218,260 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 	}
 	out.Advisories = advisoriesOf(inv.Vulnerabilities, out.Instances)
 	return out
+}
+
+// fileMatch is one component a scanned file matched, where it stood among the file's candidates
+// (-1 when the scan recorded no order).
+type fileMatch struct {
+	purl, version, ossPath, matchType string
+	index                             int
+}
+
+// scannedFile is a matched file of the project and its candidates, in the order the scan ranked
+// them.
+type scannedFile struct {
+	path       string
+	candidates []fileMatch
+}
+
+// fileCandidates regroups the scan's evidence by file: the inventory lists it by component.
+func fileCandidates(inv sbom.Inventory) []scannedFile {
+	byPath := map[string]*scannedFile{}
+	var files []*scannedFile
+	for _, c := range inv.Components {
+		for _, e := range c.Evidence {
+			if e.MatchType != MatchFile && e.MatchType != MatchSnippet {
+				continue
+			}
+			f := byPath[e.Path]
+			if f == nil {
+				f = &scannedFile{path: e.Path}
+				byPath[e.Path] = f
+				files = append(files, f)
+			}
+			index := -1
+			if e.MatchIndex != nil {
+				index = *e.MatchIndex
+			}
+			f.candidates = append(f.candidates, fileMatch{purl: c.Purl, version: c.Version, ossPath: e.OssFilePath, matchType: e.MatchType, index: index})
+		}
+	}
+	out := make([]scannedFile, 0, len(files))
+	for _, f := range files {
+		// Evidence without a position goes last: it never displaces a ranked match.
+		slices.SortStableFunc(f.candidates, func(a, b fileMatch) int { return cmp.Compare(uint(a.index), uint(b.index)) })
+		out = append(out, *f)
+	}
+	return out
+}
+
+// attributedFile is a scanned file and the candidates it was copied from. Root, when set, is the
+// copy's directory, decided for the whole copy rather than from the file's own match.
+type attributedFile struct {
+	path         string
+	from         []fileMatch
+	root         string
+	unattributed string // the host project, for a file that looks vendored and has no copy
+}
+
+// attributeFiles decides where each file was copied from: its primary match, or every candidate
+// when the scan recorded no order. The project's own repository (the host: the component that is
+// the primary match of the most files at the same path in the project and in it) is also the
+// primary match of the files it vendors, when the KB holds the public repository: such a file is
+// attributed to the later candidate that names the copy (see vendorScore), unless the host itself
+// names the file. The files attributed that way under one directory are one copy, of the
+// component most of them name, at the version most of them have, when a component names one of
+// them or they are several (minLayoutCopy); any other file of the host in that directory joins
+// it. A file of the host that looks vendored (another project ships it under another path) and
+// that no copy holds is returned unattributed.
+func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
+	out := make([]attributedFile, 0, len(files))
+	if noOrder {
+		for _, f := range files {
+			out = append(out, attributedFile{path: f.path, from: f.candidates})
+		}
+		return out
+	}
+	rootedHere := map[string]int{}
+	for _, f := range files {
+		if len(f.candidates) > 0 && f.candidates[0].index == 0 && instanceRoot(f.path, f.candidates[0].ossPath) == "." {
+			rootedHere[canonicalPurl(f.candidates[0].purl)]++
+		}
+	}
+	host := ""
+	for _, p := range slices.Sorted(maps.Keys(rootedHere)) {
+		if host == "" || rootedHere[p] > rootedHere[host] {
+			host = p
+		}
+	}
+	type vendored struct {
+		at        int // in out
+		c         fileMatch
+		score     int
+		elsewhere bool // another project ships the file under another path
+	}
+	byRoot := map[string][]vendored{}
+	type orphan struct {
+		at       int  // in out
+		vendored bool // another project ships the file under another path
+	}
+	var orphans []orphan // files of a host below the project root that no candidate attributes
+	for _, f := range files {
+		if len(f.candidates) == 0 || f.candidates[0].index != 0 {
+			continue
+		}
+		primary := f.candidates[0]
+		out = append(out, attributedFile{path: f.path, from: []fileMatch{primary}})
+		if canonicalPurl(primary.purl) != host || path.Dir(cleanScanPath(f.path)) == "." || vendorScore(f.path, primary) >= 2 {
+			continue
+		}
+		best, bestScore, elsewhere := fileMatch{}, 0, false
+		for _, c := range f.candidates[1:] {
+			if canonicalPurl(c.purl) == canonicalPurl(primary.purl) {
+				continue
+			}
+			if cleanScanPath(c.ossPath) != cleanScanPath(f.path) {
+				elsewhere = true
+			}
+			if score := vendorScore(f.path, c); score > bestScore {
+				best, bestScore = c, score
+			}
+		}
+		if bestScore > 0 {
+			root := instanceRoot(f.path, best.ossPath)
+			byRoot[root] = append(byRoot[root], vendored{at: len(out) - 1, c: best, score: bestScore, elsewhere: elsewhere})
+			continue
+		}
+		orphans = append(orphans, orphan{at: len(out) - 1, vendored: elsewhere && isNativeSource(f.path)})
+	}
+
+	for root, files := range byRoot {
+		// A copy is named by its component, or laid out under the same directory over several
+		// files: one file one directory shallower in another project is too weak.
+		if len(files) < minLayoutCopy && !slices.ContainsFunc(files, func(v vendored) bool { return v.score >= 2 }) {
+			for _, v := range files {
+				orphans = append(orphans, orphan{at: v.at, vendored: v.elsewhere && isNativeSource(out[v.at].path)})
+			}
+			delete(byRoot, root)
+		}
+	}
+	roots := slices.Sorted(maps.Keys(byRoot))
+	for _, root := range roots {
+		files := byRoot[root]
+		// The component most of the copy names, then the version most of its files have.
+		type tally struct{ score, files int }
+		purls := map[string]tally{}
+		for _, v := range files {
+			t := purls[v.c.purl]
+			purls[v.c.purl] = tally{t.score + v.score, t.files + 1}
+		}
+		winner := ""
+		for _, p := range slices.Sorted(maps.Keys(purls)) {
+			if t, w := purls[p], purls[winner]; winner == "" || t.score > w.score || (t.score == w.score && t.files > w.files) {
+				winner = p
+			}
+		}
+		versions := map[string]int{}
+		for _, v := range files {
+			if v.c.purl == winner {
+				versions[v.c.version]++
+			}
+		}
+		version := ""
+		for _, v := range slices.Sorted(maps.Keys(versions)) {
+			if version == "" || versions[v] > versions[version] {
+				version = v
+			}
+		}
+		for _, v := range files {
+			c := v.c
+			if c.purl != winner || c.version != version {
+				c = fileMatch{purl: winner, version: version, ossPath: "", matchType: c.matchType, index: c.index}
+			}
+			out[v.at].from, out[v.at].root = []fileMatch{c}, root
+		}
+	}
+	for _, o := range orphans {
+		// The deepest copy found above that holds the file takes it: a file of the copy the
+		// KB knows only from the host (and its forks).
+		i, holder := o.at, ""
+		for _, root := range roots {
+			if root != "." && within(path.Dir(cleanScanPath(out[i].path)), root) && len(root) > len(holder) {
+				holder = root
+			}
+		}
+		if holder == "" {
+			if o.vendored {
+				out[i].unattributed = out[i].from[0].purl
+			}
+			continue
+		}
+		c := out[byRoot[holder][0].at].from[0]
+		out[i].from = []fileMatch{{purl: c.purl, version: c.version, matchType: out[i].from[0].matchType, index: out[i].from[0].index}}
+		out[i].root = holder
+	}
+	return out
+}
+
+// minLayoutCopy is how many files a copy no candidate names must hold: the layout alone (a file
+// at its path in the component, under a directory of the project) shows a copy only over several
+// files.
+const minLayoutCopy = 3
+
+// vendorScore is how well a later candidate of a file names the component the file was copied
+// from, 0 when it does not: 2 when the component's name or vendor is a directory of the file
+// (ext/cpp-httplib-0.12.6 for yhirose/cpp-httplib, ext/nlohmann for nlohmann/json) or its stem
+// (argparse.hpp for p-ranav/argparse), plus 1 when the file sits at its path in the component
+// under a directory of the project (web/src/net.c from src/net.c), so the copy's root is not the
+// project root. Only pkg:github components are copies the native group analyzes.
+func vendorScore(file string, c fileMatch) int {
+	if purlType(c.purl) != "github" {
+		return 0
+	}
+	score := 0
+	if root := instanceRoot(file, c.ossPath); root != "." && c.ossPath != "" && strings.HasSuffix(cleanScanPath(file), "/"+cleanScanPath(c.ossPath)) {
+		score++
+	}
+	vendor, name := purlVendorName(c.purl)
+	p := strings.ToLower(cleanScanPath(file))
+	parts := strings.Split(p, "/")
+	stem := strings.TrimSuffix(parts[len(parts)-1], path.Ext(p))
+	names := func(seg string) bool {
+		for _, n := range []string{name, vendor} {
+			if n == "" || genericDirs[n] {
+				continue
+			}
+			if seg == n || strings.HasPrefix(seg, n+"-") || strings.HasPrefix(seg, n+"_") || strings.HasPrefix(seg, n+".") {
+				return true
+			}
+		}
+		return false
+	}
+	if slices.ContainsFunc(parts[:len(parts)-1], names) || (name != "" && stem == name) {
+		score += 2
+	}
+	return score
+}
+
+// genericDirs are directory names too common to say which component a file came from.
+var genericDirs = map[string]bool{
+	"src": true, "lib": true, "libs": true, "include": true, "common": true, "core": true, "ext": true,
+	"external": true, "vendor": true, "third_party": true, "thirdparty": true, "deps": true,
+	"contrib": true, "util": true, "utils": true, "source": true,
+}
+
+// purlVendorName are the namespace and name of a purl, lowercased.
+func purlVendorName(purl string) (vendor, name string) {
+	rest := strings.TrimPrefix(canonicalPurl(purl), "pkg:")
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 {
+		return "", ""
+	}
+	name = strings.ToLower(parts[len(parts)-1])
+	if len(parts) > 2 {
+		vendor = strings.ToLower(parts[len(parts)-2])
+	}
+	return vendor, name
 }
 
 // advisoriesOf are the advisories vulns list for each instance, by "purl@version". A versionless
