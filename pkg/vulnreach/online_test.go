@@ -156,6 +156,18 @@ func noInfoDependency(req engine.Request, purl string) engine.DependencyDTO {
 	return dto
 }
 
+// staleDependency is the server's answer for a dependency whose stored graph is older than it
+// answers from (scanoss.api min_graph_algo), with the verdicts it gives it, if any.
+func staleDependency(req engine.Request, purl string, advisories ...engine.AdvisoryVerdict) engine.DependencyDTO {
+	dto := readyDependency(req, purl, advisories...)
+	dto.InfoCode = engine.InfoNoInfo
+	dto.InfoMessage = "graph_stale: the stored graph (graph-algo-py-41) is older than the oldest graph algorithm this server answers from (graph-algo-py-46); answer it locally"
+	if dto.Advisories == nil {
+		dto.Advisories = []engine.AdvisoryVerdict{}
+	}
+	return dto
+}
+
 func envelope(code engine.InfoCode, deps ...engine.DependencyDTO) engine.Response {
 	return engine.Response{SchemaVersion: engine.RequestSchemaVersion, VulnRulesVersion: "vulnerabilities@v9", Dependencies: deps,
 		InfoCode: code, Status: engine.OKStatus(code)}
@@ -419,5 +431,74 @@ func TestNewClientKey(t *testing.T) {
 	}
 	if _, err := NewClient(scanoss.Config{APIURL: "http://localhost:5443/"}); err != nil {
 		t.Errorf("custom endpoint without key: %v", err)
+	}
+}
+
+// A dependency the server's graph is stale for is analyzed here, exactly as one it has no graph
+// for: the local verdicts are the report's.
+func TestAnalyzeOnlineStaleGraphAnsweredLocally(t *testing.T) {
+	root, closure, opts := onlineFixture(t, "pyproject")
+	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+		return envelope(engine.InfoReady,
+			readyDependency(req, markupsafePurl, engine.AdvisoryVerdict{Purl: markupsafePurl, Version: "2.0.0", Advisory: "GHSA-test-markupsafe", Verdict: engine.Unreachable}),
+			staleDependency(req, pyyamlPurl, engine.AdvisoryVerdict{Purl: pyyamlPurl, Version: "5.3.1", Advisory: "GHSA-test-load", Verdict: engine.Unknown, Reason: ReasonServerGraphStale}))
+	})
+	report, err := AnalyzeOnline(context.Background(), root, closure, opts, OnlineOptions{Client: api.client(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := verdictOf(t, report, "GHSA-test-load"); v.Verdict != engine.Reachable || len(v.CallChains) == 0 {
+		t.Errorf("load: %+v, want the local reachable verdict", v)
+	}
+	if v := verdictOf(t, report, "GHSA-test-dump"); v.Verdict != engine.Unreachable {
+		t.Errorf("dump: %+v", v)
+	}
+	if len(report.Graphs) != 1 || report.Graphs[0].Purl != pyyamlPurl || !report.Graphs[0].Graph {
+		t.Errorf("graphs = %+v", report.Graphs)
+	}
+	if *report.Online != (OnlineStats{ServerDependencies: 1, LocalDependencies: 1}) {
+		t.Errorf("stats = %+v", report.Online)
+	}
+}
+
+// With no fallback a stale dependency stays unknown with reason graph_stale, whether the server
+// listed its advisories or not, and the report says the server's graph is outdated.
+func TestAnalyzeOnlineNoOfflineFallbackStaleGraph(t *testing.T) {
+	for _, withAdvisories := range []bool{false, true} {
+		root, closure, opts := onlineFixture(t, "pyproject")
+		api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+			var advisories []engine.AdvisoryVerdict
+			if withAdvisories {
+				for _, id := range []string{"GHSA-test-load", "GHSA-test-dump"} {
+					advisories = append(advisories, engine.AdvisoryVerdict{Purl: pyyamlPurl, Version: "5.3.1", Advisory: id, Verdict: engine.Unknown, Reason: ReasonServerGraphStale})
+				}
+			}
+			return envelope(engine.InfoReady,
+				readyDependency(req, markupsafePurl, engine.AdvisoryVerdict{Purl: markupsafePurl, Version: "2.0.0", Advisory: "GHSA-test-markupsafe", Verdict: engine.Unreachable}),
+				staleDependency(req, pyyamlPurl, advisories...))
+		})
+		report, err := AnalyzeOnline(context.Background(), root, closure, opts, OnlineOptions{Client: api.client(t), NoOfflineFallback: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, advisory := range []string{"GHSA-test-load", "GHSA-test-dump"} {
+			if v := verdictOf(t, report, advisory); v.Verdict != engine.Unknown || v.Reason != ReasonServerGraphStale {
+				t.Errorf("server advisories %v: %s: %+v", withAdvisories, advisory, v)
+			}
+		}
+		if len(report.Graphs) != 1 || report.Graphs[0].Graph || !strings.HasPrefix(report.Graphs[0].Reason, "graph outdated on server (") ||
+			!strings.Contains(report.Graphs[0].Reason, "graph-algo-py-46") {
+			t.Errorf("server advisories %v: graphs = %+v", withAdvisories, report.Graphs)
+		}
+		out, err := Render(report, FormatTable, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "graph outdated on server") {
+			t.Errorf("server advisories %v: the table does not say the server's graph is outdated:\n%s", withAdvisories, out)
+		}
+		if *report.Online != (OnlineStats{ServerDependencies: 1, WithoutData: 1}) {
+			t.Errorf("stats = %+v", report.Online)
+		}
 	}
 }
