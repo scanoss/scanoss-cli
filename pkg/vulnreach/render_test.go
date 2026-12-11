@@ -237,3 +237,18 @@ func TestRenderTableForPeople(t *testing.T) {
 		t.Errorf("ListAll does not list every row:\n%s", out)
 	}
 }
+
+// A parked card filed under another owner of the copy's repository (lz4/lz4 for a copy scanned as
+// cyan4973/lz4, renamed to it before the analysis) still labels the copy's verdict as parked.
+func TestNoteNoSinkFollowsRenamedCards(t *testing.T) {
+	parked := "No card: the generated card could not be confirmed automatically (no fix commit), so it gives no verdict until a person reviews it."
+	cards := &engine.CardSet{Cards: []*engine.Card{
+		{Advisory: "CVE-2021-3520", PURL: "pkg:github/lz4/lz4", Provenance: engine.Provenance{NoSink: parked}},
+	}}
+	v := engine.AdvisoryVerdict{Purl: "pkg:github/cyan4973/lz4", Version: "v1.9.2", Advisory: "CVE-2021-3520", Verdict: engine.NotAnalyzed, Reason: engine.ReasonNoSink}
+	report := &Report{Verdicts: []engine.AdvisoryVerdict{v}}
+	noteNoSink(report, cards)
+	if got := report.why(v); got != "card parked (low confidence)" {
+		t.Errorf("why = %q, want the parked label", got)
+	}
+}

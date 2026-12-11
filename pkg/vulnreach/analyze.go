@@ -115,7 +115,9 @@ func verdictKey(v engine.AdvisoryVerdict) string {
 	return v.Purl + "@" + v.Version + " " + v.Advisory
 }
 
-// noteNoSink records the no_sink text of the cards behind the no_sink verdicts.
+// noteNoSink records the no_sink text of the cards behind the no_sink verdicts. The card is the
+// one filed under the verdict's purl or, as renamedCards copies it, under another owner of the
+// same repository.
 func noteNoSink(report *Report, cards *engine.CardSet) {
 	if cards == nil {
 		return
@@ -124,14 +126,23 @@ func noteNoSink(report *Report, cards *engine.CardSet) {
 		if v.Reason != engine.ReasonNoSink {
 			continue
 		}
+		purl, text := canonicalPurl(v.Purl), ""
 		for _, c := range cards.Cards {
-			if c.Advisory == v.Advisory && c.Provenance.NoSink != "" && canonicalPurl(c.PURL) == canonicalPurl(v.Purl) {
-				if report.noSink == nil {
-					report.noSink = map[string]string{}
-				}
-				report.noSink[verdictKey(v)] = c.Provenance.NoSink
-				break
+			if c.Provenance.NoSink == "" || (c.Advisory != v.Advisory && !slices.Contains(c.Aliases, v.Advisory)) {
+				continue
 			}
+			if p := canonicalPurl(c.PURL); p == purl {
+				text = c.Provenance.NoSink
+				break
+			} else if text == "" && otherOwner(p, purl) {
+				text = c.Provenance.NoSink
+			}
+		}
+		if text != "" {
+			if report.noSink == nil {
+				report.noSink = map[string]string{}
+			}
+			report.noSink[verdictKey(v)] = text
 		}
 	}
 }

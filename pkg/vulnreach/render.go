@@ -194,7 +194,7 @@ var reasonWords = map[string]string{
 	engine.ReasonLenientTargetResolution: "the card's functions matched by name only, so unreachable is not claimed",
 	engine.ReasonAffectedRangeUnknown:    "the card does not say whether this version is affected",
 	engine.ReasonNoCard:                  "no card for this advisory",
-	engine.ReasonNoSink:                  "the fix changes no function a call can reach",
+	engine.ReasonNoSink:                  "the card names no vulnerable function",
 	"ambiguous_symbol":                   "a function the card names is defined more than once",
 	"ambiguous_dispatch":                 "a call on the way could go to several functions",
 	"unresolved_dispatch":                "a call on the way could not be resolved",
