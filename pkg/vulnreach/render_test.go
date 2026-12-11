@@ -202,9 +202,8 @@ func TestRulesVersionRecorded(t *testing.T) {
 // reason instead of listed. A parked card says so. A legend explains the verdicts.
 func TestRenderTableForPeople(t *testing.T) {
 	report := sample()
-	parked := engine.AdvisoryVerdict{Purl: "pkg:cargo/regex", Version: "1.5.4", Advisory: "GHSA-m5pq", Verdict: engine.NotAnalyzed, Reason: engine.ReasonNoSink}
+	parked := engine.AdvisoryVerdict{Purl: "pkg:cargo/regex", Version: "1.5.4", Advisory: "GHSA-m5pq", Verdict: engine.NotAnalyzed, Reason: ReasonCardParked}
 	report.Verdicts = append(report.Verdicts, parked)
-	report.noSink = map[string]string{verdictKey(parked): "No card: the generated card could not be confirmed automatically (unadjudicated_flagged), so it gives no verdict until the generator or the adjudication gate improves."}
 	for i := range 40 {
 		report.Verdicts = append(report.Verdicts, engine.AdvisoryVerdict{Purl: "pkg:golang/golang.org/x/net", Version: "v0.0.1", Advisory: fmt.Sprintf("GO-2026-%04d", i), Verdict: engine.Unknown, Reason: SkipVersionConflict})
 	}
@@ -248,7 +247,50 @@ func TestNoteNoSinkFollowsRenamedCards(t *testing.T) {
 	v := engine.AdvisoryVerdict{Purl: "pkg:github/cyan4973/lz4", Version: "v1.9.2", Advisory: "CVE-2021-3520", Verdict: engine.NotAnalyzed, Reason: engine.ReasonNoSink}
 	report := &Report{Verdicts: []engine.AdvisoryVerdict{v}}
 	noteNoSink(report, cards)
-	if got := report.why(v); got != "card parked (low confidence)" {
+	if got := report.why(report.Verdicts[0]); got != "card parked (low confidence)" {
 		t.Errorf("why = %q, want the parked label", got)
+	}
+}
+
+// A parked card is a reason of its own in every output, not only the table: JSON (which Earnie
+// reads) says card_parked, and lists the parked cards with the reason vuln_rules parked them for.
+// A card with no sink that is not parked keeps no_sink.
+func TestParkedCardIsAReasonInJSON(t *testing.T) {
+	parkedText := "No card: the generated card could not be confirmed automatically (targets_not_in_fix), so it gives no verdict until the generator or the adjudication gate improves."
+	cards := &engine.CardSet{Cards: []*engine.Card{
+		{Advisory: "GHSA-qgmg", PURL: "pkg:npm/validator", Provenance: engine.Provenance{NoSink: parkedText}},
+		{Advisory: "GHSA-bump", PURL: "pkg:npm/validator", Provenance: engine.Provenance{NoSink: "dependency bump"}},
+	}}
+	report := &Report{Summary: map[engine.Verdict]int{engine.NotAnalyzed: 2}, Verdicts: []engine.AdvisoryVerdict{
+		{Purl: "pkg:npm/validator", Version: "10.11.0", Advisory: "GHSA-qgmg", Verdict: engine.NotAnalyzed, Reason: engine.ReasonNoSink},
+		{Purl: "pkg:npm/validator", Version: "10.11.0", Advisory: "GHSA-bump", Verdict: engine.NotAnalyzed, Reason: engine.ReasonNoSink},
+	}}
+	noteNoSink(report, cards)
+	out, err := Render(report, FormatJSON, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Verdicts []struct{ Advisory, Reason string } `json:"verdicts"`
+		Parked   []struct {
+			Purl, Version, Advisory string
+			ParkReason              string `json:"park_reason"`
+		} `json:"parked_cards"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	reasons := map[string]string{}
+	for _, v := range got.Verdicts {
+		reasons[v.Advisory] = v.Reason
+	}
+	if reasons["GHSA-qgmg"] != ReasonCardParked || reasons["GHSA-bump"] != engine.ReasonNoSink {
+		t.Errorf("reasons = %v, want the parked card card_parked and the other no_sink", reasons)
+	}
+	if len(got.Parked) != 1 || got.Parked[0].Advisory != "GHSA-qgmg" || got.Parked[0].Version != "10.11.0" || got.Parked[0].ParkReason != "targets_not_in_fix" {
+		t.Errorf("parked_cards = %+v, want GHSA-qgmg with park_reason targets_not_in_fix", got.Parked)
+	}
+	if table, _ := Render(report, FormatTable, "demo"); !strings.Contains(table, "card parked (low confidence)") {
+		t.Errorf("the table lost the parked label:\n%s", table)
 	}
 }
