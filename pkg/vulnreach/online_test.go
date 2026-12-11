@@ -494,7 +494,7 @@ func TestAnalyzeOnlineNoOfflineFallbackStaleGraph(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out, "graph outdated on server") {
+		if strings.Count(out, "graph outdated on server") < 3 { // both advisory rows and the graph line
 			t.Errorf("server advisories %v: the table does not say the server's graph is outdated:\n%s", withAdvisories, out)
 		}
 		if *report.Online != (OnlineStats{ServerDependencies: 1, WithoutData: 1}) {

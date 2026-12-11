@@ -142,7 +142,7 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 				dto = engine.DependencyDTO{Purl: d.Purl, Version: d.Version, Direct: d.Direct, InfoCode: engine.InfoNoInfo}
 			}
 			if serverGraphStale(dto) {
-				slog.Info("the server's graph for the dependency is outdated", "dependency", d.Purl+"@"+d.Version, "info_message", dto.InfoMessage)
+				slog.Debug("the server's graph for the dependency is outdated", "dependency", d.Purl+"@"+d.Version, "info_message", dto.InfoMessage)
 			} else {
 				slog.Debug("the server holds no reachability data for the dependency", "dependency", d.Purl+"@"+d.Version, "info_message", dto.InfoMessage)
 			}
