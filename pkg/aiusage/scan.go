@@ -209,6 +209,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, erro
 		return nil, err
 	}
 	export := fragbuild.Build(fragbuild.Input{Graph: graph, Ecosystem: ecosystem, ProjectRoot: root})
+	compactInternalEdges(&export)
 	raw, err := json.Marshal(export)
 	if err != nil {
 		return nil, err
