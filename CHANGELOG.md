@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `binary scan` (binscan v0.2.2): ELF strings come from data sections only, not from the dynamic
+  symbol table. The names a library exports and a binary imports (`X509_sign`) matched string
+  literals of unrelated projects and made them candidates (ruby and xmlsec on `libcrypto.so.3`).
+
 ## [0.27.4] - 2026-12-11
 
 ### Fixed
