@@ -87,15 +87,15 @@ type FlaggedComponent struct {
 type ScanInventory struct {
 	Instances []Instance
 	Flagged   []FlaggedComponent
-	// NoMatchOrder: the scan result records no file's candidate order (a raw inventory written
-	// before match_index existed), so every candidate of a file was taken as where it came from,
+	// NoMatchOrder: the scan result records no file's fileMatch order (a raw inventory written
+	// before match_index existed), so every fileMatch of a file was taken as where it came from,
 	// and forks or mirrors of a copy may be listed as copies of their own.
 	NoMatchOrder bool
 	// Advisories are the advisory ids the scan results list for each copy, by "purl@version"
 	// (a raw inventory carries them; a v3 result does not).
 	Advisories map[string][]string
 	// Unattributed are the C and C++ files that look vendored (other projects ship them under
-	// another path) but whose only attribution is the project itself: no candidate of the file
+	// another path) but whose only attribution is the project itself: no fileMatch of the file
 	// names the component it was copied from, so no advisory of that component is checked.
 	Unattributed []UnattributedFile
 }
@@ -220,9 +220,9 @@ func InstancesOf(inv sbom.Inventory) ScanInventory {
 	return out
 }
 
-// candidate is one component a scanned file matched, where it stood among the file's candidates
+// fileMatch is one component a scanned file matched, where it stood among the file's candidates
 // (-1 when the scan recorded no order).
-type candidate struct {
+type fileMatch struct {
 	purl, version, ossPath, matchType string
 	index                             int
 }
@@ -231,7 +231,7 @@ type candidate struct {
 // them.
 type scannedFile struct {
 	path       string
-	candidates []candidate
+	candidates []fileMatch
 }
 
 // fileCandidates regroups the scan's evidence by file: the inventory lists it by component.
@@ -253,12 +253,12 @@ func fileCandidates(inv sbom.Inventory) []scannedFile {
 			if e.MatchIndex != nil {
 				index = *e.MatchIndex
 			}
-			f.candidates = append(f.candidates, candidate{purl: c.Purl, version: c.Version, ossPath: e.OssFilePath, matchType: e.MatchType, index: index})
+			f.candidates = append(f.candidates, fileMatch{purl: c.Purl, version: c.Version, ossPath: e.OssFilePath, matchType: e.MatchType, index: index})
 		}
 	}
 	out := make([]scannedFile, 0, len(files))
 	for _, f := range files {
-		slices.SortStableFunc(f.candidates, func(a, b candidate) int { return cmp.Compare(a.index, b.index) })
+		slices.SortStableFunc(f.candidates, func(a, b fileMatch) int { return cmp.Compare(a.index, b.index) })
 		out = append(out, *f)
 	}
 	return out
@@ -268,16 +268,16 @@ func fileCandidates(inv sbom.Inventory) []scannedFile {
 // copy's directory, decided for the whole copy rather than from the file's own match.
 type attributedFile struct {
 	path         string
-	from         []candidate
+	from         []fileMatch
 	root         string
 	unattributed string // the host project, for a file that looks vendored and has no copy
 }
 
-// attributeFiles decides where each file was copied from: its primary match, or every candidate
+// attributeFiles decides where each file was copied from: its primary match, or every fileMatch
 // when the scan recorded no order. The project's own repository (a host: the primary match of a
 // file at the same path in the project and in it) is also the primary match of the files it
 // vendors, when the KB holds the public repository: such a file is attributed to the later
-// candidate that names the copy (see vendorScore). The files attributed that way under one
+// fileMatch that names the copy (see vendorScore). The files attributed that way under one
 // directory are one copy, of the component most of them name, at the version most of them have;
 // any other file of the host in that directory joins it. A file of the host that looks vendored
 // (another project ships it under another path) and that no copy holds is returned unattributed.
@@ -297,7 +297,7 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 	}
 	type vendored struct {
 		at    int // in out
-		c     candidate
+		c     fileMatch
 		score int
 	}
 	byRoot := map[string][]vendored{}
@@ -305,17 +305,17 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 		at       int  // in out
 		vendored bool // another project ships the file under another path
 	}
-	var orphans []orphan // files of a host below the project root that no candidate attributes
+	var orphans []orphan // files of a host below the project root that no fileMatch attributes
 	for _, f := range files {
 		if len(f.candidates) == 0 || f.candidates[0].index != 0 {
 			continue
 		}
 		primary := f.candidates[0]
-		out = append(out, attributedFile{path: f.path, from: []candidate{primary}})
+		out = append(out, attributedFile{path: f.path, from: []fileMatch{primary}})
 		if !hosts[canonicalPurl(primary.purl)] || path.Dir(cleanScanPath(f.path)) == "." {
 			continue
 		}
-		best, bestScore, elsewhere := candidate{}, 0, false
+		best, bestScore, elsewhere := fileMatch{}, 0, false
 		for _, c := range f.candidates[1:] {
 			if canonicalPurl(c.purl) == canonicalPurl(primary.purl) {
 				continue
@@ -366,9 +366,9 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 		for _, v := range files {
 			c := v.c
 			if c.purl != winner || c.version != version {
-				c = candidate{purl: winner, version: version, ossPath: "", matchType: c.matchType, index: c.index}
+				c = fileMatch{purl: winner, version: version, ossPath: "", matchType: c.matchType, index: c.index}
 			}
-			out[v.at].from, out[v.at].root = []candidate{c}, root
+			out[v.at].from, out[v.at].root = []fileMatch{c}, root
 		}
 	}
 	for _, o := range orphans {
@@ -387,7 +387,7 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 			continue
 		}
 		c := out[byRoot[holder][0].at].from[0]
-		out[i].from = []candidate{{purl: c.purl, version: c.version, matchType: out[i].from[0].matchType, index: out[i].from[0].index}}
+		out[i].from = []fileMatch{{purl: c.purl, version: c.version, matchType: out[i].from[0].matchType, index: out[i].from[0].index}}
 		out[i].root = holder
 	}
 	return out
@@ -399,7 +399,7 @@ func attributeFiles(files []scannedFile, noOrder bool) []attributedFile {
 // (argparse.hpp for p-ranav/argparse), plus 1 when the file sits at its path in the component
 // under a directory of the project (web/src/net.c from src/net.c), so the copy's root is not the
 // project root. Only pkg:github components are copies the native group analyzes.
-func vendorScore(file string, c candidate) int {
+func vendorScore(file string, c fileMatch) int {
 	if purlType(c.purl) != "github" {
 		return 0
 	}
