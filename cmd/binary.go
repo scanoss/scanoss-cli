@@ -42,9 +42,11 @@ import (
 const binaryTimeout = 10 * time.Minute
 
 var binaryCmd = &cobra.Command{
-	Use:   "binary",
-	Short: "Identify open source components in compiled binaries",
+	Use:    "binary",
+	Hidden: true,
+	Short:  "Identify open source components in compiled binaries (experimental)",
 	Long: `The binary command identifies the open source components inside compiled binaries.
+This command is experimental (hidden from root help) until binary scanning is generally available.
 
 Operations are subcommands:
   scan  fingerprint ELF, PE and Mach-O files locally and identify their components with the SCANOSS API`,

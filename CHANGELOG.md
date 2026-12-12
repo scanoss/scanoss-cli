@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Hide the experimental `binary` command (`Hidden: true`) from `scanoss-cli --help` and shell
+  completion until binary scanning is generally available in production; `scanoss-cli binary scan`
+  remains directly invokable for UAT and scripts.
 - `vulnerabilities reach` now uses reach v0.77.0 locally. A missing caller graph
   that could hide a path yields `unknown` instead of `unreachable`. npm cards can
   check a boolean option in a direct object literal with `arg_value.property`
