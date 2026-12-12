@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vulnerabilities reach` now follows JavaScript method calls on instances stored
+  in fields of objects returned by local factories. Offline analysis could
+  previously report a reachable function as `unreachable`.
 - `vulnerabilities reach` warns when a call chain contradicts an npm lockfile. Table and VEX
   no longer show such a chain as evidence. JSON retains the raw chains and identifies conflicts
   in `npm_copy_mismatches`. Verdicts and `--fail-on` are unchanged.
@@ -25,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `vulnerabilities reach` now uses reach v0.76.0 locally. A missing caller graph
+- `vulnerabilities reach` now uses reach v0.77.0 locally. A missing caller graph
   that could hide a path yields `unknown` instead of `unreachable`. npm cards can
   check a boolean option in a direct object literal with `arg_value.property`
   and a positional `index`.
