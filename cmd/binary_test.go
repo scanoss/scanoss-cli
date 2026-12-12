@@ -28,6 +28,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -75,11 +76,11 @@ func TestBinaryScanCommand(t *testing.T) {
 		}
 		body, _ := io.ReadAll(r.Body)
 		var req binaryscan.Request
-		if err := json.Unmarshal(body, &req); err != nil || len(req.Artifacts) != 1 || req.Artifacts[0].ID != "bin/tiny" {
+		if err := json.Unmarshal(body, &req); err != nil || len(req.Artifacts) != 1 || req.Artifacts[0].ID == "" || bytes.Contains(body, []byte("tiny")) {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte(`{"artifacts":[{"id":"bin/tiny","components":[{"purl":"pkg:github/acme/lib","version":"1.2.3","versions":["1.2.3"],"evidence":{"codesig_specific":5,"strings_specific":1,"tables":0,"score":9},"confidence":"present"}]}],"kb":{"tables":"gen-1"}}`))
+		_, _ = fmt.Fprintf(w, `{"artifacts":[{"id":%q,"components":[{"purl":"pkg:github/acme/lib","version":"1.2.3","versions":["1.2.3"],"evidence":{"codesig_specific":5,"strings_specific":1,"tables":0,"score":9,"version_from":"code","table_windows":4,"version_strings":1},"confidence":"present"}]}],"kb":{"tables":"gen-1"}}`, req.Artifacts[0].ID)
 	}))
 	defer srv.Close()
 
@@ -106,7 +107,11 @@ func TestBinaryScanCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if key != "test-key" || requests != 1 || report.Skipped != 1 || len(report.Artifacts) != 1 ||
-		report.Artifacts[0].Components[0].PURL != "pkg:github/acme/lib" {
+		report.Artifacts[0].Path != "bin/tiny" || len(report.Artifacts[0].Components) != 1 ||
+		report.Artifacts[0].Components[0].PURL != "pkg:github/acme/lib" ||
+		report.Artifacts[0].Components[0].Evidence.VersionFrom != "code" ||
+		report.Artifacts[0].Components[0].Evidence.TableWindows != 4 ||
+		report.Artifacts[0].Components[0].Evidence.VersionStrings != 1 {
 		t.Fatalf("key=%q requests=%d report=%+v", key, requests, report)
 	}
 	cdx := run("cyclonedx")
@@ -148,7 +153,7 @@ func TestBinaryScanImageReference(t *testing.T) {
 		for _, a := range req.Artifacts {
 			artifacts = append(artifacts, a.ID)
 		}
-		_, _ = w.Write([]byte(`{"artifacts":[]}`))
+		echoNoMatches(w, req)
 	}))
 	defer api.Close()
 
@@ -163,8 +168,8 @@ func TestBinaryScanImageReference(t *testing.T) {
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("binary scan of an image reference: %v", err)
 	}
-	if strings.Join(artifacts, ",") != "usr/bin/tiny" {
-		t.Fatalf("artifacts sent = %v, want usr/bin/tiny", artifacts)
+	if len(artifacts) != 1 || artifacts[0] == "" || strings.Contains(artifacts[0], "tiny") {
+		t.Fatalf("artifacts sent = %v, want one opaque ID", artifacts)
 	}
 	for _, k := range registryKeys {
 		if k != "" {
@@ -236,9 +241,7 @@ func TestBinaryScanRegistryKeepsTLSVerification(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: reg.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"artifacts":[]}`))
-	}))
+	api := httptest.NewServer(http.HandlerFunc(noMatchHandler))
 	defer api.Close()
 
 	rootCmd.SetOut(io.Discard)
@@ -272,9 +275,7 @@ func TestBinaryScanLocalInputDoesNotReadTheCA(t *testing.T) {
 	if err := os.WriteFile(bin, tiny, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"artifacts":[]}`))
-	}))
+	api := httptest.NewServer(http.HandlerFunc(noMatchHandler))
 	defer api.Close()
 
 	rootCmd.SetOut(io.Discard)
@@ -290,4 +291,18 @@ func TestBinaryScanLocalInputDoesNotReadTheCA(t *testing.T) {
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("a local scan read the CA file: %v", err)
 	}
+}
+
+func noMatchHandler(w http.ResponseWriter, r *http.Request) {
+	var req binaryscan.Request
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	echoNoMatches(w, req)
+}
+
+func echoNoMatches(w http.ResponseWriter, req binaryscan.Request) {
+	var resp binaryscan.Response
+	for _, a := range req.Artifacts {
+		resp.Artifacts = append(resp.Artifacts, binaryscan.ResponseArtifact{ID: a.ID})
+	}
+	_ = json.NewEncoder(w).Encode(resp)
 }

@@ -354,7 +354,7 @@ func TestBatches(t *testing.T) {
 	if len(reqs) != 2 || len(reqs[0].Artifacts) != 2 || len(reqs[1].Artifacts) != 2 {
 		t.Fatalf("batches = %+v, want 2 requests of 2 artifacts", reqs)
 	}
-	if reqs[0].Artifacts[0].ID != "a" || reqs[0].Artifacts[1].ID != "b" || reqs[1].Artifacts[0].ID != "c" {
+	if len(reqs[0].Artifacts[0].Codesig) != 1 || len(reqs[0].Artifacts[1].Strings) != 2 || len(reqs[1].Artifacts[0].Codesig) != 3 {
 		t.Fatalf("order or contents wrong: %+v", reqs)
 	}
 	for _, r := range reqs {
@@ -371,7 +371,7 @@ func TestBatches(t *testing.T) {
 	// The hash cap splits requests, and an artifact over it travels alone.
 	big := mk("big", MaxHashesPerRequest+10, 0, 0)
 	reqs = Batches([]*Artifact{mk("x", 5, 0, 0), big, mk("y", 5, 0, 0)}, 100)
-	if len(reqs) != 3 || reqs[1].Artifacts[0].ID != "big" || len(reqs[1].Artifacts) != 1 {
+	if len(reqs) != 3 || len(reqs[1].Artifacts) != 1 || len(reqs[1].Artifacts[0].Codesig) != len(big.Codesig) {
 		t.Fatalf("hash cap: %d requests", len(reqs))
 	}
 }
@@ -428,13 +428,16 @@ func TestIdentifyBatchesAndMerges(t *testing.T) {
 	api := &fakeAPI{answer: func(req Request) Response {
 		var resp Response
 		resp.KB = &KB{CodesigVersion: "codesig-1", BinsigVersion: "binsig-1", Tables: "gen-7"}
-		for _, a := range req.Artifacts {
-			if a.ID == "known" {
-				resp.Artifacts = append(resp.Artifacts, ResponseArtifact{ID: a.ID, Components: []Component{{
+		// Reverse the first batch. No-match replies still echo their IDs.
+		for i := len(req.Artifacts) - 1; i >= 0; i-- {
+			result := ResponseArtifact{ID: req.Artifacts[i].ID}
+			if len(req.Artifacts) == 2 && i == 0 {
+				result.Components = []Component{{
 					PURL: "pkg:github/openssl/openssl", Version: "3.0.13", Versions: []string{"3.0.13"},
-					Evidence: Evidence{CodesigSpecific: 412, StringsSpecific: 57, Tables: 3, Score: 61.5}, Confidence: "present",
-				}}})
+					Evidence: Evidence{CodesigSpecific: 412, StringsSpecific: 57, Tables: 3, Score: 61.5, TableWindows: 12, VersionStrings: 4, VersionFrom: "code"}, Confidence: "present",
+				}}
 			}
+			resp.Artifacts = append(resp.Artifacts, result)
 		}
 		return resp
 	}}
@@ -459,9 +462,23 @@ func TestIdentifyBatchesAndMerges(t *testing.T) {
 	if h := api.headers[0]; h.Get("x-api-key") != "k3y" || h.Get("Content-Type") != "application/json" {
 		t.Fatalf("headers = %v", h)
 	}
-	// What is sent is hashes, in hex, with the versions, and nothing else.
+	// Neither the file names nor the local paths identify artifacts on the wire.
+	seen := map[string]bool{}
+	for i, batch := range api.reqs {
+		for _, input := range col.Artifacts {
+			if bytes.Contains(api.raw[i], []byte(input.ID)) {
+				t.Fatalf("local ID %q was sent", input.ID)
+			}
+		}
+		for _, a := range batch.Artifacts {
+			if a.ID == "" || seen[a.ID] {
+				t.Fatalf("missing or reused artifact ID: %q", a.ID)
+			}
+			seen[a.ID] = true
+		}
+	}
 	req := api.reqs[0]
-	if req.CodesigVersion != "codesig-1" || req.BinsigVersion != "binsig-1" || req.Artifacts[0].ID != "known" {
+	if req.CodesigVersion != "codesig-1" || req.BinsigVersion != "binsig-1" {
 		t.Fatalf("request = %+v", req)
 	}
 	for _, a := range req.Artifacts {
@@ -496,16 +513,44 @@ func TestIdentifyBatchesAndMerges(t *testing.T) {
 	if len(report.Artifacts) != 3 || report.Artifacts[0].Path != "known" || len(report.Artifacts[0].Components) != 1 {
 		t.Fatalf("artifacts = %+v", report.Artifacts)
 	}
-	if c := report.Artifacts[0].Components[0]; c.PURL != "pkg:github/openssl/openssl" || c.Version != "3.0.13" || c.Evidence.CodesigSpecific != 412 {
+	if c := report.Artifacts[0].Components[0]; c.PURL != "pkg:github/openssl/openssl" || c.Version != "3.0.13" || c.Evidence.CodesigSpecific != 412 ||
+		c.Evidence.VersionFrom != "code" || c.Evidence.TableWindows != 12 || c.Evidence.VersionStrings != 4 {
 		t.Fatalf("component = %+v", c)
 	}
 	if report.Artifacts[1].Components == nil || len(report.Artifacts[1].Components) != 0 {
-		t.Fatal("an artifact the API did not mention must have an empty component list")
+		t.Fatal("an unmatched artifact must have an empty component list")
+	}
+}
+
+func TestIdentifyRejectsMismatchedReplies(t *testing.T) {
+	for name, ids := range map[string][]int{"unknown": {0, -1}, "duplicate": {0, 0}, "missing": {1}} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeAPI{answer: func(req Request) Response {
+				var resp Response
+				for _, i := range ids {
+					id := "usr/bin/b"
+					if i >= 0 {
+						id = req.Artifacts[i].ID
+					}
+					resp.Artifacts = append(resp.Artifacts, ResponseArtifact{ID: id})
+				}
+				return resp
+			}}
+			col := &Collection{Artifacts: []*Artifact{
+				{ID: "usr/bin/a", Strings: []string{hexN(0)}},
+				{ID: "usr/bin/b", Strings: []string{hexN(1)}},
+			}}
+			if report, err := Identify(context.Background(), newTestClient(t, api.server(t).URL, "k"), col, 2); err == nil || report != nil {
+				t.Fatalf("accepted mismatched response: %+v, %v", report, err)
+			}
+		})
 	}
 }
 
 func TestIdentifyAddsLocalMetadataWithoutRequest(t *testing.T) {
-	api := &fakeAPI{answer: func(Request) Response { return Response{} }}
+	api := &fakeAPI{answer: func(req Request) Response {
+		return Response{Artifacts: []ResponseArtifact{{ID: req.Artifacts[0].ID}}}
+	}}
 	srv := api.server(t)
 	a, ok := Fingerprint("fixture", goELF(t))
 	if !ok {
@@ -555,12 +600,12 @@ func sampleReport() *Report {
 		KB: &KB{Tables: "gen-7"},
 		Artifacts: []ArtifactResult{
 			{Path: "usr/bin/a", Components: []Component{
-				{PURL: "pkg:github/openssl/openssl", Version: "3.0.13", Versions: []string{"3.0.13"}, Evidence: Evidence{CodesigSpecific: 412, Score: 61.5}, Confidence: "present"},
+				{PURL: "pkg:github/openssl/openssl", Version: "3.0.13", Versions: []string{"3.0.13"}, Evidence: Evidence{CodesigSpecific: 412, Score: 61.5, VersionFrom: "code", TableWindows: 13, VersionStrings: 3}, Confidence: "present"},
 				{PURL: "pkg:github/madler/zlib", Versions: []string{"1.2.11", "1.2.12"}, Evidence: Evidence{StringsSpecific: 9, Score: 9}, Confidence: "present"},
 				{PURL: "pkg:github/unknown/thing", Evidence: Evidence{Tables: 2, Score: 8}},
 			}},
 			{Path: "usr/bin/b", Components: []Component{
-				{PURL: "pkg:github/openssl/openssl", Version: "3.0.13", Versions: []string{"3.0.13"}},
+				{PURL: "pkg:github/openssl/openssl", Version: "3.0.13", Versions: []string{"3.0.13"}, Evidence: Evidence{VersionFrom: "strings", Score: 21}, Confidence: "candidate"},
 			}, Metadata: nil},
 		},
 	}
@@ -639,8 +684,25 @@ func TestRenderCycloneDX(t *testing.T) {
 	if unknown.Version != "" || hasProp(unknown, "scanoss:candidate_versions", "") {
 		t.Fatalf("unknown = %+v, want neither version nor candidates", unknown)
 	}
-	if !hasProp(ssl, "scanoss:confidence", "present") || !hasProp(ssl, "scanoss:score", "61.5") {
-		t.Fatalf("openssl properties = %+v", ssl.Properties)
+	for _, key := range []string{"scanoss:confidence", "scanoss:score", "scanoss:version_from", "scanoss:evidence"} {
+		if hasProp(ssl, key, "") {
+			t.Fatalf("file-specific property %s applied to both binaries", key)
+		}
+	}
+	for i, occ := range *ssl.Evidence.Occurrences {
+		var ctx struct {
+			Binary Component `json:"binary"`
+		}
+		if err := json.Unmarshal([]byte(occ.AdditionalContext), &ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := sampleReport().Artifacts[i].Components[0]
+		if ctx.Binary.Confidence != want.Confidence || ctx.Binary.Evidence != want.Evidence {
+			t.Fatalf("%s: got %+v, want %+v", occ.Location, ctx.Binary, want)
+		}
+	}
+	if !hasProp(zlib, "scanoss:confidence", "present") || !hasProp(zlib, "scanoss:score", "9") {
+		t.Fatalf("zlib properties = %+v", zlib.Properties)
 	}
 	if bom.Metadata == nil || bom.Metadata.Component.Name != "proj" || !strings.Contains(out, `"specVersion": "1.6"`) {
 		t.Fatalf("metadata = %+v", bom.Metadata)
@@ -791,7 +853,7 @@ func TestTruncatedIsReported(t *testing.T) {
 	maxArtifactHashes = 10
 	defer func() { maxArtifactHashes = old }()
 	api := &fakeAPI{answer: func(req Request) Response {
-		return Response{Artifacts: []ResponseArtifact{{ID: "tiny", Components: []Component{{PURL: "pkg:github/acme/lib", Version: "1.0"}}}}}
+		return Response{Artifacts: []ResponseArtifact{{ID: req.Artifacts[0].ID, Components: []Component{{PURL: "pkg:github/acme/lib", Version: "1.0"}}}}}
 	}}
 	srv := api.server(t)
 	a, _ := Fingerprint("tiny", tinyELF(t))

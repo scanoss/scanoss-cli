@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `binary scan` now sends opaque file IDs instead of paths. Requests still include hashes and
+  candidate version tokens in plain text. The command rejects missing, duplicate or unknown
+  response IDs rather than producing a misleading report.
+
+### Changed
+
+- `binary scan` keeps `version_from`, `version_strings` and `table_windows` in JSON evidence.
+  CycloneDX occurrences carry per-file results in `additionalContext` as JSON, including any
+  truncation flag. Component properties now show only shared values. `scanoss:evidence` includes
+  the two new counts and `scanoss:version_from` identifies the version rule when available.
+
 ## [0.30.0] - 2026-12-11
 
 ### Changed

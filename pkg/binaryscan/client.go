@@ -33,6 +33,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/scanoss/binscan/codesig"
 	"github.com/scanoss/binscan/features"
 	"github.com/scanoss/binscan/literals"
@@ -81,7 +82,7 @@ func (e *StatusError) Error() string {
 	return msg
 }
 
-// RequestArtifact is one artifact of a request: its id and hashes, nothing else.
+// RequestArtifact is one artifact of a request: an opaque ID, hashes and candidate version tokens.
 type RequestArtifact struct {
 	ID      string   `json:"id"`
 	Codesig []string `json:"codesig"`
@@ -96,6 +97,9 @@ type Request struct {
 	CodesigVersion string            `json:"codesig_version"`
 	BinsigVersion  string            `json:"binsig_version"`
 	Artifacts      []RequestArtifact `json:"artifacts"`
+
+	// Batches records the input index for each ID. Never part of the JSON body.
+	inputIndex map[string]int
 }
 
 // Evidence is why the API reports a component.
@@ -104,6 +108,9 @@ type Evidence struct {
 	StringsSpecific int     `json:"strings_specific"`
 	Tables          int     `json:"tables"`
 	Score           float64 `json:"score"`
+	TableWindows    int     `json:"table_windows"`
+	VersionStrings  int     `json:"version_strings"`
+	VersionFrom     string  `json:"version_from,omitempty"`
 }
 
 // Component is a component the API identified in an artifact. Versions holds one release when
@@ -202,7 +209,7 @@ func (c *Client) Identify(ctx context.Context, req *Request) (*Response, error) 
 
 // Batches splits the artifacts that carry hashes into requests of at most batchSize artifacts
 // and MaxHashesPerRequest hashes (an artifact over the cap goes alone). Artifacts without
-// hashes are not sent: there is nothing to look up.
+// hashes are not sent. Each artifact gets a fresh ID unrelated to its local path.
 func Batches(artifacts []*Artifact, batchSize int) []*Request {
 	if batchSize <= 0 {
 		batchSize = DefaultBatchSize
@@ -210,7 +217,7 @@ func Batches(artifacts []*Artifact, batchSize int) []*Request {
 	var out []*Request
 	var cur *Request
 	hashes := 0
-	for _, a := range artifacts {
+	for i, a := range artifacts {
 		n := a.hashCount()
 		if n == 0 {
 			continue
@@ -219,9 +226,11 @@ func Batches(artifacts []*Artifact, batchSize int) []*Request {
 			out, cur, hashes = append(out, cur), nil, 0
 		}
 		if cur == nil {
-			cur = &Request{CodesigVersion: CodesigVersion, BinsigVersion: BinsigVersion}
+			cur = &Request{CodesigVersion: CodesigVersion, BinsigVersion: BinsigVersion, inputIndex: make(map[string]int)}
 		}
-		cur.Artifacts = append(cur.Artifacts, RequestArtifact{ID: a.ID, Codesig: nonNil(a.Codesig), Strings: nonNil(a.Strings), Tables: nonNil(a.Tables), VersionStrings: a.VersionStrings})
+		id := uuid.NewString()
+		cur.inputIndex[id] = i
+		cur.Artifacts = append(cur.Artifacts, RequestArtifact{ID: id, Codesig: nonNil(a.Codesig), Strings: nonNil(a.Strings), Tables: nonNil(a.Tables), VersionStrings: a.VersionStrings})
 		hashes += n
 	}
 	if cur != nil {
@@ -262,10 +271,12 @@ type Report struct {
 const ReportFormat = "scanoss-binary-scan/1"
 
 // Identify sends the artifacts in batches and merges the answers with the local metadata, one
-// result per artifact in the order given. Artifacts the API does not mention get no components.
+// result per artifact in the order given. The API must echo each sent ID once, even for no match.
 func Identify(ctx context.Context, c *Client, col *Collection, batchSize int) (*Report, error) {
 	report := &Report{Format: ReportFormat, CodesigVersion: CodesigVersion, BinsigVersion: BinsigVersion, Skipped: col.Skipped}
-	byID := map[string][]Component{}
+	for _, a := range col.Artifacts {
+		report.Artifacts = append(report.Artifacts, ArtifactResult{Path: a.ID, Components: []Component{}, Metadata: a.Metadata, Truncated: a.Truncated})
+	}
 	for _, req := range Batches(col.Artifacts, batchSize) {
 		resp, err := c.Identify(ctx, req)
 		if err != nil {
@@ -275,15 +286,18 @@ func Identify(ctx context.Context, c *Client, col *Collection, batchSize int) (*
 			report.KB = resp.KB
 		}
 		for _, ra := range resp.Artifacts {
-			byID[ra.ID] = append(byID[ra.ID], ra.Components...)
+			i, ok := req.inputIndex[ra.ID]
+			if !ok {
+				return nil, errors.New("binaryscan: unknown or duplicate artifact ID in identification response")
+			}
+			delete(req.inputIndex, ra.ID)
+			if len(ra.Components) > 0 {
+				report.Artifacts[i].Components = ra.Components
+			}
 		}
-	}
-	for _, a := range col.Artifacts {
-		comps := byID[a.ID]
-		if comps == nil {
-			comps = []Component{}
+		if len(req.inputIndex) != 0 {
+			return nil, fmt.Errorf("binaryscan: identification response missing %d artifacts", len(req.inputIndex))
 		}
-		report.Artifacts = append(report.Artifacts, ArtifactResult{Path: a.ID, Components: comps, Metadata: a.Metadata, Truncated: a.Truncated})
 	}
 	return report, nil
 }

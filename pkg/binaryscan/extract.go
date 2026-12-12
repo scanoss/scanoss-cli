@@ -23,13 +23,9 @@
 
 // Package binaryscan identifies the open source components inside compiled binaries.
 //
-// The client side is local: it reads ELF, Windows PE and macOS Mach-O (thin or universal) files (a file, a directory tree, or the final
-// filesystem of a container image tarball or of an image pulled from its registry) and reduces each to hashes with the public
-// github.com/scanoss/binscan library: code signatures of its functions, hashes of its strings
-// and of its constant tables (code signatures only for x86-64 ELF). Only those hashes are sent to the SCANOSS API, which answers
-// with the components and versions that hold them. No string and no byte of a binary leaves
-// the machine. Identity the binary states about itself (a Go build info, for instance) is read
-// locally and reported as metadata evidence; it needs no request.
+// The CLI reads ELF, PE and Mach-O files locally. It sends opaque IDs, hashes of
+// functions, strings and tables, and candidate version tokens with hashed prefixes
+// to the SCANOSS API. File paths, binaries and Go build info stay local.
 package binaryscan
 
 import (
@@ -57,8 +53,7 @@ import (
 // maxFileBytes is the largest file read into memory. Bigger files are skipped with a warning.
 const maxFileBytes = 1 << 30
 
-// Artifact is what one ELF, PE or Mach-O file reduces to: the hashes that are sent, and the identity claims
-// that stay local.
+// Artifact holds the fingerprints and local identity claims of one ELF, PE or Mach-O file.
 type Artifact struct {
 	// ID is the path of the file, relative to the scanned root ("usr/bin/foo", slash separated).
 	ID      string

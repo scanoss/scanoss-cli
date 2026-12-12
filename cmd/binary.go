@@ -67,22 +67,20 @@ other argument is a path and is never pulled: write docker://nginx or nginx:late
 The pull goes to the image's registry, never to the SCANOSS API, with the credentials of your
 Docker config and credential helpers ('docker login'); --proxy and --ca-cert apply to it too,
 --ignore-cert-errors does not. For a multi-platform image, --platform picks the image
-(default linux/amd64, the platform whose code binary scan signs). Nothing about the image is
-sent anywhere but its hashes, to the SCANOSS API.
+(default linux/amd64, the platform whose code binary scan signs). The image reference is not sent to the SCANOSS API.
 
 Each file is reduced on this machine to hashes: code signatures of its functions (x86-64 ELF
 only), hashes of its strings and of its constant tables (PE and Mach-O are read from their data
-sections with the same rules as ELF). Only those hashes are sent to the SCANOSS API, in
-batches; no string and no byte of a binary leaves the machine. The API answers with the
-components and versions that hold them. Identity a binary states about itself, such as the
-modules in a Go build info, is read locally and reported as metadata, with no request.
+sections with the same rules as ELF). The SCANOSS API receives a temporary ID per file,
+the hashes and any candidate version tokens in plain text (for example 3.0.13) paired
+with hashes of their prefixes. File paths and binary files stay local. The CLI
+reads Go build info locally and reports it as metadata.
 
 Formats:
   json       components the API identified and the local metadata, per file (default)
   cyclonedx  a CycloneDX 1.6 BOM: one component per purl and version, with the files it was
              found in as evidence occurrences. A component whose version the evidence does
-             not single out has no version and lists the candidates in the
-             scanoss:candidate_versions property.
+             not single out has no version. Each occurrence records its own evidence.
 
 Examples:
   # A single executable
