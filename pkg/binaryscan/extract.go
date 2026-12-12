@@ -403,26 +403,25 @@ func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
 			return nil, false
 		}
 		defer func() { _ = f.Close() }()
-		if fns, err := codesig.Fingerprint(bytes.NewReader(data)); err != nil {
-			slog.Debug("no code signatures", "path", id, "error", err)
-		} else {
-			hashes := make([]uint64, 0, len(fns))
-			for _, fn := range fns {
-				hashes = append(hashes, fn.Exact)
-			}
-			a.Codesig = hexSet(hashes)
-		}
 		strs = elfx.Strings(f, literals.MinLen)
 		tables = literals.BinaryTableKeys(f)
 	} else {
-		kind, secs, err := binfile.Sections(data)
+		_, secs, err := binfile.Sections(data)
 		if err != nil {
 			slog.Debug("not a readable PE or Mach-O file", "path", id, "error", err)
 			return nil, false
 		}
-		slog.Debug("no code signatures for this format", "path", id, "format", string(kind))
 		strs = binfile.Strings(secs)
 		tables = binfile.TableKeys(secs)
+	}
+	if fns, err := codesig.Fingerprint(bytes.NewReader(data)); err != nil {
+		slog.Debug("no code signatures", "path", id, "error", err)
+	} else {
+		hashes := make([]uint64, 0, len(fns))
+		for _, fn := range fns {
+			hashes = append(hashes, fn.Exact)
+		}
+		a.Codesig = hexSet(hashes)
 	}
 	hashes := make([]uint64, 0, len(strs))
 	for _, s := range strs {

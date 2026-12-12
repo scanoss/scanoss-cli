@@ -70,9 +70,9 @@ Docker config and credential helpers ('docker login'); --proxy and --ca-cert app
 --ignore-cert-errors does not. For a multi-platform image, --platform picks the image
 (default linux/amd64, the platform whose code binary scan signs). The image reference is not sent to the SCANOSS API.
 
-Each file is reduced on this machine to hashes: code signatures of its functions (x86-64 ELF
-only), hashes of its strings and of its constant tables (PE and Mach-O are read from their data
-sections with the same rules as ELF). The SCANOSS API receives a temporary ID per file,
+Each file is reduced on this machine to hashes: code signatures of its functions (ELF x86-64
+and AArch64, Windows PE x86-64, and macOS Mach-O x86-64/arm64), hashes of its strings and of
+its constant tables (PE and Mach-O are read from their data sections with the same rules as ELF). The SCANOSS API receives a temporary ID per file,
 the hashes and any candidate version tokens in plain text (for example 3.0.13) paired
 with hashes of their prefixes. File paths and binary files stay local. The CLI also reads
 local package metadata from Go build info, Rust Cargo registry paths, Java archives
