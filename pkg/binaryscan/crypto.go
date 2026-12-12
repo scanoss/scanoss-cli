@@ -35,6 +35,7 @@ import (
 	"unicode"
 
 	"github.com/package-url/packageurl-go"
+	"github.com/scanoss/binscan/features"
 )
 
 const cryptoEndpoint = "/v3/cryptography/reachability/component"
@@ -77,40 +78,80 @@ func (r *CryptoReport) Incomplete() bool {
 
 var numericWildcard = regexp.MustCompile(`^[vV]?([0-9]+|[xX])(\.([0-9]+|[xX])){0,2}$`)
 
+func validExactVersion(v string) bool {
+	return v != "" && !strings.ContainsAny(v, "<>^~,*|![]()=&") &&
+		strings.IndexFunc(v, unicode.IsSpace) < 0 && strings.IndexFunc(v, unicode.IsControl) < 0 &&
+		!(strings.ContainsAny(v, "xX") && numericWildcard.MatchString(v))
+}
+
 func eligible(c Component) bool {
-	v := c.Version
-	if c.Confidence != "present" || v == "" || strings.ContainsAny(v, "<>^~,*|![]()=&") ||
-		strings.IndexFunc(v, unicode.IsSpace) >= 0 || strings.IndexFunc(v, unicode.IsControl) >= 0 ||
-		(strings.ContainsAny(v, "xX") && numericWildcard.MatchString(v)) {
+	if c.Confidence != "present" || !validExactVersion(c.Version) {
 		return false
 	}
 	p, err := packageurl.FromString(c.PURL)
-	return err == nil && p.Version == "" && (len(c.Versions) == 0 || len(c.Versions) == 1 && c.Versions[0] == v)
+	return err == nil && p.Version == "" && (len(c.Versions) == 0 || len(c.Versions) == 1 && c.Versions[0] == c.Version)
 }
 
-// EnrichCrypto requests a trace once per confirmed release. Co-presence in
-// a binary is not evidence that one library overrides another's dependencies.
-// A failed lookup does not erase the other results. Cancellation aborts the scan.
+func eligibleMetadata(m features.Claim) (purl, version string, ok bool) {
+	if !m.Exact || m.PURL == "" {
+		return "", "", false
+	}
+	p, err := packageurl.FromString(m.PURL)
+	if err != nil {
+		return "", "", false
+	}
+	v := p.Version
+	if v == "" {
+		v = m.Version
+	}
+	if !validExactVersion(v) {
+		return "", "", false
+	}
+	p.Version = ""
+	return p.ToString(), v, true
+}
+
+// EnrichCrypto requests a trace once per confirmed release (from both native API
+// identifications and exact local metadata claims such as Go build info, Cargo
+// registry paths, Maven pom.properties, Python metadata, and npm package.json).
+// Co-presence in a binary is not evidence that one library overrides another's
+// dependencies. A failed lookup does not erase the other results. Cancellation
+// aborts the scan.
 func (c *Client) EnrichCrypto(ctx context.Context, report *Report) error {
 	out := &CryptoReport{ApplicationReachability: "unknown", Results: []CryptoResult{}}
 	seen := make(map[[2]string]bool)
+	lookup := func(purl, version string) error {
+		pin := [2]string{purl, version}
+		if seen[pin] {
+			return nil
+		}
+		seen[pin] = true
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		result := CryptoResult{PURL: purl, Version: version}
+		result.State = c.trace(ctx, &result)
+		out.Results = append(out.Results, result)
+		return nil
+	}
 	for _, a := range report.Artifacts {
 		for _, component := range a.Components {
 			if a.Truncated || !eligible(component) {
 				out.SkippedDetections++
 				continue
 			}
-			pin := [2]string{component.PURL, component.Version}
-			if seen[pin] {
-				continue
-			}
-			seen[pin] = true
-			if err := ctx.Err(); err != nil {
+			if err := lookup(component.PURL, component.Version); err != nil {
 				return err
 			}
-			result := CryptoResult{PURL: pin[0], Version: pin[1]}
-			result.State = c.trace(ctx, &result)
-			out.Results = append(out.Results, result)
+		}
+		for _, m := range a.Metadata {
+			purl, ver, ok := eligibleMetadata(m)
+			if !ok {
+				continue
+			}
+			if err := lookup(purl, ver); err != nil {
+				return err
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {

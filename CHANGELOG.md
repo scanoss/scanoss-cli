@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `binary scan` now extracts exact local package metadata from Rust binaries (Cargo registry
+  paths), Java archives (`.jar`, `.war`, `.ear`, including nested JARs via Maven
+  `pom.properties`), Electron `.asar` archives (`node_modules/*/package.json`), and
+  PyInstaller executables (`dist-info`/`egg-info` metadata plus embedded native libraries),
+  and includes exact metadata claims (including Go build info) in `--crypto-reachability`
+  lookups.
+- `binary scan` now fingerprints directory/image files in parallel and runs API identification
+  batches concurrently (up to 4 in flight) with deterministic output order.
 - `binary scan --crypto-reachability` sends confirmed component PURLs and versions to the
   configured API and adds direct and transitive crypto findings and component-level call
   chains to JSON. Incomplete lookups preserve the report and return exit code 1. The default

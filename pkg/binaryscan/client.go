@@ -32,6 +32,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/scanoss/binscan/codesig"
@@ -275,18 +276,60 @@ type Report struct {
 // ReportFormat identifies the JSON document.
 const ReportFormat = "scanoss-binary-scan/1"
 
-// Identify sends the artifacts in batches and merges the answers with the local metadata, one
-// result per artifact in the order given. The API must echo each sent ID once, even for no match.
+// defaultIdentifyConcurrency bounds concurrent POST /v3/binaries/identify batches.
+const defaultIdentifyConcurrency = 4
+
+// Identify sends the artifacts in batches (up to defaultIdentifyConcurrency in flight) and
+// merges the answers with the local metadata, one result per artifact in the order given.
+// The API must echo each sent ID once, even for no match.
 func Identify(ctx context.Context, c *Client, col *Collection, batchSize int) (*Report, error) {
 	report := &Report{Format: ReportFormat, CodesigVersion: CodesigVersion, BinsigVersion: BinsigVersion, Skipped: col.Skipped}
 	for _, a := range col.Artifacts {
 		report.Artifacts = append(report.Artifacts, ArtifactResult{Path: a.ID, Components: []Component{}, Metadata: a.Metadata, Truncated: a.Truncated})
 	}
-	for _, req := range Batches(col.Artifacts, batchSize) {
-		resp, err := c.Identify(ctx, req)
-		if err != nil {
-			return nil, err
-		}
+	batches := Batches(col.Artifacts, batchSize)
+	if len(batches) == 0 {
+		return report, nil
+	}
+	resps := make([]*Response, len(batches))
+	bctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		mu       sync.Mutex
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	sem := make(chan struct{}, min(defaultIdentifyConcurrency, len(batches)))
+	for idx, req := range batches {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int, r *Request) {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
+			if bctx.Err() != nil {
+				return
+			}
+			resp, err := c.Identify(bctx, r)
+			if err != nil {
+				mu.Lock()
+				if firstErr == nil {
+					firstErr = err
+					cancel()
+				}
+				mu.Unlock()
+				return
+			}
+			resps[i] = resp
+		}(idx, req)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	for idx, req := range batches {
+		resp := resps[idx]
 		if resp.KB != nil {
 			report.KB = resp.KB
 		}

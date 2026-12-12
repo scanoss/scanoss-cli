@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: MIT
+/*
+ * Copyright (c) 2026, SCANOSS
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package binaryscan
+
+import (
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"compress/zlib"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/package-url/packageurl-go"
+	"github.com/scanoss/binscan/elfx"
+	"github.com/scanoss/binscan/features"
+)
+
+const (
+	maxJarDepth      = 4
+	maxMetadataBytes = 4 << 20
+	maxNestedMember  = 128 << 20
+	maxAsarHeader    = 64 << 20
+)
+
+func isJarExt(id string) bool {
+	switch strings.ToLower(filepath.Ext(id)) {
+	case ".jar", ".war", ".ear":
+		return true
+	}
+	return false
+}
+
+func isAsarExt(id string) bool {
+	return strings.EqualFold(filepath.Ext(id), ".asar")
+}
+
+func isZipMagic(m []byte) bool {
+	return len(m) >= 4 && m[0] == 'P' && m[1] == 'K' && m[2] == 0x03 && m[3] == 0x04
+}
+
+func isAsarMagic(m []byte) bool {
+	return len(m) >= 4 && binary.LittleEndian.Uint32(m[:4]) == 4
+}
+
+// rustMetadata extracts exact Cargo crate claims from panic source paths embedded in binary strings.
+func rustMetadata(strs []string) []features.Claim {
+	crates := elfx.RustCratePaths(strs)
+	if len(crates) == 0 {
+		return nil
+	}
+	names := elfx.SortedKeys(crates)
+	out := make([]features.Claim, 0, len(names))
+	for _, name := range names {
+		ver := crates[name]
+		if name == "" || ver == "" {
+			continue
+		}
+		p := packageurl.NewPackageURL(packageurl.TypeCargo, "", name, ver, nil, "").ToString()
+		out = append(out, features.Claim{
+			Via:     "cargo-registry-path",
+			Name:    name,
+			Version: ver,
+			PURL:    p,
+			Exact:   true,
+		})
+	}
+	return out
+}
+
+// jarMetadata reads Maven pom.properties claims from a JAR/WAR/EAR archive and any nested JARs.
+func jarMetadata(id string, data []byte) ([]features.Claim, bool) {
+	seen := map[string]bool{}
+	var claims []features.Claim
+	if !readJarClaims(data, id, 0, seen, &claims) {
+		return nil, false
+	}
+	sortClaims(claims)
+	return claims, true
+}
+
+func readJarClaims(data []byte, where string, depth int, seen map[string]bool, out *[]features.Claim) bool {
+	if depth > maxJarDepth || !isZipMagic(data) {
+		return false
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return false
+	}
+	for _, f := range zr.File {
+		switch {
+		case strings.HasPrefix(f.Name, "META-INF/maven/") && strings.HasSuffix(f.Name, "/pom.properties"):
+			b, err := readZipEntry(f, maxMetadataBytes)
+			if err != nil {
+				continue
+			}
+			if c, ok := parsePomProperties(b, where+"!"+f.Name); ok && !seen[c.PURL] {
+				seen[c.PURL] = true
+				*out = append(*out, c)
+			}
+		case depth < maxJarDepth && strings.HasSuffix(strings.ToLower(f.Name), ".jar"):
+			b, err := readZipEntry(f, maxNestedMember)
+			if err != nil {
+				continue
+			}
+			readJarClaims(b, where+"!"+f.Name, depth+1, seen, out)
+		}
+	}
+	return true
+}
+
+func readZipEntry(f *zip.File, limit int64) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	return io.ReadAll(io.LimitReader(rc, limit))
+}
+
+func parsePomProperties(b []byte, where string) (features.Claim, bool) {
+	kv := map[string]string{}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok {
+			kv[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	g, art, v := kv["groupId"], kv["artifactId"], kv["version"]
+	if g == "" || art == "" || v == "" {
+		return features.Claim{}, false
+	}
+	p := packageurl.NewPackageURL(packageurl.TypeMaven, g, art, v, nil, "").ToString()
+	return features.Claim{
+		Via:     "maven-pom-properties",
+		Name:    g + ":" + art,
+		Version: v,
+		PURL:    p,
+		Exact:   true,
+		Note:    where,
+	}, true
+}
+
+type asarNode struct {
+	Files    map[string]*asarNode `json:"files"`
+	Size     int64                `json:"size"`
+	Offset   string               `json:"offset"`
+	Unpacked bool                 `json:"unpacked"`
+	Link     string               `json:"link"`
+}
+
+// asarMetadata reads npm package.json claims from an Electron ASAR archive in memory.
+func asarMetadata(data []byte) ([]features.Claim, bool) {
+	if len(data) < 20 || binary.LittleEndian.Uint32(data[:4]) != 4 || data[16] != '{' {
+		return nil, false
+	}
+	hsize := int(binary.LittleEndian.Uint32(data[4:8]))
+	if hsize < 8 || hsize > maxAsarHeader || 8+hsize > len(data) {
+		return nil, false
+	}
+	jl := int(binary.LittleEndian.Uint32(data[12:16]))
+	if jl < 0 || 16+jl > 8+hsize {
+		return nil, false
+	}
+	var root asarNode
+	if err := json.Unmarshal(data[16:16+jl], &root); err != nil {
+		return nil, false
+	}
+	base := 8 + hsize
+	seen := map[string]bool{}
+	var claims []features.Claim
+	var walk func(prefix string, n *asarNode)
+	walk = func(prefix string, n *asarNode) {
+		for name, c := range n.Files {
+			if c == nil {
+				continue
+			}
+			p := path.Join(prefix, name)
+			if c.Files != nil {
+				walk(p, c)
+				continue
+			}
+			if c.Unpacked || c.Link != "" || name != "package.json" || !strings.Contains("/"+p, "/node_modules/") {
+				continue
+			}
+			off, err := strconv.ParseInt(c.Offset, 10, 64)
+			if err != nil || off < 0 || c.Size <= 0 || c.Size > maxMetadataBytes || int64(base)+off+c.Size > int64(len(data)) {
+				continue
+			}
+			var pj struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			}
+			if json.Unmarshal(data[base+int(off):base+int(off)+int(c.Size)], &pj) != nil || pj.Name == "" || pj.Version == "" {
+				continue
+			}
+			ns, pkg := "", pj.Name
+			if strings.HasPrefix(pkg, "@") {
+				if s, n, ok := strings.Cut(pkg, "/"); ok {
+					ns, pkg = s, n
+				}
+			}
+			purl := packageurl.NewPackageURL(packageurl.TypeNPM, ns, pkg, pj.Version, nil, "").ToString()
+			if seen[purl] {
+				continue
+			}
+			seen[purl] = true
+			claims = append(claims, features.Claim{
+				Via:     "npm-package-json",
+				Name:    pj.Name,
+				Version: pj.Version,
+				PURL:    purl,
+				Exact:   true,
+			})
+		}
+	}
+	walk("", &root)
+	sortClaims(claims)
+	return claims, true
+}
+
+var pyiCookieMagic = []byte("MEI\x0c\x0b\x0a\x0b\x0e")
+
+const (
+	pyiCookieSize21 = 88
+	pyiCookieSize20 = 24
+	pyiCookieSearch = 4 << 20
+)
+
+type embeddedBinary struct {
+	name string
+	data []byte
+}
+
+// pyinstallerExtract reads PyInstaller dist-info/egg-info metadata claims and optional embedded
+// native binaries from a bundled executable in memory.
+func pyinstallerExtract(data []byte, includeBinaries bool) ([]features.Claim, []embeddedBinary) {
+	lo := len(data) - pyiCookieSearch
+	if lo < 0 {
+		lo = 0
+	}
+	var start, tocOff, tocLen, pyver int
+	found := false
+	for p := len(data); p > lo; {
+		i := bytes.LastIndex(data[lo:p], pyiCookieMagic)
+		if i < 0 {
+			break
+		}
+		i += lo
+		if i+pyiCookieSize20 <= len(data) {
+			be := binary.BigEndian
+			pkgLen := int(be.Uint32(data[i+8:]))
+			tOff := int(be.Uint32(data[i+12:]))
+			tLen := int(be.Uint32(data[i+16:]))
+			pv := int(be.Uint32(data[i+20:]))
+			size := pyiCookieSize21
+			if pv < 100 {
+				size = pyiCookieSize20
+			}
+			s := i + size - pkgLen
+			if i+size <= len(data) && s >= 0 && tOff > 0 && tLen > 0 && s+tOff+tLen <= len(data) {
+				start, tocOff, tocLen, pyver = s, tOff, tLen, pv
+				found = true
+				break
+			}
+		}
+		p = i
+	}
+	if !found {
+		return nil, nil
+	}
+	t := data[start+tocOff : start+tocOff+tocLen]
+	seen := map[string]bool{}
+	var claims []features.Claim
+	var bins []embeddedBinary
+	for len(t) >= 18 {
+		n := int(binary.BigEndian.Uint32(t))
+		if n < 18 || n > len(t) {
+			break
+		}
+		pos := int(binary.BigEndian.Uint32(t[4:]))
+		dlen := int(binary.BigEndian.Uint32(t[8:]))
+		cflag := t[16]
+		typ := t[17]
+		name := strings.ReplaceAll(strings.TrimRight(string(t[18:n]), "\x00"), "\\", "/")
+		t = t[n:]
+		if pos < 0 || dlen < 0 || start+pos+dlen > len(data) {
+			continue
+		}
+		switch typ {
+		case 'x':
+			base := path.Base(name)
+			dir := path.Base(path.Dir(name))
+			if !((base == "METADATA" && strings.HasSuffix(dir, ".dist-info")) || (base == "PKG-INFO" && strings.HasSuffix(dir, ".egg-info"))) {
+				continue
+			}
+			body, err := pyiInflate(data[start+pos:start+pos+dlen], cflag, maxMetadataBytes)
+			if err != nil {
+				continue
+			}
+			if c, ok := parsePythonMetadata(body); ok && !seen[c.PURL] {
+				seen[c.PURL] = true
+				claims = append(claims, c)
+			}
+		case 'b':
+			if !includeBinaries || name == "" {
+				continue
+			}
+			body, err := pyiInflate(data[start+pos:start+pos+dlen], cflag, maxNestedMember)
+			if err != nil || len(body) < 4 || !binaryMagic(body[:4]) {
+				continue
+			}
+			bins = append(bins, embeddedBinary{name: name, data: body})
+		}
+	}
+	if pyver > 0 {
+		ver := fmt.Sprintf("%d.%d", pyver/10, pyver%10)
+		if pyver >= 100 {
+			ver = fmt.Sprintf("%d.%d", pyver/100, pyver%100)
+		}
+		claims = append(claims, features.Claim{
+			Via:     "pyinstaller-cookie",
+			Name:    "python",
+			Version: ver,
+			Exact:   false,
+			Note:    "interpreter minor version",
+		})
+	}
+	sortClaims(claims)
+	return claims, bins
+}
+
+func pyiInflate(raw []byte, cflag byte, limit int64) ([]byte, error) {
+	if cflag == 0 {
+		if int64(len(raw)) > limit {
+			return nil, fmt.Errorf("binaryscan: pyinstaller member exceeds %d bytes", limit)
+		}
+		return raw, nil
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = zr.Close() }()
+	return io.ReadAll(io.LimitReader(zr, limit))
+}
+
+func parsePythonMetadata(data []byte) (features.Claim, bool) {
+	var pn, pv string
+	for _, ln := range strings.Split(string(data), "\n") {
+		ln = strings.TrimRight(ln, "\r")
+		if ln == "" {
+			break
+		}
+		if v, ok := strings.CutPrefix(ln, "Name:"); ok && pn == "" {
+			pn = strings.TrimSpace(v)
+		} else if v, ok := strings.CutPrefix(ln, "Version:"); ok && pv == "" {
+			pv = strings.TrimSpace(v)
+		}
+	}
+	if pn == "" || pv == "" {
+		return features.Claim{}, false
+	}
+	norm := strings.ToLower(strings.ReplaceAll(pn, "_", "-"))
+	p := packageurl.NewPackageURL(packageurl.TypePyPi, "", norm, pv, nil, "").ToString()
+	return features.Claim{
+		Via:     "python-metadata",
+		Name:    pn,
+		Version: pv,
+		PURL:    p,
+		Exact:   true,
+	}, true
+}
+
+func sortClaims(claims []features.Claim) {
+	sort.Slice(claims, func(i, j int) bool {
+		if claims[i].PURL != claims[j].PURL {
+			return claims[i].PURL < claims[j].PURL
+		}
+		if claims[i].Via != claims[j].Via {
+			return claims[i].Via < claims[j].Via
+		}
+		return claims[i].Name < claims[j].Name
+	})
+}

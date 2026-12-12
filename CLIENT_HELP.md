@@ -605,12 +605,17 @@ Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP confi
 
 ## Binary scan (`binary scan`)
 
-Identify the open source components inside compiled binaries. `binary scan` reads ELF, Windows PE
-(`.exe`, `.dll`) and macOS Mach-O (including universal) files on
-this machine and asks the SCANOSS API to identify their components. Each identification request includes fresh
-opaque file IDs, hash versions, hashes and **candidate version tokens in plain text**. These
-tokens can include dotted numbers that are not actual versions. The prefix of each token is
-hashed. File paths and binaries stay local. Reports include paths, so review them before sharing.
+Identify the open source components inside compiled binaries and packaged archives. `binary scan`
+reads ELF, Windows PE (`.exe`, `.dll`), macOS Mach-O (including universal), Java archives
+(`.jar`, `.war`, `.ear`, including nested JARs), Electron `.asar` archives, and PyInstaller
+executables on this machine, extracts local metadata (Go build info, Cargo registry paths, Maven
+`pom.properties`, Python `dist-info`/`egg-info` metadata, npm `package.json`, and embedded
+PyInstaller native libraries), and asks the SCANOSS API to identify compiled native components.
+Each identification request includes fresh opaque file IDs, hash versions, hashes and **candidate
+version tokens in plain text**. These tokens can include dotted numbers that are not actual
+versions. The prefix of each token is hashed. File paths, binaries and local metadata stay local
+(except exact PURL and version pairs sent when `--crypto-reachability` is enabled). Reports
+include paths, so review them before sharing.
 
 ```bash
 # One executable

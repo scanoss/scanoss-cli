@@ -74,13 +74,17 @@ Each file is reduced on this machine to hashes: code signatures of its functions
 only), hashes of its strings and of its constant tables (PE and Mach-O are read from their data
 sections with the same rules as ELF). The SCANOSS API receives a temporary ID per file,
 the hashes and any candidate version tokens in plain text (for example 3.0.13) paired
-with hashes of their prefixes. File paths and binary files stay local. The CLI
-reads Go build info locally and reports it as metadata.
+with hashes of their prefixes. File paths and binary files stay local. The CLI also reads
+local package metadata from Go build info, Rust Cargo registry paths, Java archives
+(.jar/.war/.ear, including nested JARs via Maven pom.properties), Electron .asar archives
+(node_modules package.json), and PyInstaller bundles (dist-info/egg-info metadata and
+embedded native libraries).
 
 With --crypto-reachability (JSON only), also send each distinct confirmed component PURL
-and exact version to the configured API. The report includes crypto findings and paths from
-the component through its mined dependencies, not proof the binary invokes them.
-Incomplete lookups produce a report and a nonzero exit; skipped detections are counted.
+and exact version (from native identifications and exact local metadata) to the configured
+API. The report includes crypto findings and paths from the component through its mined
+dependencies, not proof the binary invokes them. Incomplete lookups produce a report and a
+nonzero exit; skipped detections are counted.
 
 Formats:
   json       components the API identified and the local metadata, per file (default)
