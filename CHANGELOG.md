@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   response IDs rather than producing a misleading report.
 - `binary scan` preserves patch letters in version hints such as `1.1.1w` and skips long
   dotted identifiers, partial versions and conflicting hints for the same prefix.
+- `binary scan` now reads ELF strings only from data sections. Symbol names from the
+  dynamic string table no longer contribute to matches.
 
 ### Changed
 

@@ -687,7 +687,9 @@ What is sent for each ELF, PE or Mach-O file (hash versions `codesig-1` and `bin
 
 Binaries whose code cannot be signed (other architectures, Go binaries, which carry no
 unwind tables, and every PE and Mach-O file, whose code is not signed yet) still contribute their
-strings and tables. For PE and Mach-O they are read from the data sections (PE `.rdata`, `.data`;
+strings and tables. ELF strings come from allocated, non-executable `SHT_PROGBITS` sections
+such as `.rodata` and `.data`, not the dynamic string table (`.dynstr`).
+For PE and Mach-O, strings and tables are read from the data sections (PE `.rdata`, `.data`;
 Mach-O `__TEXT,__cstring`, `__TEXT,__const`, `__DATA,*`; every slice of a universal file) with
 the same rules as for ELF, so the same library built for Windows or macOS carries the same string
 hashes as its Linux build and the API can identify it from them. Each hash is 8 bytes, written as 16
