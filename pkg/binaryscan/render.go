@@ -27,6 +27,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,12 +49,13 @@ const (
 
 // The CycloneDX properties carry what the format has no field for.
 const (
-	propCandidates = "scanoss:candidate_versions"
-	propConfidence = "scanoss:confidence"
-	propScore      = "scanoss:score"
-	propEvidence   = "scanoss:evidence"
-	propVia        = "scanoss:identified_via"
-	propKB         = "scanoss:binary_kb_tables"
+	propCandidates  = "scanoss:candidate_versions"
+	propConfidence  = "scanoss:confidence"
+	propScore       = "scanoss:score"
+	propEvidence    = "scanoss:evidence"
+	propVersionFrom = "scanoss:version_from"
+	propVia         = "scanoss:identified_via"
+	propKB          = "scanoss:binary_kb_tables"
 )
 
 // Render writes the report in the given format: the JSON document, or a CycloneDX 1.6 BOM.
@@ -74,7 +76,15 @@ func Render(report *Report, format, project string) (string, error) {
 // bomComponent accumulates the occurrences of one purl@version.
 type bomComponent struct {
 	comp      cdx.Component
-	locations map[string]string
+	locations map[string]*occurrenceContext
+}
+
+// occurrenceContext travels with one location, even when several artifacts
+// contribute different evidence for the same component.
+type occurrenceContext struct {
+	Truncated   bool       `json:"truncated,omitempty"`
+	Binary      *Component `json:"binary,omitempty"`
+	MetadataVia []string   `json:"metadata_via,omitempty"`
 }
 
 func renderCycloneDX(report *Report, project string) (string, error) {
@@ -93,29 +103,35 @@ func renderCycloneDX(report *Report, project string) (string, error) {
 
 	found := map[string]*bomComponent{}
 	var order []string
-	add := func(c cdx.Component, path string, truncated bool) {
+	add := func(c cdx.Component, a ArtifactResult) *occurrenceContext {
 		bc, ok := found[c.BOMRef]
 		if !ok {
-			bc = &bomComponent{comp: c, locations: map[string]string{}}
+			bc = &bomComponent{comp: c, locations: map[string]*occurrenceContext{}}
 			found[c.BOMRef] = bc
 			order = append(order, c.BOMRef)
+		} else {
+			// A component property must hold for every occurrence.
+			props := bc.comp.Properties
+			*props = slices.DeleteFunc(*props, func(p cdx.Property) bool {
+				return !slices.Contains(*c.Properties, p)
+			})
 		}
-		note := ""
-		if truncated {
-			note = "truncated: the file had more hashes than the API takes"
+		if bc.locations[a.Path] == nil {
+			bc.locations[a.Path] = &occurrenceContext{Truncated: a.Truncated}
 		}
-		bc.locations[path] = note
+		return bc.locations[a.Path]
 	}
 	for _, a := range report.Artifacts {
 		for _, c := range a.Components {
-			add(identified(c), a.Path, a.Truncated)
+			add(identified(c), a).Binary = &c
 		}
 		for _, m := range a.Metadata {
 			// A claim without a purl (a NEEDED library) names nothing a BOM can list.
 			if m.PURL == "" {
 				continue
 			}
-			add(claimed(m), a.Path, a.Truncated)
+			ctx := add(claimed(m), a)
+			ctx.MetadataVia = append(ctx.MetadataVia, m.Via)
 		}
 	}
 
@@ -129,7 +145,11 @@ func renderCycloneDX(report *Report, project string) (string, error) {
 		sort.Strings(paths)
 		occ := make([]cdx.EvidenceOccurrence, 0, len(paths))
 		for _, p := range paths {
-			occ = append(occ, cdx.EvidenceOccurrence{Location: p, AdditionalContext: bc.locations[p]})
+			context, err := json.Marshal(bc.locations[p])
+			if err != nil {
+				return "", fmt.Errorf("binaryscan: encode occurrence evidence: %w", err)
+			}
+			occ = append(occ, cdx.EvidenceOccurrence{Location: p, AdditionalContext: string(context)})
 		}
 		bc.comp.Evidence = &cdx.Evidence{Occurrences: &occ}
 		comps = append(comps, bc.comp)
@@ -157,10 +177,13 @@ func identified(c Component) cdx.Component {
 	if c.Confidence != "" {
 		props = append(props, cdx.Property{Name: propConfidence, Value: c.Confidence})
 	}
+	if c.Evidence.VersionFrom != "" {
+		props = append(props, cdx.Property{Name: propVersionFrom, Value: c.Evidence.VersionFrom})
+	}
 	props = append(props,
 		cdx.Property{Name: propScore, Value: strconv.FormatFloat(c.Evidence.Score, 'f', -1, 64)},
-		cdx.Property{Name: propEvidence, Value: fmt.Sprintf("codesig_specific=%d strings_specific=%d tables=%d",
-			c.Evidence.CodesigSpecific, c.Evidence.StringsSpecific, c.Evidence.Tables)},
+		cdx.Property{Name: propEvidence, Value: fmt.Sprintf("codesig_specific=%d strings_specific=%d tables=%d table_windows=%d version_strings=%d",
+			c.Evidence.CodesigSpecific, c.Evidence.StringsSpecific, c.Evidence.Tables, c.Evidence.TableWindows, c.Evidence.VersionStrings)},
 	)
 	out.Properties = &props
 	return out

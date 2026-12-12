@@ -607,8 +607,10 @@ Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP confi
 
 Identify the open source components inside compiled binaries. `binary scan` reads ELF, Windows PE
 (`.exe`, `.dll`) and macOS Mach-O (including universal) files on
-this machine, reduces each to hashes, and asks the SCANOSS API which components and versions hold
-them. **Only hashes are sent**: never a string, a symbol name or a byte of a binary.
+this machine and asks the SCANOSS API to identify their components. Each request includes fresh
+opaque file IDs, hash versions, hashes and **candidate version tokens in plain text**. These
+tokens can include dotted numbers that are not actual versions. The prefix of each token is
+hashed. File paths and binaries stay local. Reports include paths, so review them before sharing.
 
 ```bash
 # One executable
@@ -657,8 +659,7 @@ Pulling an image:
 
 - The pull goes to the image's registry, never to the SCANOSS API. Credentials come from your
   Docker config and credential helpers (`docker login`, `DOCKER_CONFIG`); a public image needs
-  none. Credentials are never logged or printed. As for every input, only hashes are sent to the
-  SCANOSS API.
+  none. The CLI does not send registry credentials or the image reference to the SCANOSS API.
 - `--proxy` and `--ca-cert` apply to the registry requests too; `HTTP_PROXY`, `HTTPS_PROXY` and
   `NO_PROXY` are honoured as usual. `--api-url`, `--api-key` and `--ignore-cert-errors` do not:
   they are for the SCANOSS API only. The registry's certificate is always verified, against the
@@ -674,10 +675,11 @@ Pulling an image:
   not answer a request within a minute fails the pull, and a whole pull is bounded at one hour.
 - The project name in the CycloneDX BOM is the repository and tag or digest (`image:tag`).
 
-What is hashed, per ELF, PE or Mach-O file (hash versions `codesig-1` and `binsig-1`, sent with every request):
+What is sent for each ELF, PE or Mach-O file (hash versions `codesig-1` and `binsig-1`, sent with every request):
 
-| Hashes | Source |
-|--------|--------|
+| Field | Source |
+|-------|--------|
+| `id` | A fresh opaque identifier, used only to match the response to the file. |
 | `codesig` | Code signatures of the functions of an x86-64 executable, stripped or not. |
 | `strings` | Hashes of the binary's string literals. |
 | `tables` | Hashes of windows over its constant tables. |
@@ -689,8 +691,9 @@ strings and tables. For PE and Mach-O they are read from the data sections (PE `
 Mach-O `__TEXT,__cstring`, `__TEXT,__const`, `__DATA,*`; every slice of a universal file) with
 the same rules as for ELF, so the same library built for Windows or macOS carries the same string
 hashes as its Linux build and the API can identify it from them. Each hash is 8 bytes, written as 16
-lowercase hex digits. Files are sent in batches (`--batch-size`, default 20 files per request; a
-request also holds at most 400000 hashes).
+lowercase hex digits. Requests group up to `--batch-size` files (default 20) and 400000 hashes.
+A file above that hash limit gets its own request. If the API omits, repeats or returns an
+unexpected file ID, the scan fails instead of assigning the reply to the wrong file.
 
 The API takes at most 500000 hashes for one file. A file with more is sent truncated, keeping
 all version strings (they are tiny), then code signatures, then strings, then tables, each in
@@ -727,7 +730,8 @@ JSON output, one entry per ELF, PE or Mach-O file:
           "purl": "pkg:github/openssl/openssl",
           "version": "3.0.13",
           "versions": ["3.0.13"],
-          "evidence": {"codesig_specific": 412, "strings_specific": 57, "tables": 3, "score": 61.5},
+          "evidence": {"codesig_specific": 412, "strings_specific": 57, "tables": 3, "score": 61.5,
+                       "table_windows": 12, "version_strings": 1, "version_from": "code"},
           "confidence": "present"
         }
       ],
@@ -741,15 +745,19 @@ JSON output, one entry per ELF, PE or Mach-O file:
 ```
 
 `version` is set when the evidence singles out one release. When it does not, `version` is
-absent and `versions` lists the candidate releases (an empty list means unknown): the scan never
-states a version the evidence does not support. `path` is relative to the input (for an image,
-the path inside the image).
+absent and `versions` lists the candidates. The optional `evidence.version_from` names the rule
+that selected the version or candidates. For example, `code` means an inference from matching
+functions, not a version read directly from the file. In the answer, `version_strings` counts
+matching version prefixes and `table_windows` counts matching constant-table windows. `path`
+is relative to the input (for an image, the path inside the image).
 
 CycloneDX output (1.6) has one component per purl and version, with `evidence.occurrences` listing
-the files it was found in. A component without a single version has no version in its purl, and
-its candidate releases are in the `scanoss:candidate_versions` property; `scanoss:confidence`,
-`scanoss:score`, `scanoss:evidence` and `scanoss:identified_via` carry the rest. Metadata claims
-that have a purl are listed too, with `scanoss:identified_via` naming where they were read.
+the files it was found in. Each occurrence's `additionalContext` is a JSON string containing
+the file's `binary` result (the same component object as above), local `metadata_via` sources,
+or both, plus `truncated` when applicable. A component without a single version has no version
+in its purl. Component properties (`scanoss:candidate_versions`, `scanoss:confidence`,
+`scanoss:score`, `scanoss:evidence`, `scanoss:version_from` and `scanoss:identified_via`) appear
+only when all occurrences agree on that property.
 
 ## SBOM (`sbom`)
 
