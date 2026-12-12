@@ -88,7 +88,8 @@ func goBinary(t *testing.T, goos, goarch string) []byte {
 import "fmt"
 
 func main() {
-	fmt.Println("a fixture string long enough to be hashed\x00Example Lib 1.1.1w\x00Example OID 1.2.3.4.5.6\x00")
+	fmt.Println("a fixture string long enough to be hashed\x00Example Lib 1.1.1w\x00" +
+		"Example OID 1.2.3.4.5.6\x00SSH-2.0-libssh2_1.11.1\x00")
 }
 `
 	_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600)
@@ -799,6 +800,9 @@ func TestVersionStringsFromTheSameStringSet(t *testing.T) {
 	}
 	if v := sent[fmt.Sprintf("%016x", literals.Hash("Example Lib "))]; v != "1.1.1w" {
 		t.Errorf("sent version %q, want the full letter release 1.1.1w", v)
+	}
+	if v := sent[fmt.Sprintf("%016x", literals.Hash("SSH-2.0-libssh2_"))]; v != "1.11.1" {
+		t.Errorf("sent version %q, want the libssh2 release 1.11.1", v)
 	}
 	for _, prefix := range []string{"Example OID ", "Example OID"} {
 		if v, ok := sent[fmt.Sprintf("%016x", literals.Hash(prefix))]; ok {

@@ -87,8 +87,8 @@ github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06 h1:OkMGxebDj
 github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06/go.mod h1:+ePHsJ1keEjQtpvf9HHw0f4ZeJ0TLRsxhunSI2hYJSs=
 github.com/sagikazarmark/locafero v0.11.0 h1:1iurJgmM9G3PA/I+wWYIOw/5SyBtxapeHDcg+AAIFXc=
 github.com/sagikazarmark/locafero v0.11.0/go.mod h1:nVIGvgyzw595SUSUE6tvCp3YYTeHs15MvlmU87WwIik=
-github.com/scanoss/binscan v0.2.3 h1:blnuf2t+aN8cHPMS+ounRbzIg1o92JIsjnDnJadV4/g=
-github.com/scanoss/binscan v0.2.3/go.mod h1:BA+/QeYsODaby8zoyYBp/rfEjhYgvNcGhVcSs51mnW8=
+github.com/scanoss/binscan v0.2.4 h1:WLhVJ21meF038lIIC8Q93kAt6Y37NkbsP1uowp5w+3s=
+github.com/scanoss/binscan v0.2.4/go.mod h1:BA+/QeYsODaby8zoyYBp/rfEjhYgvNcGhVcSs51mnW8=
 github.com/scanoss/reach v0.75.1 h1:/2gzbPnkEL2kiAlnmrjXJnPJAPwUtyeONewnbjQ/VJk=
 github.com/scanoss/reach v0.75.1/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
 github.com/scanoss/scanoss.api-sdk v0.31.0 h1:bQGD9w0cRnoSL9Zf2UjULs5Nr8OnJ9xr9emQOucYCi8=
