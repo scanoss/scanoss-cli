@@ -715,20 +715,25 @@ sorted order so the cut is the same on every run. Tables are the first to go: st
 component on their own. A warning is printed, the JSON entry has `"truncated": true`,
 and the CycloneDX occurrence of that file carries `truncated` in its `additionalContext`.
 
-What a binary states about itself is read locally, with no request, and reported as `metadata`:
-today the Go toolchain and the modules of a Go build info (`go-buildinfo`).
+What an artifact states about itself is read locally, with no request, and reported as
+`metadata`: Go build info (`go-buildinfo`), Rust Cargo registry paths (`cargo-registry-path`),
+Java Maven `pom.properties` (`maven-pom-properties`), Electron ASAR `node_modules/*/package.json`
+(`npm-package-json`), and PyInstaller `dist-info`/`egg-info` metadata (`python-metadata`) plus
+interpreter minor version (`pyinstaller-cookie`). Embedded native binaries inside a PyInstaller
+executable are fingerprinted as additional artifacts named `<file>!<entry>`.
 
 Flags (besides the [API flags](#authentication--endpoints)):
 
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `-f, --format` | `json` | `json` or `cyclonedx` |
-| `--crypto-reachability` | off | Request crypto findings, including transitive paths, for confirmed versions (JSON only) |
+| `--crypto-reachability` | off | Request crypto findings, including transitive paths, for confirmed native versions (JSON only) |
+| `--include-metadata-crypto` | off | Also send exact local metadata PURLs (Go, Cargo, Maven, PyPI, npm) with `--crypto-reachability` |
 | `--batch-size` | `20` | Most files identified in one API request |
 | `--platform` | `linux/amd64` | Platform (`os/arch[/variant]`) pulled from a multi-platform image reference |
 | `-o, --output` | stdout | Output file |
 
-JSON output, one entry per ELF, PE or Mach-O file:
+JSON output, one entry per ELF, PE, Mach-O, JAR/WAR/EAR, ASAR or embedded PyInstaller binary (`<file>!<entry>`):
 
 ```json
 {
@@ -776,9 +781,12 @@ only when all occurrences agree on that property.
 
 ### Crypto reachability for binary components
 
-With `--crypto-reachability`, the CLI also sends each distinct **component PURL and literal
-version** to the configured API's `POST /v3/cryptography/reachability/component`, one request
-per release, with trace options. No local paths, file contents or Go build metadata are sent.
+With `--crypto-reachability`, the CLI also sends each distinct **native component PURL and
+literal version** returned by the API to `POST /v3/cryptography/reachability/component`, one
+request per release, with trace options. By default, no local paths, file contents or local
+metadata (Go build info, Cargo, Maven, PyPI, npm) are sent. Passing `--include-metadata-crypto`
+explicitly opts into also sending exact local metadata PURLs and versions (which may include
+private module names or internal hostnames).
 The CLI uses only `confidence: present` detections with one explicit, unambiguous `version`
 from an untruncated artifact. It never picks a version from `versions`. Detections it cannot
 query count toward `crypto_reachability.skipped_detections`. Repeated eligible detections

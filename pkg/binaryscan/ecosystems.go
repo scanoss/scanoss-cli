@@ -277,7 +277,9 @@ func pyinstallerExtract(data []byte, onBinary func(name string, body []byte)) []
 	if lo < 0 {
 		lo = 0
 	}
-	var start, tocOff, tocLen, pyver int
+	dataLen := uint64(len(data))
+	var start, tocOff, tocLen uint64
+	var pyver int
 	found := false
 	for p := len(data); p > lo; {
 		i := bytes.LastIndex(data[lo:p], pyiCookieMagic)
@@ -285,21 +287,24 @@ func pyinstallerExtract(data []byte, onBinary func(name string, body []byte)) []
 			break
 		}
 		i += lo
-		if i+pyiCookieSize20 <= len(data) {
+		iu := uint64(i)
+		if iu+pyiCookieSize20 <= dataLen {
 			be := binary.BigEndian
-			pkgLen := int(be.Uint32(data[i+8:]))
-			tOff := int(be.Uint32(data[i+12:]))
-			tLen := int(be.Uint32(data[i+16:]))
+			pkgLen := uint64(be.Uint32(data[i+8:]))
+			tOff := uint64(be.Uint32(data[i+12:]))
+			tLen := uint64(be.Uint32(data[i+16:]))
 			pv := int(be.Uint32(data[i+20:]))
-			size := pyiCookieSize21
+			size := uint64(pyiCookieSize21)
 			if pv < 100 {
 				size = pyiCookieSize20
 			}
-			s := i + size - pkgLen
-			if i+size <= len(data) && s >= 0 && tOff > 0 && tLen > 0 && s+tOff+tLen <= len(data) {
-				start, tocOff, tocLen, pyver = s, tOff, tLen, pv
-				found = true
-				break
+			if iu+size <= dataLen && pkgLen <= iu+size {
+				s := iu + size - pkgLen
+				if tOff > 0 && tLen > 0 && tOff <= dataLen-s && tLen <= dataLen-s-tOff {
+					start, tocOff, tocLen, pyver = s, tOff, tLen, pv
+					found = true
+					break
+				}
 			}
 		}
 		p = i
@@ -307,23 +312,25 @@ func pyinstallerExtract(data []byte, onBinary func(name string, body []byte)) []
 	if !found {
 		return nil
 	}
-	t := data[start+tocOff : start+tocOff+tocLen]
+	t := data[int(start+tocOff):int(start+tocOff+tocLen)]
 	seen := map[string]bool{}
 	var claims []features.Claim
 	for len(t) >= 18 {
-		n := int(binary.BigEndian.Uint32(t))
-		if n < 18 || n > len(t) {
+		nu := uint64(binary.BigEndian.Uint32(t))
+		if nu < 18 || nu > uint64(len(t)) {
 			break
 		}
-		pos := int(binary.BigEndian.Uint32(t[4:]))
-		dlen := int(binary.BigEndian.Uint32(t[8:]))
+		n := int(nu)
+		pos := uint64(binary.BigEndian.Uint32(t[4:]))
+		dlen := uint64(binary.BigEndian.Uint32(t[8:]))
 		cflag := t[16]
 		typ := t[17]
 		name := strings.ReplaceAll(strings.TrimRight(string(t[18:n]), "\x00"), "\\", "/")
 		t = t[n:]
-		if pos < 0 || dlen < 0 || start+pos+dlen > len(data) {
+		if pos > dataLen-start || dlen > dataLen-start-pos {
 			continue
 		}
+		member := data[int(start+pos):int(start+pos+dlen)]
 		switch typ {
 		case 'x':
 			base := path.Base(name)
@@ -333,7 +340,7 @@ func pyinstallerExtract(data []byte, onBinary func(name string, body []byte)) []
 			if !isDistMeta && !isEggMeta {
 				continue
 			}
-			body, err := pyiInflate(data[start+pos:start+pos+dlen], cflag, maxMetadataBytes)
+			body, err := pyiInflate(member, cflag, maxMetadataBytes)
 			if err != nil {
 				continue
 			}
@@ -345,7 +352,7 @@ func pyinstallerExtract(data []byte, onBinary func(name string, body []byte)) []
 			if onBinary == nil || name == "" {
 				continue
 			}
-			body, err := pyiInflate(data[start+pos:start+pos+dlen], cflag, maxNestedMember)
+			body, err := pyiInflate(member, cflag, maxNestedMember)
 			if err != nil || len(body) < 4 || !binaryMagic(body[:4]) {
 				continue
 			}
