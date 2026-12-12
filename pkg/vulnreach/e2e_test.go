@@ -183,6 +183,49 @@ rules:
 	}
 }
 
+func TestOfflineNPMFactoryField(t *testing.T) {
+	card := &engine.Card{RuleID: engine.RuleIDPrefix + "GHSA-test-paint", Advisory: "GHSA-test-paint", PURL: "pkg:npm/brush",
+		Affected: affected.Affected{Versions: []string{"1.0.0"}},
+		Targets:  []engine.Target{{Function: "brush/tools.render", Role: engine.RoleRootCause}}}
+	for _, tc := range []struct {
+		name, assignment string
+		want             engine.Verdict
+	}{
+		{"same object", "state.b = new lib.Brush();", engine.Reachable},
+		{"distinct object", "const other = lib.make(); other.b = new lib.Brush();", engine.Unreachable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			write := func(file, body string) { put(t, filepath.Join(root, file), body) }
+			write("package.json", `{"name":"app","version":"1.0.0","dependencies":{"brush":"1.0.0"}}`)
+			closure := fixtureClosure(t, root)
+			write("index.js", `const brush = require("brush"); brush.draw();`)
+			write("node_modules/brush/package.json", `{"name":"brush","version":"1.0.0","main":"index.js"}`)
+			write("node_modules/brush/tools.js", `
+				function Brush() {}
+				function render() { return 1; }
+				Brush.prototype.paint = render;
+				function make() { return {b: null}; }
+				module.exports = {make, Brush};`)
+			write("node_modules/brush/index.js", `
+				const lib = require("./tools");
+				function draw() {
+					const state = lib.make();
+					`+tc.assignment+`
+					if (state.b) return state.b.paint();
+				}
+				module.exports = {draw};`)
+			report, err := Analyze(t.Context(), root, closure, Options{Cards: &engine.CardSet{Cards: []*engine.Card{card}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v := verdictOf(t, report, card.Advisory); v.Verdict != tc.want {
+				t.Errorf("got %s (%s), want %s", v.Verdict, v.Reason, tc.want)
+			}
+		})
+	}
+}
+
 // The inventory resolves the caller to its nested copy. The engine analyzes
 // only the hoisted copy. Keep the positive signal, but flag that path.
 func TestOfflineNPMNestedCopy(t *testing.T) {
