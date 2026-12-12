@@ -67,6 +67,8 @@ type Closure struct {
 	Dependencies []appreach.Dependency
 	// Skipped are the members that could not be pinned.
 	Skipped []Skipped
+	// npmCopies retains exact caller bindings that the versionless Requires edges lose.
+	npmCopies map[npmHop]string
 }
 
 // ClosureOf reads the pinned closure from a resolved inventory (see depsource.Inventory). Direct
@@ -163,7 +165,57 @@ func ClosureOf(inv sbom.Inventory) Closure {
 	slices.SortFunc(out.Skipped, func(a, b Skipped) int {
 		return cmp.Or(cmp.Compare(a.Purl, b.Purl), compareVersions(a.Purl, a.Version, b.Version), cmp.Compare(a.Manifest, b.Manifest))
 	})
+	out.npmCopies = npmCopyConflicts(inv.Dependencies, out.Dependencies, byRef, refVersion)
 	return out
+}
+
+// npmHop names two adjacent components as the engine records them (purl@version).
+type npmHop struct{ from, to string }
+
+// npmCopyConflicts keeps only edges where the caller loads a different copy from
+// the one analyzed. A frame cannot distinguish two installations of the same caller
+// version, so conflicting bindings or multiple npm roots cannot prove a mismatch.
+func npmCopyConflicts(roots []sbom.DependencyRoot, deps []appreach.Dependency, names, versions map[string]string) map[npmHop]string {
+	var lock *sbom.DependencyRoot
+	for i, root := range roots {
+		if root.Ecosystem != "npm" {
+			continue
+		}
+		if lock != nil || root.Status != sbom.GraphComplete || root.Lockfile == "" {
+			return nil
+		}
+		lock = &roots[i]
+	}
+	if lock == nil {
+		return nil
+	}
+	selected := make(map[string]string)
+	for _, dep := range deps {
+		if isNpm(dep.Purl) {
+			selected[dep.Purl] = dep.Version
+		}
+	}
+	bindings := make(map[npmHop]string)
+	for _, edge := range lock.Edges {
+		from, to := names[edge.From], names[edge.To]
+		if from == to || selected[from] == "" || versions[edge.From] != selected[from] || selected[to] == "" {
+			continue
+		}
+		hop := npmHop{from + "@" + selected[from], to + "@" + selected[to]}
+		expected := versions[edge.To]
+		// Keep the empty marker through the entire lock: a later edge may
+		// repeat one of two versions already seen for this caller.
+		if old, seen := bindings[hop]; expected == selected[to] || (seen && old != expected) {
+			expected = ""
+		}
+		bindings[hop] = expected
+	}
+	for hop, version := range bindings {
+		if !isPinned(version) {
+			delete(bindings, hop)
+		}
+	}
+	return bindings
 }
 
 // candidate is one version of a package as one manifest holds it.

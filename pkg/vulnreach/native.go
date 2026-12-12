@@ -66,7 +66,9 @@ func WithInstances(closure Closure, instances []Instance) (Closure, []Instance) 
 	slices.SortStableFunc(native, func(a, b Instance) int {
 		return cmp.Or(cmp.Compare(a.Purl, b.Purl), cmp.Compare(len(b.Files), len(a.Files)), cmp.Compare(depth(a.Root), depth(b.Root)), cmp.Compare(a.Root, b.Root))
 	})
-	out := Closure{Dependencies: slices.Clone(closure.Dependencies), Skipped: slices.Clone(closure.Skipped)}
+	out := closure
+	out.Dependencies = slices.Clone(closure.Dependencies)
+	out.Skipped = slices.Clone(closure.Skipped)
 	var taken []Instance
 	for _, in := range native {
 		i := slices.IndexFunc(out.Dependencies, func(d appreach.Dependency) bool { return d.Purl == in.Purl })

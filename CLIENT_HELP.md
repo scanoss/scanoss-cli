@@ -1001,6 +1001,16 @@ Every other version is listed as not analyzed (`version_conflict`, with the mani
 in `skipped[].manifest`), and is `unknown` for each advisory whose affected range holds it. Maven `pom.xml` and Gradle files are flat-parsed (declared, no
 transitive closure) unless a `gradle.lockfile` exists.
 
+When a single complete npm lockfile resolves a caller to a different version than a call
+chain shows, the table and VEX `analysis.detail` warn about the mismatch. They show the shortest
+remaining chain, or none if every reported chain conflicts. This does not prove that the nested
+copy is reachable or that the analyzed copy is safe. Ambiguous bindings are not flagged.
+
+JSON keeps the original chains. Each entry in `npm_copy_mismatches` identifies the advisory and
+the conflicting hop (`from`, `to`, `locked_version`). Its zero-based indices point to
+`verdicts[verdict_index].call_chains[chain_index]`. The verdict, VEX state and `--fail-on` do not
+change.
+
 Where the dependency source comes from (nothing is downloaded or run):
 
 | Ecosystem | Source |

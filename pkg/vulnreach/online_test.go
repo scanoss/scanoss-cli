@@ -502,3 +502,24 @@ func TestAnalyzeOnlineNoOfflineFallbackStaleGraph(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlineNPMCopyMismatch(t *testing.T) {
+	closure := fixtureClosure(t, "testdata/closure/npm-nested")
+	v := engine.AdvisoryVerdict{Purl: "pkg:npm/qs", Version: "2.4.2", Advisory: "GHSA-test", Verdict: engine.Conditional, Reason: engine.ReasonConditionsNotMet,
+		Targets:    []engine.TargetStatus{{Role: engine.RoleTrigger, Reachability: "reachable"}},
+		CallChains: []engine.Chain{{Frames: []engine.Frame{{Component: "pkg:npm/express@4.12.4"}, {Component: "pkg:npm/qs@2.4.2"}}}}}
+	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+		return envelope(engine.InfoReady, readyDependency(req, v.Purl, v))
+	})
+	report, err := AnalyzeOnline(context.Background(), "testdata/closure/npm-nested", closure, Options{}, OnlineOptions{Client: api.client(t), NoOfflineFallback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.NPMCopyMismatches) != 1 || report.NPMCopyMismatches[0].LockedVersion != "2.2.4" || report.Summary[engine.Conditional] != 1 {
+		t.Fatalf("evidence: %+v", report)
+	}
+	table, _, _ := strings.Cut(renderTable(report), "\n\n")
+	if !strings.Contains(table, triggerOnlyNote) || !strings.Contains(table, v.Reason) || strings.Contains(table, "a chain reaches") {
+		t.Errorf("unexpected explanation: %s", table)
+	}
+}

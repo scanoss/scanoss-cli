@@ -89,10 +89,13 @@ func renderVEX(report *Report, project string) (string, error) {
 	var comps []cdx.Component
 	var vulns []cdx.Vulnerability
 	seen := map[string]bool{}
-	for _, v := range report.Verdicts {
+	for v, note := range report.displayVerdicts() {
 		analysis, ok := vexAnalysis(v)
 		if !ok {
 			continue
+		}
+		if note != "" {
+			analysis.Detail += " (" + note + ")"
 		}
 		ref := v.Purl + "@" + v.Version
 		if !seen[ref] {

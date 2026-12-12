@@ -250,7 +250,7 @@ func completeNode(root string, closure Closure) Closure {
 	if len(installed.Dependencies) == 0 {
 		return closure
 	}
-	var out Closure
+	out := Closure{npmCopies: installed.npmCopies}
 	for _, d := range closure.Dependencies {
 		if !isNpm(d.Purl) {
 			out.Dependencies = append(out.Dependencies, d)
