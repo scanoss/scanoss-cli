@@ -374,10 +374,10 @@ func fingerprintAll(id string, data []byte) ([]*Artifact, bool) {
 }
 
 // Fingerprint reduces the bytes of one file to an Artifact. ok is false when data is not an ELF,
-// PE, Mach-O, JAR/WAR/EAR or Electron ASAR file. A file whose code cannot be signed (not x86-64
-// ELF, or without unwind tables, as Go binaries) still yields its string and table hashes and its
-// local metadata claims (Go build info, Cargo registry paths, PyInstaller metadata, Maven POM
-// properties, or npm package.json).
+// PE, Mach-O, JAR/WAR/EAR or Electron ASAR file. A file whose code cannot be signed (unsupported
+// architecture, or lacking unwind/function-start tables, as Go binaries) still yields its string
+// and table hashes and its local metadata claims (Go build info, Cargo registry paths, PyInstaller
+// metadata, Maven POM properties, or npm package.json).
 func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
 	if isJarExt(id) && isZipMagic(data) {
 		claims, ok := jarMetadata(id, data)
@@ -403,26 +403,25 @@ func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
 			return nil, false
 		}
 		defer func() { _ = f.Close() }()
-		if fns, err := codesig.Fingerprint(bytes.NewReader(data)); err != nil {
-			slog.Debug("no code signatures", "path", id, "error", err)
-		} else {
-			hashes := make([]uint64, 0, len(fns))
-			for _, fn := range fns {
-				hashes = append(hashes, fn.Exact)
-			}
-			a.Codesig = hexSet(hashes)
-		}
 		strs = elfx.Strings(f, literals.MinLen)
 		tables = literals.BinaryTableKeys(f)
 	} else {
-		kind, secs, err := binfile.Sections(data)
+		_, secs, err := binfile.Sections(data)
 		if err != nil {
 			slog.Debug("not a readable PE or Mach-O file", "path", id, "error", err)
 			return nil, false
 		}
-		slog.Debug("no code signatures for this format", "path", id, "format", string(kind))
 		strs = binfile.Strings(secs)
 		tables = binfile.TableKeys(secs)
+	}
+	if fns, err := codesig.Fingerprint(bytes.NewReader(data)); err != nil {
+		slog.Debug("no code signatures", "path", id, "error", err)
+	} else {
+		hashes := make([]uint64, 0, len(fns))
+		for _, fn := range fns {
+			hashes = append(hashes, fn.Exact)
+		}
+		a.Codesig = hexSet(hashes)
 	}
 	hashes := make([]uint64, 0, len(strs))
 	for _, s := range strs {

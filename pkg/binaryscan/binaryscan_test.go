@@ -139,9 +139,8 @@ func TestFingerprintHashes(t *testing.T) {
 	}
 }
 
-// PE and Mach-O files (thin or universal) give string, table and version-string hashes, no code
-// signatures, and the strings equal those the same bytes give in an ELF: the extraction is the
-// ELF one.
+// PE and Mach-O files (thin or universal) give code signatures (x86-64/arm64), string, table and
+// version-string hashes, and the strings equal those the same bytes give in an ELF.
 func TestFingerprintPEAndMachO(t *testing.T) {
 	for _, c := range []struct{ goos, goarch string }{{"windows", "amd64"}, {"darwin", "arm64"}, {"darwin", "amd64"}} {
 		t.Run(c.goos+"-"+c.goarch, func(t *testing.T) {
@@ -149,13 +148,13 @@ func TestFingerprintPEAndMachO(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s/%s fixture not fingerprinted", c.goos, c.goarch)
 			}
-			if len(a.Codesig) != 0 {
-				t.Errorf("codesig = %d hashes, want none for %s", len(a.Codesig), c.goos)
+			if len(a.Codesig) == 0 {
+				t.Errorf("codesig = 0 hashes, want function signatures for %s/%s", c.goos, c.goarch)
 			}
 			if len(a.Strings) == 0 || len(a.Tables) == 0 {
 				t.Fatalf("strings=%d tables=%d, want both", len(a.Strings), len(a.Tables))
 			}
-			for _, h := range append(append([]string{}, a.Strings...), a.Tables...) {
+			for _, h := range append(append(append([]string{}, a.Codesig...), a.Strings...), a.Tables...) {
 				if !hex16.MatchString(h) {
 					t.Fatalf("hash %q is not 16 lowercase hex digits", h)
 				}

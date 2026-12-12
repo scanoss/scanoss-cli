@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `binary scan` now adopts `binscan v0.2.5`, generating code signatures for ELF AArch64,
+  Windows PE x86-64 (`.pdata`), and macOS Mach-O x86-64/arm64 (`LC_FUNCTION_STARTS`) in
+  addition to ELF x86-64, with zero-allocation table window hashing.
 - `binary scan` now extracts exact local package metadata from Rust binaries (Cargo registry
   paths), Java archives (`.jar`, `.war`, `.ear`, including nested JARs via Maven
   `pom.properties`), Electron `.asar` archives (`node_modules/*/package.json`), and
