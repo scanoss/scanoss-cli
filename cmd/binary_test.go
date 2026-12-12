@@ -313,6 +313,12 @@ func echoNoMatches(w http.ResponseWriter, req binaryscan.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
+func TestBinaryCmdHiddenUntilGA(t *testing.T) {
+	if !binaryCmd.Hidden {
+		t.Fatalf("binaryCmd.Hidden = false, want true while binary scanning is experimental")
+	}
+}
+
 func TestBinaryScanCryptoReachability(t *testing.T) {
 	input := filepath.Join("..", "pkg", "binaryscan", "testdata", "tiny")
 	rootCmd.SetOut(io.Discard)

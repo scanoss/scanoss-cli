@@ -605,6 +605,9 @@ Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP confi
 
 ## Binary scan (`binary scan`)
 
+> **Experimental:** `binary` is currently hidden from `scanoss-cli --help` while binary scanning is
+> validated in UAT. It can still be invoked directly as `scanoss-cli binary scan ...`.
+
 Identify the open source components inside compiled binaries and packaged archives. `binary scan`
 reads ELF, Windows PE (`.exe`, `.dll`), macOS Mach-O (including universal), Java archives
 (`.jar`, `.war`, `.ear`, including nested JARs), Electron `.asar` archives, and PyInstaller

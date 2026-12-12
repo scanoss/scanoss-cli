@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Hide the experimental `binary` command (`Hidden: true`) from `scanoss-cli --help` until binary
+  scanning is generally available in production; `scanoss-cli binary scan` remains invokable
+  directly for UAT and testing.
+
 ### Added
 
 - `binary scan` now adopts `binscan v0.2.5`, generating code signatures for ELF AArch64,
