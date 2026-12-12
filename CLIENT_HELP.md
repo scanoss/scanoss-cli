@@ -685,6 +685,10 @@ What is sent for each ELF, PE or Mach-O file (hash versions `codesig-1` and `bin
 | `tables` | Hashes of windows over its constant tables. |
 | `version_strings` | A literal followed by a version number, as the binary prints it ("OpenSSL " then `3.0.13`): the hash of the literal and the number, `{"hash": "<16 hex>", "version": "3.0.13"}`. The API keeps the ones it indexes as candidate versions. |
 
+For a standalone banner such as `SSH-2.0-libssh2_1.11.1`, the CLI hashes the entire
+`SSH-2.0-libssh2_` prefix and sends `1.11.1` as the candidate library version.
+The `2.0` is the SSH protocol version, not the library version.
+
 Binaries whose code cannot be signed (other architectures, Go binaries, which carry no
 unwind tables, and every PE and Mach-O file, whose code is not signed yet) still contribute their
 strings and tables. ELF strings come from allocated, non-executable `SHT_PROGBITS` sections
