@@ -171,24 +171,24 @@ func TestFingerprintPEAndMachO(t *testing.T) {
 func TestFingerprintMachOZeroPadInvariance(t *testing.T) {
 	// 18 x86-64 instructions ending in ret (above codesig's minInsns threshold).
 	body := []byte{
-		0x55,                   // push rbp
-		0x48, 0x89, 0xe5,       // mov rbp, rsp
-		0x48, 0x31, 0xf7,       // xor rdi, rsi
-		0x48, 0x01, 0xf7,       // add rdi, rsi
+		0x55,             // push rbp
+		0x48, 0x89, 0xe5, // mov rbp, rsp
+		0x48, 0x31, 0xf7, // xor rdi, rsi
+		0x48, 0x01, 0xf7, // add rdi, rsi
 		0x48, 0xc1, 0xef, 0x03, // shr rdi, 3
-		0x48, 0x31, 0xf7,       // xor rdi, rsi
-		0x48, 0x01, 0xf7,       // add rdi, rsi
+		0x48, 0x31, 0xf7, // xor rdi, rsi
+		0x48, 0x01, 0xf7, // add rdi, rsi
 		0x48, 0xc1, 0xe7, 0x05, // shl rdi, 5
-		0x48, 0x31, 0xf7,       // xor rdi, rsi
-		0x48, 0x01, 0xf7,       // add rdi, rsi
+		0x48, 0x31, 0xf7, // xor rdi, rsi
+		0x48, 0x01, 0xf7, // add rdi, rsi
 		0x48, 0xc1, 0xef, 0x07, // shr rdi, 7
-		0x48, 0x31, 0xf7,       // xor rdi, rsi
-		0x48, 0x01, 0xf7,       // add rdi, rsi
-		0x48, 0x89, 0xf8,       // mov rax, rdi
-		0x48, 0x31, 0xf0,       // xor rax, rsi
-		0x48, 0x01, 0xf0,       // add rax, rsi
-		0x5d,                   // pop rbp
-		0xc3,                   // ret
+		0x48, 0x31, 0xf7, // xor rdi, rsi
+		0x48, 0x01, 0xf7, // add rdi, rsi
+		0x48, 0x89, 0xf8, // mov rax, rdi
+		0x48, 0x31, 0xf0, // xor rax, rsi
+		0x48, 0x01, 0xf0, // add rax, rsi
+		0x5d, // pop rbp
+		0xc3, // ret
 	}
 	buildMachO := func(code []byte) []byte {
 		const (
@@ -212,23 +212,23 @@ func TestFingerprintMachOZeroPadInvariance(t *testing.T) {
 		le.PutUint32(buf[off:], uint32(macho.LoadCmdSegment64))
 		le.PutUint32(buf[off+4:], segCmdSize)
 		copy(buf[off+8:], "__TEXT")
-		le.PutUint64(buf[off+24:], 0x100000000)         // vmaddr
-		le.PutUint64(buf[off+32:], uint64(fnOff))       // vmsize
-		le.PutUint64(buf[off+40:], 0)                   // fileoff
-		le.PutUint64(buf[off+48:], uint64(fnOff))       // filesize
-		le.PutUint32(buf[off+56:], 7)                   // maxprot
-		le.PutUint32(buf[off+60:], 5)                   // initprot
-		le.PutUint32(buf[off+64:], 1)                   // nsects
+		le.PutUint64(buf[off+24:], 0x100000000)   // vmaddr
+		le.PutUint64(buf[off+32:], uint64(fnOff)) // vmsize
+		le.PutUint64(buf[off+40:], 0)             // fileoff
+		le.PutUint64(buf[off+48:], uint64(fnOff)) // filesize
+		le.PutUint32(buf[off+56:], 7)             // maxprot
+		le.PutUint32(buf[off+60:], 5)             // initprot
+		le.PutUint32(buf[off+64:], 1)             // nsects
 		sec := off + 72
 		copy(buf[sec:], "__text")
 		copy(buf[sec+16:], "__TEXT")
-		le.PutUint64(buf[sec+32:], textAddr)            // addr
-		le.PutUint64(buf[sec+40:], uint64(len(code)))   // size
-		le.PutUint32(buf[sec+48:], textOff)             // offset
+		le.PutUint64(buf[sec+32:], textAddr)          // addr
+		le.PutUint64(buf[sec+40:], uint64(len(code))) // size
+		le.PutUint32(buf[sec+48:], textOff)           // offset
 		fc := off + segCmdSize
-		le.PutUint32(buf[fc:], 0x26)                    // LC_FUNCTION_STARTS
+		le.PutUint32(buf[fc:], 0x26) // LC_FUNCTION_STARTS
 		le.PutUint32(buf[fc+4:], fnCmdSize)
-		le.PutUint32(buf[fc+8:], uint32(fnOff))         // dataoff
+		le.PutUint32(buf[fc+8:], uint32(fnOff))          // dataoff
 		le.PutUint32(buf[fc+12:], uint32(len(fnStarts))) // datasize
 		copy(buf[textOff:], code)
 		copy(buf[fnOff:], fnStarts)
