@@ -83,7 +83,14 @@ func goBinary(t *testing.T, goos, goarch string) []byte {
 		t.Skipf("cannot build the Go fixture: %v", err)
 	}
 	dir := t.TempDir()
-	src := "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"a fixture string long enough to be hashed\") }\n"
+	src := `package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("a fixture string long enough to be hashed\x00Example Lib 1.1.1w\x00Example OID 1.2.3.4.5.6\x00")
+}
+`
 	_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600)
 	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/fixture\n\ngo 1.22\n"), 0o600)
 	out := filepath.Join(dir, "fixture")
@@ -785,6 +792,18 @@ func TestVersionStringsFromTheSameStringSet(t *testing.T) {
 	}
 	if err := json.Unmarshal(raw, &back); err != nil || len(back.Artifacts[0].VersionStrings) != len(want) {
 		t.Fatalf("request version_strings: %v %s", err, raw[:200])
+	}
+	sent := map[string]string{}
+	for _, hint := range back.Artifacts[0].VersionStrings {
+		sent[hint["hash"]] = hint["version"]
+	}
+	if v := sent[fmt.Sprintf("%016x", literals.Hash("Example Lib "))]; v != "1.1.1w" {
+		t.Errorf("sent version %q, want the full letter release 1.1.1w", v)
+	}
+	for _, prefix := range []string{"Example OID ", "Example OID"} {
+		if v, ok := sent[fmt.Sprintf("%016x", literals.Hash(prefix))]; ok {
+			t.Errorf("sent an OID as a version: %q", v)
+		}
 	}
 	if got, want := a.hashCount(), len(a.Codesig)+len(a.Strings)+len(a.Tables)+len(a.VersionStrings); got != want {
 		t.Fatalf("hashCount = %d, want %d", got, want)
