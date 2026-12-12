@@ -79,9 +79,11 @@ func (r *CryptoReport) Incomplete() bool {
 var numericWildcard = regexp.MustCompile(`^[vV]?([0-9]+|[xX])(\.([0-9]+|[xX])){0,2}$`)
 
 func validExactVersion(v string) bool {
-	return v != "" && !strings.ContainsAny(v, "<>^~,*|![]()=&") &&
-		strings.IndexFunc(v, unicode.IsSpace) < 0 && strings.IndexFunc(v, unicode.IsControl) < 0 &&
-		!(strings.ContainsAny(v, "xX") && numericWildcard.MatchString(v))
+	if v == "" || strings.ContainsAny(v, "<>^~,*|![]()=&") ||
+		strings.IndexFunc(v, unicode.IsSpace) >= 0 || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		return false
+	}
+	return !strings.ContainsAny(v, "xX") || !numericWildcard.MatchString(v)
 }
 
 func eligible(c Component) bool {

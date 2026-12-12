@@ -322,7 +322,9 @@ func pyinstallerExtract(data []byte, includeBinaries bool) ([]features.Claim, []
 		case 'x':
 			base := path.Base(name)
 			dir := path.Base(path.Dir(name))
-			if !((base == "METADATA" && strings.HasSuffix(dir, ".dist-info")) || (base == "PKG-INFO" && strings.HasSuffix(dir, ".egg-info"))) {
+			isDistMeta := base == "METADATA" && strings.HasSuffix(dir, ".dist-info")
+			isEggMeta := base == "PKG-INFO" && strings.HasSuffix(dir, ".egg-info")
+			if !isDistMeta && !isEggMeta {
 				continue
 			}
 			body, err := pyiInflate(data[start+pos:start+pos+dlen], cflag, maxMetadataBytes)
