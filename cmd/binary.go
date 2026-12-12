@@ -56,11 +56,11 @@ var binaryScanCmd = &cobra.Command{
 	Short: "Identify the components in ELF, PE and Mach-O binaries",
 	Long: `The binary scan command identifies the open source components inside ELF, Windows PE and macOS Mach-O binaries.
 
-The input is an ELF, PE or Mach-O file, a directory (searched recursively), a container image tarball
+The input is an ELF, PE, Mach-O, .jar/.war/.ear or .asar file, a directory (searched recursively), a container image tarball
 (a .tar written by 'docker save'), or a container image reference pulled from its registry
 (nginx:1.27, ghcr.io/owner/image:tag, docker://nginx:latest, oci://registry/repo@sha256:...).
 Of an image, the layers are applied and the files of the final filesystem are scanned. Files
-that are not ELF, PE or Mach-O are skipped.
+that are not a supported binary or archive format are skipped.
 
 An existing local path always wins. An argument is pulled only when no file or directory has
 that name and it is plainly an image: a docker:// or oci:// prefix, or a tag or digest. Any
@@ -74,13 +74,18 @@ Each file is reduced on this machine to hashes: code signatures of its functions
 only), hashes of its strings and of its constant tables (PE and Mach-O are read from their data
 sections with the same rules as ELF). The SCANOSS API receives a temporary ID per file,
 the hashes and any candidate version tokens in plain text (for example 3.0.13) paired
-with hashes of their prefixes. File paths and binary files stay local. The CLI
-reads Go build info locally and reports it as metadata.
+with hashes of their prefixes. File paths and binary files stay local. The CLI also reads
+local package metadata from Go build info, Rust Cargo registry paths, Java archives
+(.jar/.war/.ear, including nested JARs via Maven pom.properties), Electron .asar archives
+(node_modules package.json), and PyInstaller bundles (dist-info/egg-info metadata and
+embedded native libraries).
 
-With --crypto-reachability (JSON only), also send each distinct confirmed component PURL
-and exact version to the configured API. The report includes crypto findings and paths from
-the component through its mined dependencies, not proof the binary invokes them.
-Incomplete lookups produce a report and a nonzero exit; skipped detections are counted.
+With --crypto-reachability (JSON only), also send each distinct confirmed native component
+PURL and exact version returned by the API to request component-level crypto traces through
+mined dependencies (not proof the binary invokes them). Pass --include-metadata-crypto as
+well to explicitly opt into sending exact local metadata PURLs (Go build info, Cargo, Maven,
+PyPI, npm), which may include private module names or internal hostnames. Incomplete lookups
+produce a report and a nonzero exit; skipped detections are counted.
 
 Formats:
   json       components the API identified and the local metadata, per file (default)
@@ -115,7 +120,8 @@ func init() {
 	addAPIFlags(binaryCmd)
 	fs := binaryScanCmd.Flags()
 	fs.StringP("format", "f", binaryscan.FormatJSON, "Result output format: json, cyclonedx")
-	fs.Bool("crypto-reachability", false, "Request transitive crypto traces for exact component versions (JSON only)")
+	fs.Bool("crypto-reachability", false, "Request transitive crypto traces for exact native component versions (JSON only)")
+	fs.Bool("include-metadata-crypto", false, "Also send exact local metadata PURLs (Go, Cargo, Maven, PyPI, npm) with --crypto-reachability")
 	fs.Int("batch-size", binaryscan.DefaultBatchSize, "Most files identified in one API request")
 	fs.String("platform", binaryscan.DefaultPlatform, "Platform pulled from a multi-platform image reference (os/arch[/variant])")
 }
@@ -126,6 +132,10 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 		return usageError(cmd, "unsupported --format %q for binary scan (want json or cyclonedx)", format)
 	}
 	crypto, _ := cmd.Flags().GetBool("crypto-reachability")
+	includeMetaCrypto, _ := cmd.Flags().GetBool("include-metadata-crypto")
+	if includeMetaCrypto && !crypto {
+		return usageError(cmd, "--include-metadata-crypto requires --crypto-reachability")
+	}
 	if crypto && format != binaryscan.FormatJSON {
 		return usageError(cmd, "--crypto-reachability requires --format json")
 	}
@@ -162,7 +172,7 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if crypto {
-		if err := client.EnrichCrypto(ctx, report); err != nil {
+		if err := client.EnrichCryptoWithOptions(ctx, report, binaryscan.CryptoOptions{IncludeMetadata: includeMetaCrypto}); err != nil {
 			return err
 		}
 		cr := report.CryptoReachability

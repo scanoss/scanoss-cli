@@ -36,6 +36,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -137,9 +138,14 @@ func TestBinaryScanImageReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DOCKER_CONFIG", t.TempDir())
-	var registryKeys []string
+	var (
+		regMu        sync.Mutex
+		registryKeys []string
+	)
 	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		regMu.Lock()
 		registryKeys = append(registryKeys, r.Header.Get("x-api-key")+r.Header.Get("x-session")+r.Header.Get("Authorization"))
+		regMu.Unlock()
 		registryHandler.ServeHTTP(w, r)
 	}))
 	defer reg.Close()

@@ -37,9 +37,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/scanoss/binscan/binfile"
 	"github.com/scanoss/binscan/codesig"
@@ -52,6 +54,12 @@ import (
 
 // maxFileBytes is the largest file read into memory. Bigger files are skipped with a warning.
 const maxFileBytes = 1 << 30
+
+// largeFileThreshold serializes fingerprinting of files above this size so concurrent workers
+// do not hold multiple huge binaries in memory simultaneously.
+const largeFileThreshold = 64 << 20
+
+var largeFileMu sync.Mutex
 
 // Artifact holds the fingerprints and local identity claims of one ELF, PE or Mach-O file.
 type Artifact struct {
@@ -153,7 +161,24 @@ func Collect(input string) (*Collection, error) {
 	return c, nil
 }
 
+func collectWorkers() int {
+	n := runtime.GOMAXPROCS(0)
+	if n < 1 {
+		return 1
+	}
+	if n > 4 {
+		return 4
+	}
+	return n
+}
+
+type pendingFile struct {
+	path string
+	id   string
+}
+
 func (c *Collection) walkDir(root string) error {
+	var files []pendingFile
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			slog.Warn("cannot read", "path", path, "error", err)
@@ -171,40 +196,87 @@ func (c *Collection) walkDir(root string) error {
 		if err != nil {
 			rel = path
 		}
-		c.addFile(path, filepath.ToSlash(rel))
+		files = append(files, pendingFile{path: path, id: filepath.ToSlash(rel)})
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("binaryscan: walk %s: %w", root, err)
 	}
+	if len(files) <= 1 {
+		for _, pf := range files {
+			c.addFile(pf.path, pf.id)
+		}
+		return nil
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	jobs := make(chan pendingFile)
+	workers := min(collectWorkers(), len(files))
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for pf := range jobs {
+				arts, ok := fingerprintFile(pf.path, pf.id)
+				mu.Lock()
+				if !ok {
+					c.Skipped++
+				} else {
+					c.Artifacts = append(c.Artifacts, arts...)
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, pf := range files {
+		jobs <- pf
+	}
+	close(jobs)
+	wg.Wait()
 	return nil
 }
 
-func (c *Collection) addFile(path, id string) {
+func fingerprintFile(path, id string) ([]*Artifact, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		slog.Warn("cannot read", "path", path, "error", err)
-		c.Skipped++
-		return
+		return nil, false
 	}
-	defer func() { _ = f.Close() }()
 	var magic [4]byte
-	if _, err := io.ReadFull(f, magic[:]); err != nil || !binaryMagic(magic[:]) {
-		c.Skipped++
-		return
+	_, err = io.ReadFull(f, magic[:])
+	if err != nil || !supportedMagic(id, magic[:]) {
+		_ = f.Close()
+		return nil, false
 	}
-	if st, err := f.Stat(); err == nil && st.Size() > maxFileBytes {
-		slog.Warn("file too large, skipped", "path", path, "bytes", st.Size())
-		c.Skipped++
-		return
+	var fileSize int64
+	if st, err := f.Stat(); err == nil {
+		if st.Size() > maxFileBytes {
+			_ = f.Close()
+			slog.Warn("file too large, skipped", "path", path, "bytes", st.Size())
+			return nil, false
+		}
+		fileSize = st.Size()
+	}
+	_ = f.Close()
+	if fileSize > largeFileThreshold {
+		largeFileMu.Lock()
+		defer largeFileMu.Unlock()
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		slog.Warn("cannot read", "path", path, "error", err)
+		return nil, false
+	}
+	return fingerprintAll(id, data)
+}
+
+func (c *Collection) addFile(path, id string) {
+	arts, ok := fingerprintFile(path, id)
+	if !ok {
 		c.Skipped++
 		return
 	}
-	c.add(id, data)
+	c.Artifacts = append(c.Artifacts, arts...)
 }
 
 func (c *Collection) readImage(tarball string) error {
@@ -218,9 +290,38 @@ func (c *Collection) readImage(tarball string) error {
 
 // addImage fingerprints the files of the image's final filesystem.
 func (c *Collection) addImage(img *container.Image) {
-	for _, p := range img.Paths() {
-		c.add(strings.TrimPrefix(p, "/"), img.Files[p].Data)
+	paths := img.Paths()
+	if len(paths) <= 1 {
+		for _, p := range paths {
+			c.add(strings.TrimPrefix(p, "/"), img.Files[p].Data)
+		}
+		return
 	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	jobs := make(chan string)
+	workers := min(collectWorkers(), len(paths))
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for p := range jobs {
+				arts, ok := fingerprintAll(strings.TrimPrefix(p, "/"), img.Files[p].Data)
+				mu.Lock()
+				if !ok {
+					c.Skipped++
+				} else {
+					c.Artifacts = append(c.Artifacts, arts...)
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, p := range paths {
+		jobs <- p
+	}
+	close(jobs)
+	wg.Wait()
 }
 
 // binaryMagic reports whether the first four bytes of a file start an ELF, PE (the DOS stub's
@@ -233,24 +334,65 @@ func binaryMagic(m []byte) bool {
 	return len(m) >= 2 && m[0] == 'M' && m[1] == 'Z'
 }
 
-// add fingerprints data under id, or counts it as skipped when it is not an ELF, PE or Mach-O
-// file.
+func supportedMagic(id string, m []byte) bool {
+	if binaryMagic(m) {
+		return true
+	}
+	if isJarExt(id) && isZipMagic(m) {
+		return true
+	}
+	if isAsarExt(id) && isAsarMagic(m) {
+		return true
+	}
+	return false
+}
+
+// add fingerprints data under id, or counts it as skipped when it is not a supported artifact.
 func (c *Collection) add(id string, data []byte) {
-	a, ok := Fingerprint(id, data)
+	arts, ok := fingerprintAll(id, data)
 	if !ok {
 		c.Skipped++
 		return
 	}
-	c.Artifacts = append(c.Artifacts, a)
+	c.Artifacts = append(c.Artifacts, arts...)
+}
+
+func fingerprintAll(id string, data []byte) ([]*Artifact, bool) {
+	a, ok := Fingerprint(id, data)
+	if !ok {
+		return nil, false
+	}
+	out := []*Artifact{a}
+	if !isJarExt(id) && !isAsarExt(id) {
+		pyinstallerExtract(data, func(name string, body []byte) {
+			if ea, ok := Fingerprint(id+"!"+name, body); ok {
+				out = append(out, ea)
+			}
+		})
+	}
+	return out, true
 }
 
 // Fingerprint reduces the bytes of one file to an Artifact. ok is false when data is not an ELF,
-// PE or Mach-O file. A file whose code cannot be signed (not x86-64 ELF, or without unwind
-// tables, as Go binaries) still yields its string and table hashes and its metadata claims.
-// PE and Mach-O files (a universal one gives the union of its slices) are hashed on their data
-// sections with the same rules as an ELF's, so the same library built for another operating
-// system carries the same string hashes; their code is not signed.
+// PE, Mach-O, JAR/WAR/EAR or Electron ASAR file. A file whose code cannot be signed (not x86-64
+// ELF, or without unwind tables, as Go binaries) still yields its string and table hashes and its
+// local metadata claims (Go build info, Cargo registry paths, PyInstaller metadata, Maven POM
+// properties, or npm package.json).
 func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
+	if isJarExt(id) && isZipMagic(data) {
+		claims, ok := jarMetadata(id, data)
+		if !ok {
+			return nil, false
+		}
+		return &Artifact{ID: id, Metadata: claims}, true
+	}
+	if isAsarExt(id) && isAsarMagic(data) {
+		claims, ok := asarMetadata(data)
+		if !ok {
+			return nil, false
+		}
+		return &Artifact{ID: id, Metadata: claims}, true
+	}
 	var strs []string
 	var tables []uint64
 	a = &Artifact{ID: id}
@@ -290,7 +432,13 @@ func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
 	a.VersionStrings = versionStrings(strs)
 	a.Tables = hexSet(tables)
 	if claims, _, isGo := gobin.Info(bytes.NewReader(data)); isGo {
-		a.Metadata = claims
+		a.Metadata = append(a.Metadata, claims...)
+	}
+	if claims := rustMetadata(strs); len(claims) > 0 {
+		a.Metadata = append(a.Metadata, claims...)
+	}
+	if claims := pyinstallerExtract(data, nil); len(claims) > 0 {
+		a.Metadata = append(a.Metadata, claims...)
 	}
 	a.truncate(maxArtifactHashes)
 	return a, true

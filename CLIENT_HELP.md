@@ -605,12 +605,17 @@ Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP confi
 
 ## Binary scan (`binary scan`)
 
-Identify the open source components inside compiled binaries. `binary scan` reads ELF, Windows PE
-(`.exe`, `.dll`) and macOS Mach-O (including universal) files on
-this machine and asks the SCANOSS API to identify their components. Each identification request includes fresh
-opaque file IDs, hash versions, hashes and **candidate version tokens in plain text**. These
-tokens can include dotted numbers that are not actual versions. The prefix of each token is
-hashed. File paths and binaries stay local. Reports include paths, so review them before sharing.
+Identify the open source components inside compiled binaries and packaged archives. `binary scan`
+reads ELF, Windows PE (`.exe`, `.dll`), macOS Mach-O (including universal), Java archives
+(`.jar`, `.war`, `.ear`, including nested JARs), Electron `.asar` archives, and PyInstaller
+executables on this machine, extracts local metadata (Go build info, Cargo registry paths, Maven
+`pom.properties`, Python `dist-info`/`egg-info` metadata, npm `package.json`, and embedded
+PyInstaller native libraries), and asks the SCANOSS API to identify compiled native components.
+Each identification request includes fresh opaque file IDs, hash versions, hashes and **candidate
+version tokens in plain text**. These tokens can include dotted numbers that are not actual
+versions. The prefix of each token is hashed. File paths, binaries and local metadata stay local
+(except exact PURL and version pairs sent when `--crypto-reachability --include-metadata-crypto` is enabled). Reports
+include paths, so review them before sharing.
 
 ```bash
 # One executable
@@ -632,9 +637,9 @@ scanoss-cli binary scan docker://nginx:latest --api-key "$SCANOSS_API_KEY" --pla
 scanoss-cli binary scan nginx@sha256:<digest> --api-key "$SCANOSS_API_KEY"
 ```
 
-The input is an ELF, PE or Mach-O file, a directory, a container image tarball (`.tar`, as `docker save`
+The input is an ELF, PE, Mach-O, `.jar`/`.war`/`.ear` or `.asar` file, a directory, a container image tarball (`.tar`, as `docker save`
 writes it) or a container image reference. Of an image, the layers are applied in order
-(whiteouts included) and the files of the final filesystem are scanned. Files that are not ELF, PE or Mach-O
+(whiteouts included) and the files of the final filesystem are scanned. Files that are not a supported binary or archive format
 are skipped (the count is logged and kept in the JSON as `skipped_files`). Symbolic links and
 `.git` directories are not followed.
 
@@ -710,20 +715,25 @@ sorted order so the cut is the same on every run. Tables are the first to go: st
 component on their own. A warning is printed, the JSON entry has `"truncated": true`,
 and the CycloneDX occurrence of that file carries `truncated` in its `additionalContext`.
 
-What a binary states about itself is read locally, with no request, and reported as `metadata`:
-today the Go toolchain and the modules of a Go build info (`go-buildinfo`).
+What an artifact states about itself is read locally, with no request, and reported as
+`metadata`: Go build info (`go-buildinfo`), Rust Cargo registry paths (`cargo-registry-path`),
+Java Maven `pom.properties` (`maven-pom-properties`), Electron ASAR `node_modules/*/package.json`
+(`npm-package-json`), and PyInstaller `dist-info`/`egg-info` metadata (`python-metadata`) plus
+interpreter minor version (`pyinstaller-cookie`). Embedded native binaries inside a PyInstaller
+executable are fingerprinted as additional artifacts named `<file>!<entry>`.
 
 Flags (besides the [API flags](#authentication--endpoints)):
 
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `-f, --format` | `json` | `json` or `cyclonedx` |
-| `--crypto-reachability` | off | Request crypto findings, including transitive paths, for confirmed versions (JSON only) |
+| `--crypto-reachability` | off | Request crypto findings, including transitive paths, for confirmed native versions (JSON only) |
+| `--include-metadata-crypto` | off | Also send exact local metadata PURLs (Go, Cargo, Maven, PyPI, npm) with `--crypto-reachability` |
 | `--batch-size` | `20` | Most files identified in one API request |
 | `--platform` | `linux/amd64` | Platform (`os/arch[/variant]`) pulled from a multi-platform image reference |
 | `-o, --output` | stdout | Output file |
 
-JSON output, one entry per ELF, PE or Mach-O file:
+JSON output, one entry per ELF, PE, Mach-O, JAR/WAR/EAR, ASAR or embedded PyInstaller binary (`<file>!<entry>`):
 
 ```json
 {
@@ -771,9 +781,12 @@ only when all occurrences agree on that property.
 
 ### Crypto reachability for binary components
 
-With `--crypto-reachability`, the CLI also sends each distinct **component PURL and literal
-version** to the configured API's `POST /v3/cryptography/reachability/component`, one request
-per release, with trace options. No local paths, file contents or Go build metadata are sent.
+With `--crypto-reachability`, the CLI also sends each distinct **native component PURL and
+literal version** returned by the API to `POST /v3/cryptography/reachability/component`, one
+request per release, with trace options. By default, no local paths, file contents or local
+metadata (Go build info, Cargo, Maven, PyPI, npm) are sent. Passing `--include-metadata-crypto`
+explicitly opts into also sending exact local metadata PURLs and versions (which may include
+private module names or internal hostnames).
 The CLI uses only `confidence: present` detections with one explicit, unambiguous `version`
 from an untruncated artifact. It never picks a version from `versions`. Detections it cannot
 query count toward `crypto_reachability.skipped_detections`. Repeated eligible detections

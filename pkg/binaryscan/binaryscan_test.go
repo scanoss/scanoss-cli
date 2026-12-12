@@ -464,8 +464,9 @@ func TestIdentifyBatchesAndMerges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(api.reqs) != 2 || len(api.reqs[0].Artifacts) != 2 || len(api.reqs[1].Artifacts) != 1 {
-		t.Fatalf("requests = %d, want 2 (batch size 2 over 3 artifacts)", len(api.reqs))
+	if len(api.reqs) != 2 || len(api.reqs[0].Artifacts)+len(api.reqs[1].Artifacts) != 3 ||
+		(len(api.reqs[0].Artifacts) != 2 && len(api.reqs[1].Artifacts) != 2) {
+		t.Fatalf("requests = %d (sizes %d, %d), want 2 batches totaling 3 artifacts", len(api.reqs), len(api.reqs[0].Artifacts), len(api.reqs[1].Artifacts))
 	}
 	if h := api.headers[0]; h.Get("x-api-key") != "k3y" || h.Get("Content-Type") != "application/json" {
 		t.Fatalf("headers = %v", h)
