@@ -280,7 +280,15 @@ func TestEnrichCryptoIncludesExactMetadata(t *testing.T) {
 			},
 		},
 	}}
+	// Default EnrichCrypto keeps local metadata private (0 requests).
 	if err := client.EnrichCrypto(t.Context(), report); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 0 {
+		t.Fatalf("default EnrichCrypto leaked local metadata: %v", seen)
+	}
+	// Explicit opt-in sends exact metadata pins once each and skips non-exact claims.
+	if err := client.EnrichCryptoWithOptions(t.Context(), report, CryptoOptions{IncludeMetadata: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(seen, ","); got != "pkg:maven/io.jsonwebtoken/jjwt-impl@0.12.6,pkg:cargo/age@0.11.1" {

@@ -113,13 +113,25 @@ func eligibleMetadata(m features.Claim) (purl, version string, ok bool) {
 	return p.ToString(), v, true
 }
 
-// EnrichCrypto requests a trace once per confirmed release (from both native API
-// identifications and exact local metadata claims such as Go build info, Cargo
-// registry paths, Maven pom.properties, Python metadata, and npm package.json).
+// CryptoOptions controls which confirmed pins EnrichCryptoWithOptions sends to the API.
+type CryptoOptions struct {
+	// IncludeMetadata opts into sending exact local metadata claims (Go build info,
+	// Cargo registry paths, Maven pom.properties, Python metadata, npm package.json)
+	// in addition to API-identified native components. Disabled by default so private
+	// module names and internal hostnames never leave the machine without explicit consent.
+	IncludeMetadata bool
+}
+
+// EnrichCrypto requests a trace once per confirmed native release returned by the API.
 // Co-presence in a binary is not evidence that one library overrides another's
 // dependencies. A failed lookup does not erase the other results. Cancellation
 // aborts the scan.
 func (c *Client) EnrichCrypto(ctx context.Context, report *Report) error {
+	return c.EnrichCryptoWithOptions(ctx, report, CryptoOptions{})
+}
+
+// EnrichCryptoWithOptions is EnrichCrypto with explicit selection of local metadata claims.
+func (c *Client) EnrichCryptoWithOptions(ctx context.Context, report *Report, opts CryptoOptions) error {
 	out := &CryptoReport{ApplicationReachability: "unknown", Results: []CryptoResult{}}
 	seen := make(map[[2]string]bool)
 	lookup := func(purl, version string) error {
@@ -146,13 +158,15 @@ func (c *Client) EnrichCrypto(ctx context.Context, report *Report) error {
 				return err
 			}
 		}
-		for _, m := range a.Metadata {
-			purl, ver, ok := eligibleMetadata(m)
-			if !ok {
-				continue
-			}
-			if err := lookup(purl, ver); err != nil {
-				return err
+		if opts.IncludeMetadata {
+			for _, m := range a.Metadata {
+				purl, ver, ok := eligibleMetadata(m)
+				if !ok {
+					continue
+				}
+				if err := lookup(purl, ver); err != nil {
+					return err
+				}
 			}
 		}
 	}

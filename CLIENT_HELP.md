@@ -614,7 +614,7 @@ PyInstaller native libraries), and asks the SCANOSS API to identify compiled nat
 Each identification request includes fresh opaque file IDs, hash versions, hashes and **candidate
 version tokens in plain text**. These tokens can include dotted numbers that are not actual
 versions. The prefix of each token is hashed. File paths, binaries and local metadata stay local
-(except exact PURL and version pairs sent when `--crypto-reachability` is enabled). Reports
+(except exact PURL and version pairs sent when `--crypto-reachability --include-metadata-crypto` is enabled). Reports
 include paths, so review them before sharing.
 
 ```bash

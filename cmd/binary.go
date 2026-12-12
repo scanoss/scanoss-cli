@@ -80,11 +80,12 @@ local package metadata from Go build info, Rust Cargo registry paths, Java archi
 (node_modules package.json), and PyInstaller bundles (dist-info/egg-info metadata and
 embedded native libraries).
 
-With --crypto-reachability (JSON only), also send each distinct confirmed component PURL
-and exact version (from native identifications and exact local metadata) to the configured
-API. The report includes crypto findings and paths from the component through its mined
-dependencies, not proof the binary invokes them. Incomplete lookups produce a report and a
-nonzero exit; skipped detections are counted.
+With --crypto-reachability (JSON only), also send each distinct confirmed native component
+PURL and exact version returned by the API to request component-level crypto traces through
+mined dependencies (not proof the binary invokes them). Pass --include-metadata-crypto as
+well to explicitly opt into sending exact local metadata PURLs (Go build info, Cargo, Maven,
+PyPI, npm), which may include private module names or internal hostnames. Incomplete lookups
+produce a report and a nonzero exit; skipped detections are counted.
 
 Formats:
   json       components the API identified and the local metadata, per file (default)
@@ -119,7 +120,8 @@ func init() {
 	addAPIFlags(binaryCmd)
 	fs := binaryScanCmd.Flags()
 	fs.StringP("format", "f", binaryscan.FormatJSON, "Result output format: json, cyclonedx")
-	fs.Bool("crypto-reachability", false, "Request transitive crypto traces for exact component versions (JSON only)")
+	fs.Bool("crypto-reachability", false, "Request transitive crypto traces for exact native component versions (JSON only)")
+	fs.Bool("include-metadata-crypto", false, "Also send exact local metadata PURLs (Go, Cargo, Maven, PyPI, npm) with --crypto-reachability")
 	fs.Int("batch-size", binaryscan.DefaultBatchSize, "Most files identified in one API request")
 	fs.String("platform", binaryscan.DefaultPlatform, "Platform pulled from a multi-platform image reference (os/arch[/variant])")
 }
@@ -130,6 +132,10 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 		return usageError(cmd, "unsupported --format %q for binary scan (want json or cyclonedx)", format)
 	}
 	crypto, _ := cmd.Flags().GetBool("crypto-reachability")
+	includeMetaCrypto, _ := cmd.Flags().GetBool("include-metadata-crypto")
+	if includeMetaCrypto && !crypto {
+		return usageError(cmd, "--include-metadata-crypto requires --crypto-reachability")
+	}
 	if crypto && format != binaryscan.FormatJSON {
 		return usageError(cmd, "--crypto-reachability requires --format json")
 	}
@@ -166,7 +172,7 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if crypto {
-		if err := client.EnrichCrypto(ctx, report); err != nil {
+		if err := client.EnrichCryptoWithOptions(ctx, report, binaryscan.CryptoOptions{IncludeMetadata: includeMetaCrypto}); err != nil {
 			return err
 		}
 		cr := report.CryptoReachability
