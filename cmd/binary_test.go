@@ -106,7 +106,7 @@ func TestBinaryScanCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(run("json")), &report); err != nil {
 		t.Fatal(err)
 	}
-	if key != "test-key" || requests != 1 || report.Skipped != 1 || len(report.Artifacts) != 1 ||
+	if key != "test-key" || requests != 1 || report.CryptoReachability != nil || report.Skipped != 1 || len(report.Artifacts) != 1 ||
 		report.Artifacts[0].Path != "bin/tiny" || len(report.Artifacts[0].Components) != 1 ||
 		report.Artifacts[0].Components[0].PURL != "pkg:github/acme/lib" ||
 		report.Artifacts[0].Components[0].Evidence.VersionFrom != "code" ||
@@ -305,4 +305,91 @@ func echoNoMatches(w http.ResponseWriter, req binaryscan.Request) {
 		resp.Artifacts = append(resp.Artifacts, binaryscan.ResponseArtifact{ID: a.ID})
 	}
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func TestBinaryScanCryptoReachability(t *testing.T) {
+	input := filepath.Join("..", "pkg", "binaryscan", "testdata", "tiny")
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SilenceUsage = true
+	rootCmd.SilenceErrors = true
+	t.Cleanup(func() {
+		_ = binaryScanCmd.Flags().Set("crypto-reachability", "false")
+		_ = binaryScanCmd.Flags().Set("format", "json")
+	})
+	rootCmd.SetArgs([]string{"binary", "scan", "not-a-file", "--format", "cyclonedx", "--crypto-reachability", "--output", ""})
+	if err := rootCmd.Execute(); err == nil || !strings.Contains(err.Error(), "--crypto-reachability requires --format json") {
+		t.Fatalf("want format error before scanning; got %v", err)
+	}
+
+	const p = "pkg:github/example/lib"
+	for _, tc := range []struct {
+		name, confidence, state string
+		partial                 bool
+	}{
+		{"indirect", "present", "ready", false},
+		{"hole", "present", "partial", true},
+		{"candidate", "candidate", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case binaryscan.Endpoint:
+					var req binaryscan.Request
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Artifacts) != 1 {
+						t.Error("unexpected identification payload")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					fmt.Fprintf(w, `{"artifacts":[{"id":%q,"components":[{"purl":%q,"version":"v1","confidence":%q}]}]}`, req.Artifacts[0].ID, p, tc.confidence)
+				case "/v3/cryptography/reachability/component":
+					if tc.state == "" {
+						t.Error("candidate queried")
+					}
+					missing := ""
+					if tc.partial {
+						missing = `"missing_components":[{"purl":"pkg:github/example/hole","version":"2"}],`
+					}
+					fmt.Fprintf(w, `{"info_code":"READY","status":{"status":"SUCCESS"},%s"data":[
+       {"purl":%q,"version":"v1","finding_count":1,"findings":[
+         {"dependency_info":{"purl":"pkg:github/example/leaf","version":"3"},
+          "cryptographic_assets":[{"finding_id":"f","source":"indirect","reachability":"unreachable",
+          "call_chains":[{"path":["leaf"]}]}]}]}]}`, missing, p)
+				default:
+					t.Errorf("unexpected path: %s", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+			out := filepath.Join(t.TempDir(), "results.json")
+			rootCmd.SetArgs([]string{"binary", "scan", input, "--format", "json", "--api-url", srv.URL, "--api-key", "test-key", "--crypto-reachability", "-o", out})
+			var err error
+			stderr := captureStderr(t, func() { err = rootCmd.Execute() })
+			if tc.partial {
+				if err == nil || !strings.Contains(err.Error(), "crypto reachability incomplete") {
+					t.Fatalf("expected partial report error; got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report binaryscan.Report
+			if err := json.Unmarshal(raw, &report); err != nil || len(report.Artifacts) != 1 || report.CryptoReachability == nil {
+				t.Fatalf("bad report: %s", raw)
+			}
+			cr := report.CryptoReachability
+			if tc.state == "" {
+				if cr.SkippedDetections != 1 || len(cr.Results) != 0 || !strings.Contains(stderr, "No eligible crypto lookups") {
+					t.Fatalf("missing skip signal: %+v %s", cr, stderr)
+				}
+				return
+			}
+			if cr.ApplicationReachability != "unknown" || len(cr.Results) != 1 || cr.Results[0].State != tc.state ||
+				!bytes.Contains(cr.Results[0].Component, []byte("unreachable")) || !bytes.Contains(cr.Results[0].Component, []byte("pkg:github/example/leaf")) {
+				t.Fatalf("lost component trace: %s", raw)
+			}
+		})
+	}
 }

@@ -607,7 +607,7 @@ Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP confi
 
 Identify the open source components inside compiled binaries. `binary scan` reads ELF, Windows PE
 (`.exe`, `.dll`) and macOS Mach-O (including universal) files on
-this machine and asks the SCANOSS API to identify their components. Each request includes fresh
+this machine and asks the SCANOSS API to identify their components. Each identification request includes fresh
 opaque file IDs, hash versions, hashes and **candidate version tokens in plain text**. These
 tokens can include dotted numbers that are not actual versions. The prefix of each token is
 hashed. File paths and binaries stay local. Reports include paths, so review them before sharing.
@@ -615,6 +615,9 @@ hashed. File paths and binaries stay local. Reports include paths, so review the
 ```bash
 # One executable
 scanoss-cli binary scan ./bin/server --api-key "$SCANOSS_API_KEY"
+
+# Add component-level crypto traces through mined dependencies (JSON)
+scanoss-cli binary scan ./bin/server --crypto-reachability --api-key "$SCANOSS_API_KEY"
 
 # A directory tree (searched recursively), written to a file
 scanoss-cli binary scan ./firmware-root --api-key "$SCANOSS_API_KEY" --output binaries.json
@@ -715,6 +718,7 @@ Flags (besides the [API flags](#authentication--endpoints)):
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `-f, --format` | `json` | `json` or `cyclonedx` |
+| `--crypto-reachability` | off | Request crypto findings, including transitive paths, for confirmed versions (JSON only) |
 | `--batch-size` | `20` | Most files identified in one API request |
 | `--platform` | `linux/amd64` | Platform (`os/arch[/variant]`) pulled from a multi-platform image reference |
 | `-o, --output` | stdout | Output file |
@@ -764,6 +768,39 @@ or both, plus `truncated` when applicable. A component without a single version 
 in its purl. Component properties (`scanoss:candidate_versions`, `scanoss:confidence`,
 `scanoss:score`, `scanoss:evidence`, `scanoss:version_from` and `scanoss:identified_via`) appear
 only when all occurrences agree on that property.
+
+### Crypto reachability for binary components
+
+With `--crypto-reachability`, the CLI also sends each distinct **component PURL and literal
+version** to the configured API's `POST /v3/cryptography/reachability/component`, one request
+per release, with trace options. No local paths, file contents or Go build metadata are sent.
+The CLI uses only `confidence: present` detections with one explicit, unambiguous `version`
+from an untruncated artifact. It never picks a version from `versions`. Detections it cannot
+query count toward `crypto_reachability.skipped_detections`. Repeated eligible detections
+share one result, matched by `purl` and `version`.
+
+Read `crypto_reachability.results[]` alongside `artifacts[]`. Each result describes the
+identified release and **its mined dependencies**. Another library detected in the binary
+does not override a dependency version. This is not a full dependency list.
+
+- `ready`: the API served that exact PURL and version. `component.finding_count` counts assets,
+  not files. In `component.findings[]`, look for `dependency_info` and assets with
+  `source: indirect` under `cryptographic_assets`. The report retains the API's reachability
+  verdicts, up to three call chains per asset, crypto entry points and supporting calls.
+- `partial`: the exact report is available but `missing_components` identifies gaps in the
+  dependency graph. Even zero findings here cannot rule out cryptography.
+- `fallback` or `version_mismatch`: no findings are attributed to the requested release.
+  `no_info`, `deadline`, `request_failed` and `invalid_response` also mean unknown, not zero.
+
+A path starts from a component's entry points, not necessarily the scanned executable.
+Use the asset's `reachability` value, not just the presence of a chain: a chain confined to a
+dependency can coexist with `unreachable` from the root. The CLI reports
+`application_reachability: "unknown"`; it does not prove execution or even that an indirect
+dependency is shipped.
+
+The CLI writes the report and exits **1** if any attempted lookup is not `ready`.
+Skipped detections alone produce a warning, not a failure. No eligible releases means
+no crypto assessment, not a clean scan. Without this flag the CLI makes no crypto requests.
 
 ## SBOM (`sbom`)
 
