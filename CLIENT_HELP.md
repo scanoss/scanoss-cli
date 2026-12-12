@@ -637,9 +637,9 @@ scanoss-cli binary scan docker://nginx:latest --api-key "$SCANOSS_API_KEY" --pla
 scanoss-cli binary scan nginx@sha256:<digest> --api-key "$SCANOSS_API_KEY"
 ```
 
-The input is an ELF, PE or Mach-O file, a directory, a container image tarball (`.tar`, as `docker save`
+The input is an ELF, PE, Mach-O, `.jar`/`.war`/`.ear` or `.asar` file, a directory, a container image tarball (`.tar`, as `docker save`
 writes it) or a container image reference. Of an image, the layers are applied in order
-(whiteouts included) and the files of the final filesystem are scanned. Files that are not ELF, PE or Mach-O
+(whiteouts included) and the files of the final filesystem are scanned. Files that are not a supported binary or archive format
 are skipped (the count is logged and kept in the JSON as `skipped_files`). Symbolic links and
 `.git` directories are not followed.
 

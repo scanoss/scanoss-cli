@@ -56,11 +56,11 @@ var binaryScanCmd = &cobra.Command{
 	Short: "Identify the components in ELF, PE and Mach-O binaries",
 	Long: `The binary scan command identifies the open source components inside ELF, Windows PE and macOS Mach-O binaries.
 
-The input is an ELF, PE or Mach-O file, a directory (searched recursively), a container image tarball
+The input is an ELF, PE, Mach-O, .jar/.war/.ear or .asar file, a directory (searched recursively), a container image tarball
 (a .tar written by 'docker save'), or a container image reference pulled from its registry
 (nginx:1.27, ghcr.io/owner/image:tag, docker://nginx:latest, oci://registry/repo@sha256:...).
 Of an image, the layers are applied and the files of the final filesystem are scanned. Files
-that are not ELF, PE or Mach-O are skipped.
+that are not a supported binary or archive format are skipped.
 
 An existing local path always wins. An argument is pulled only when no file or directory has
 that name and it is plainly an image: a docker:// or oci:// prefix, or a tag or digest. Any
