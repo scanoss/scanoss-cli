@@ -139,6 +139,50 @@ func TestAnalyzeGoProject(t *testing.T) {
 	}
 }
 
+func TestOfflineNPMBooleanProperty(t *testing.T) {
+	cards := writeCards(t, map[string]string{"brush.cards": `format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-paint:
+    severity: LOW
+    message: "Synthetic color switch"
+    purl: pkg:npm/brush
+    affected: [{introduced: "0", fixed: "2.0.0"}]
+    targets:
+      - {function: "brush/index.draw", role: root_cause}
+    vuln:
+      id: GHSA-test-paint
+    conditions:
+      arg_value: {target: brush/index.draw, index: 0, property: vivid, in: [true]}
+`})
+	for _, tc := range []struct {
+		arg     string
+		verdict engine.Verdict
+		outcome engine.Outcome
+	}{
+		{"{vivid: true}", engine.Reachable, engine.Met},
+		{"{vivid: false}", engine.Conditional, engine.NotMet},
+		{"settings", engine.Conditional, engine.Undetermined},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			root := t.TempDir()
+			write := func(file, body string) { put(t, filepath.Join(root, file), body) }
+			write("package.json", `{"name":"app","version":"1.0.0","dependencies":{"brush":"1.0.0"}}`)
+			closure := fixtureClosure(t, root)
+			write("index.js", `const brush = require("brush"); brush.draw(`+tc.arg+`);`)
+			write("node_modules/brush/package.json", `{"name":"brush","version":"1.0.0","main":"index.js"}`)
+			write("node_modules/brush/index.js", `exports.draw = function draw(options) { return options.vivid }`)
+			report, err := Analyze(t.Context(), root, closure, Options{Cards: cards})
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := verdictOf(t, report, "GHSA-test-paint")
+			if v.Verdict != tc.verdict || v.ConditionsOutcome != tc.outcome {
+				t.Errorf("got %s/%s, want %s/%s", v.Verdict, v.ConditionsOutcome, tc.verdict, tc.outcome)
+			}
+		})
+	}
+}
+
 // The inventory resolves the caller to its nested copy. The engine analyzes
 // only the hoisted copy. Keep the positive signal, but flag that path.
 func TestOfflineNPMNestedCopy(t *testing.T) {

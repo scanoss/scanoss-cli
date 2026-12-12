@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `vulnerabilities reach` now uses reach v0.76.0 locally. A missing caller graph
+  that could hide a path yields `unknown` instead of `unreachable`. npm cards can
+  check a boolean option in a direct object literal with `arg_value.property`
+  and a positional `index`.
 - `vulnerabilities reach` now says when only triggers are known to be reachable, not the
   root cause. This note appears in the table and CycloneDX VEX detail. JSON verdicts and
   `--fail-on` thresholds are unchanged.
