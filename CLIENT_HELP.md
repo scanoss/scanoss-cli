@@ -951,18 +951,23 @@ scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
 | `--all` | off | Table: list every verdict (by default, above 15 undecided ones are counted by reason) |
 | `--scan-results` | none | SCANOSS scan result of the project (v3 JSON or `scan --format raw`): the C and C++ components (`pkg:github`) copied into the tree by file match are analyzed on this machine (see below) |
 
-Verdicts and their VEX statement: `reachable` is `exploitable`; `unreachable` is `not_affected` with
-justification `code_not_reachable`; `conditional` and `unknown` are `in_triage`; `not_analyzed` has no
-statement. The analysis fails closed: a dependency whose source is not on the machine, a card that is
-partial, or a target matched by name only is `unknown` (reason `dependency_without_graph`,
-`partial_card`, `lenient_target_resolution`, ...), never `unreachable`. An advisory reached only from
+CycloneDX VEX exports `reachable`, `unreachable`, `conditional` and `unknown` as `in_triage` without
+a justification. Reachability alone cannot establish exploitability or rule out impact. Read the
+verdict from `scanoss:reachability` and, when available, the reason and shortest chain from
+`scanoss:reachability_reason` and `scanoss:call_chain`. A `not_analyzed` advisory has no VEX statement.
+This mapping does not change JSON, table output or `--fail-on`.
+
+If the analysis cannot rule out a call because a graph is missing, a card is partial, or a target
+matched by name only, it reports `unknown` (`dependency_without_graph`, `partial_card` or
+`lenient_target_resolution`). A partial card can still yield `unreachable` if no code calls into
+the dependency (`dependency_not_entered`). This verdict also stays in triage. An advisory reached only from
 functions your entry points never call (dead code) is `unknown` with reason `only_from_uncalled_code`,
 with its chains, when the project has a recognized entry point (`main`, a framework handler).
 
 The table's WHY column says each verdict in a sentence: for `reachable`, the function the shortest
 chain ends at; for `unknown` and `not_analyzed`, the reason, followed by its code. A card the rules
-pipeline parked (generated but not confirmed) reads `card parked (low confidence)`; its reason code is
-`card_parked` in every format, and `--format json` lists those verdicts in `parked_cards` with the
+pipeline parked (generated but not confirmed) reads `card parked (low confidence)`. JSON reports the
+reason `card_parked` and lists those verdicts in `parked_cards` with the
 gate's `park_reason`. A card that names no vulnerable function and is not parked keeps `no_sink`. Decisive verdicts
 (`reachable`, `conditional`, `unreachable`) are always listed; above 15 undecided ones (`unknown`,
 `not_analyzed`), the table counts them by reason instead, and `--all` lists them. `--fail-on` counts
