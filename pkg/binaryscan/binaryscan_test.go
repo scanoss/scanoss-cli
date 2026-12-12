@@ -908,3 +908,107 @@ func TestTruncatedIsReported(t *testing.T) {
 		t.Fatal("flag present on a whole artifact")
 	}
 }
+
+// TestEnrichCrypto uses a traced report with two assets in one dependency
+// file. The service counts assets, not files, and supplies component routes.
+func TestEnrichCrypto(t *testing.T) {
+	const p = "pkg:github/example/lib"
+	const success = `{"status":{"status":"SUCCESS"},"info_code":"READY","rules_version":"v8",
+ "missing_components":[{"purl":"pkg:github/example/hole","version":"1"}],
+ "data":[{"purl":"pkg:github/example/lib","version":"v1.2.3","finding_count":2,
+ "crypto_entry_points":[{"signature":"start"}],"supporting_calls":[{"id":"setup"}],
+ "findings":[{"dependency_info":{"purl":"pkg:github/example/leaf","version":"3"},
+ "cryptographic_assets":[{"finding_id":"a","source":"indirect","reachability":"reachable",
+ "call_chains":[{"path":["start","bridge","leaf"]}],"supporting_call_ids":["setup"]},
+ {"finding_id":"b","reachability":"unknown"}]}]}]}`
+	var requests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RequestURI() != "/v3/cryptography/reachability/component" || r.Method != "POST" || r.Header.Get("x-api-key") != "test-key" {
+			t.Errorf("wrong endpoint, method or credentials")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req) != 6 || req["purl"] != p ||
+			req["include_crypto_entry_points"] != true || req["include_call_chains"] != true ||
+			req["include_supporting_calls"] != true || req["max_chains_per_asset"] != float64(3) {
+			t.Errorf("unexpected payload: %v", req)
+		}
+		tag, _ := req["requirement"].(string)
+		requests = append(requests, tag)
+		switch tag {
+		case "v1.2.3":
+			fmt.Fprint(w, success)
+		case "2":
+			http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+		default:
+			http.Error(w, "sensitive error", http.StatusUnauthorized)
+		}
+	}))
+	defer srv.Close()
+	client := newTestClient(t, srv.URL, "test-key")
+	pin := Component{PURL: p, Confidence: "present", Version: "v1.2.3", Versions: []string{"v1.2.3"}}
+	report := &Report{Artifacts: []ArtifactResult{
+		{Path: "private", Components: []Component{
+			{PURL: p, Confidence: "candidate", Version: "1"},
+			{PURL: p, Confidence: "present", Versions: []string{"1"}},
+			{PURL: p, Confidence: "present", Version: "1.x"},
+			{PURL: p, Confidence: "present", Version: "1", Versions: []string{"1", "2"}},
+			{PURL: p, Confidence: "present", Version: "2"}, pin}},
+		{Components: []Component{pin, {PURL: p, Confidence: "present", Version: "3"}}},
+		{Truncated: true, Components: []Component{{PURL: p, Confidence: "present", Version: "4"}}},
+	}}
+	if err := client.EnrichCrypto(t.Context(), report); err != nil {
+		t.Fatal(err)
+	}
+	cr := report.CryptoReachability
+	if got := strings.Join(requests, ","); got != "2,v1.2.3,3" || !cr.Incomplete() || cr.ApplicationReachability != "unknown" || cr.SkippedDetections != 5 || len(cr.Results) != 3 {
+		t.Fatalf("requests %s; report %+v", got, cr)
+	}
+	result := cr.Results[1]
+	if cr.Results[0].State != "request_failed" || cr.Results[2].State != "request_failed" || result.State != "partial" || result.RulesVersion != "v8" ||
+		len(result.MissingComponents) != 1 || result.MissingComponents[0].Version != "1" {
+		t.Fatalf("results %+v", cr.Results)
+	}
+	var original struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(success), &original); err != nil || !bytes.Equal(original.Data[0], result.Component) {
+		t.Fatal("lost transitive trace fields")
+	}
+	raw, err := json.Marshal(cr)
+	if err != nil || bytes.Contains(raw, []byte("sensitive")) || bytes.Contains(raw, []byte("test-key")) || bytes.Contains(raw, []byte("private")) {
+		t.Fatal("unsafe report")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := client.EnrichCrypto(ctx, report); err != context.Canceled {
+		t.Fatalf("cancellation: %v", err)
+	}
+}
+
+func TestCryptoValidation(t *testing.T) {
+	const zero = `{"purl":"pkg:github/example/lib","version":"1","finding_count":0,"findings":[]}`
+	const envelope = `{"status":{"status":"SUCCESS"},"info_code":"READY","data":[%s]}`
+	for _, tt := range []struct{ name, reply, want string }{
+		{"zero", fmt.Sprintf(envelope, zero), "ready"},
+		{"missing", `{"status":{"status":"SUCCESS"},"info_code":"COMPONENT_NOT_FOUND"}`, "no_info"},
+		{"deadline", `{"status":{"status":"SUCCESS"},"info_code":"NO_INFO","info_message":"request timeout"}`, "deadline"},
+		{"bad status", strings.Replace(fmt.Sprintf(envelope, zero), "SUCCESS", "FAILED", 1), "invalid_response"},
+		{"wrong pin", fmt.Sprintf(envelope, strings.Replace(zero, `"1"`, `"2"`, 1)), "version_mismatch"},
+		{"other component", fmt.Sprintf(envelope, strings.Replace(zero, "lib", "other", 1)), "invalid_response"},
+		{"fallback", fmt.Sprintf(envelope, strings.Replace(zero, "{", `{"actual_mined_version":"1",`, 1)), "fallback"},
+		{"bad count", fmt.Sprintf(envelope, strings.Replace(zero, ":0", ":1", 1)), "invalid_response"},
+		{"null", fmt.Sprintf(envelope, strings.Replace(zero, "[]", "null", 1)), "invalid_response"},
+		{"duplicate", fmt.Sprintf(envelope, zero+","+zero), "invalid_response"},
+		{"broken", "{", "invalid_response"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := CryptoResult{PURL: "pkg:github/example/lib", Version: "1"}
+			r.State = r.accept([]byte(tt.reply))
+			if r.State != tt.want || (r.Component != nil) != (tt.want == "ready") {
+				t.Fatalf("got %+v", r)
+			}
+		})
+	}
+}
