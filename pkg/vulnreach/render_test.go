@@ -24,7 +24,6 @@
 package vulnreach
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -52,26 +51,12 @@ func sample() *Report {
 	return report
 }
 
-// Each verdict maps to its VEX state: reachable is exploitable, unreachable is not affected for
-// code that is not reachable, conditional and unknown stay in triage, and not_analyzed says
-// nothing.
-func TestVEXMapping(t *testing.T) {
-	for _, tc := range []struct {
-		verdict       engine.Verdict
-		state         cdx.ImpactAnalysisState
-		justification cdx.ImpactAnalysisJustification
-		ok            bool
-	}{
-		{engine.Reachable, cdx.IASExploitable, "", true},
-		{engine.Unreachable, cdx.IASNotAffected, cdx.IAJCodeNotReachable, true},
-		{engine.Conditional, cdx.IASInTriage, "", true},
-		{engine.Unknown, cdx.IASInTriage, "", true},
-		{engine.NotAnalyzed, "", "", false},
-	} {
-		a, ok := vexAnalysis(engine.AdvisoryVerdict{Verdict: tc.verdict})
-		if ok != tc.ok || a.State != tc.state || a.Justification != tc.justification {
-			t.Errorf("%s: %+v ok=%v", tc.verdict, a, ok)
-		}
+func TestVEXPartialDependencyNotEntered(t *testing.T) {
+	a, ok := vexAnalysis(engine.AdvisoryVerdict{
+		Verdict: engine.Unreachable, Reason: engine.ReasonDependencyNotEntered, Partial: true,
+	})
+	if !ok || a.State != cdx.IASInTriage || a.Justification != "" || a.Detail != "unreachable (dependency_not_entered)" {
+		t.Errorf("analysis = %+v, ok = %v", a, ok)
 	}
 }
 
@@ -90,12 +75,21 @@ func TestRenderVEX(t *testing.T) {
 	if bom.Vulnerabilities == nil || len(*bom.Vulnerabilities) != 4 {
 		t.Fatalf("vulnerabilities = %+v", bom.Vulnerabilities)
 	}
-	states := map[string]cdx.ImpactAnalysisState{}
+	want := map[string]string{"GHSA-r": "reachable", "GHSA-u": "unreachable", "GHSA-c": "conditional", "GHSA-k": "unknown"}
 	for _, v := range *bom.Vulnerabilities {
-		states[v.ID] = v.Analysis.State
-		if v.ID == "GHSA-n" {
-			t.Error("not_analyzed has a statement")
+		if v.Analysis.State != cdx.IASInTriage || v.Analysis.Justification != "" {
+			t.Errorf("%s: expected triage without justification, got %+v", v.ID, v.Analysis)
 		}
+		var verdict string
+		for _, prop := range *v.Properties {
+			if prop.Name == "scanoss:reachability" {
+				verdict = prop.Value
+			}
+		}
+		if expected, ok := want[v.ID]; !ok || verdict != expected {
+			t.Errorf("%s: unexpected statement with verdict %q", v.ID, verdict)
+		}
+		delete(want, v.ID)
 		if v.ID == "GHSA-r" {
 			if !strings.Contains(v.Analysis.Detail, "main.a -> yaml.load") || strings.Contains(v.Analysis.Detail, "main.b") {
 				t.Errorf("detail is not the shortest chain: %q", v.Analysis.Detail)
@@ -105,14 +99,8 @@ func TestRenderVEX(t *testing.T) {
 			}
 		}
 	}
-	want := map[string]cdx.ImpactAnalysisState{"GHSA-r": cdx.IASExploitable, "GHSA-u": cdx.IASNotAffected, "GHSA-c": cdx.IASInTriage, "GHSA-k": cdx.IASInTriage}
-	for id, state := range want {
-		if states[id] != state {
-			t.Errorf("%s: state %q, want %q", id, states[id], state)
-		}
-	}
-	if !bytes.Contains([]byte(out), []byte(`"justification": "code_not_reachable"`)) {
-		t.Error("no code_not_reachable justification")
+	if len(want) != 0 {
+		t.Errorf("missing statements: %v", want)
 	}
 }
 
@@ -158,7 +146,6 @@ func TestFailOn(t *testing.T) {
 	}
 }
 
-// On a project the engine analyzed, the VEX carries each verdict as its state.
 func TestVEXOfPythonProject(t *testing.T) {
 	out, err := Render(analyzeFixture(t, "pyproject"), FormatVEX, "pyproject")
 	if err != nil {
@@ -172,10 +159,9 @@ func TestVEXOfPythonProject(t *testing.T) {
 	for _, v := range *bom.Vulnerabilities {
 		got[v.ID] = v.Analysis.State
 	}
-	want := map[string]cdx.ImpactAnalysisState{"GHSA-test-load": cdx.IASExploitable, "GHSA-test-dump": cdx.IASNotAffected, "GHSA-test-markupsafe": cdx.IASInTriage}
-	for id, state := range want {
-		if got[id] != state {
-			t.Errorf("%s: %q, want %q", id, got[id], state)
+	for _, id := range []string{"GHSA-test-load", "GHSA-test-dump", "GHSA-test-markupsafe"} {
+		if got[id] != cdx.IASInTriage {
+			t.Errorf("%s: %q, want in_triage", id, got[id])
 		}
 	}
 }

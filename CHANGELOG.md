@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CycloneDX occurrences carry per-file results in `additionalContext` as JSON, including any
   truncation flag. Component properties now show only shared values. `scanoss:evidence` includes
   the two new counts and `scanoss:version_from` identifies the version rule when available.
+- `vulnerabilities reach --format cyclonedx-vex` now reports `reachable` and `unreachable` as
+  `in_triage` rather than `exploitable` and `not_affected`. Use `scanoss:reachability` for the
+  original verdict. This does not change `--fail-on`.
 
 ## [0.30.0] - 2026-12-11
 

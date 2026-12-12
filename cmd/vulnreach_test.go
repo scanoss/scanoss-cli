@@ -115,7 +115,7 @@ func TestVulnReachGoJSONAndVEX(t *testing.T) {
 	for _, v := range *bom.Vulnerabilities {
 		states[v.ID] = v.Analysis.State
 	}
-	if states["GHSA-test-go-decode"] != cdx.IASExploitable || states["GHSA-test-go-render"] != cdx.IASNotAffected {
+	if states["GHSA-test-go-decode"] != cdx.IASInTriage || states["GHSA-test-go-render"] != cdx.IASInTriage {
 		t.Errorf("states = %v", states)
 	}
 }

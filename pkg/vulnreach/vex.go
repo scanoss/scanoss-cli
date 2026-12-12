@@ -47,21 +47,10 @@ const (
 	vexRulesVersionProp = "scanoss:vuln_rules_version"
 )
 
-// vexAnalysis maps a verdict to the CycloneDX VEX analysis it is reported as. ok is false for a
-// verdict with no statement (not_analyzed).
-//
-//	reachable    exploitable
-//	unreachable  not_affected, justification code_not_reachable
-//	conditional  in_triage
-//	unknown      in_triage
+// Reachability evidence alone cannot establish exploitability or rule out impact.
 func vexAnalysis(v engine.AdvisoryVerdict) (analysis cdx.VulnerabilityAnalysis, ok bool) {
 	switch v.Verdict {
-	case engine.Reachable:
-		analysis.State = cdx.IASExploitable
-	case engine.Unreachable:
-		analysis.State = cdx.IASNotAffected
-		analysis.Justification = cdx.IAJCodeNotReachable
-	case engine.Conditional, engine.Unknown:
+	case engine.Reachable, engine.Unreachable, engine.Conditional, engine.Unknown:
 		analysis.State = cdx.IASInTriage
 	default:
 		return analysis, false

@@ -56,15 +56,18 @@ or pom.xml is resolved with go or mvn when they are on PATH (see --toolchain), w
 the module proxy or your Maven repositories. With --toolchain none nothing is downloaded or
 run.
 
-Verdicts (CycloneDX VEX state in parentheses):
-  reachable    a call chain from the project reaches the flaw (exploitable)
+Verdicts:
+  reachable    a call chain from the project reaches a target on the card
   conditional  a chain exists but a condition of the advisory could not be decided, or is
-               decided not met (in_triage)
-  unreachable  no chain reaches the flaw, and every part of it is in the graph (not_affected,
-               justification code_not_reachable)
+               decided not met
+  unreachable  the analysis found no call chain to the vulnerable functions
   unknown      the analysis could not decide, for example a dependency whose source is not on
-               this machine; never reported as unreachable (in_triage)
-  not_analyzed no card covers the advisory (no VEX statement)
+               this machine
+  not_analyzed no function-level analysis was available
+
+CycloneDX VEX reports analyzed advisories as in_triage and keeps the verdict in
+scanoss:reachability. Reachability alone does not establish whether the project is
+affected. A not_analyzed advisory has no VEX statement.
 
 Dependency sources are read from: node_modules (npm), the Go module cache or vendor/, the
 project's virtual environment or --python-packages (Python), Cargo's registry source or vendor/
