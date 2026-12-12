@@ -165,6 +165,15 @@ func NewClient(cfg scanoss.Config) (*Client, error) {
 	return &Client{baseURL: base, apiKey: cfg.APIKey, http: hc}, nil
 }
 
+func (c *Client) setHeaders(httpReq *http.Request) {
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("User-Agent", scanoss.UserAgent(""))
+	if c.apiKey != "" {
+		httpReq.Header.Set("x-api-key", c.apiKey)
+		httpReq.Header.Set("x-Session", c.apiKey)
+	}
+}
+
 // Identify posts req and returns the answer. A status other than 200 is a *StatusError.
 func (c *Client) Identify(ctx context.Context, req *Request) (*Response, error) {
 	payload, err := json.Marshal(req)
@@ -175,12 +184,7 @@ func (c *Client) Identify(ctx context.Context, req *Request) (*Response, error) 
 	if err != nil {
 		return nil, fmt.Errorf("binaryscan: create the request: %w", err)
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("User-Agent", scanoss.UserAgent(""))
-	if c.apiKey != "" {
-		httpReq.Header.Set("x-api-key", c.apiKey)
-		httpReq.Header.Set("x-Session", c.apiKey)
-	}
+	c.setHeaders(httpReq)
 	resp, err := c.http.Do(httpReq) // #nosec G704 -- the configured API URL plus a fixed endpoint
 	if err != nil {
 		if ctx.Err() != nil {
@@ -264,7 +268,8 @@ type Report struct {
 	KB             *KB              `json:"kb,omitempty"`
 	Artifacts      []ArtifactResult `json:"artifacts"`
 	// Skipped counts the files that were not ELF, PE or Mach-O or could not be read.
-	Skipped int `json:"skipped_files"`
+	Skipped            int           `json:"skipped_files"`
+	CryptoReachability *CryptoReport `json:"crypto_reachability,omitempty"`
 }
 
 // ReportFormat identifies the JSON document.
