@@ -673,10 +673,11 @@ Pulling an image:
   they are for the SCANOSS API only. The registry's certificate is always verified, against the
   system pool plus `--ca-cert`, so registry credentials never go to an unverified server and the
   scanned image cannot be substituted; a warning says so when `--ignore-cert-errors` is set.
-- From a multi-platform image `--platform` picks one image (default `linux/amd64`, the platform
-  whose code signatures binary scan computes; strings and tables of other platforms still
-  count). When the image has no such platform the error lists the ones it has. An image with a
-  single platform is scanned as it is, with a warning when its platform differs.
+- From a multi-platform image `--platform` picks one image (default `linux/amd64`; code signatures
+  are computed for both `linux/amd64` and `linux/arm64` ELF binaries, and strings and tables of
+  other platforms still count). When the image has no such platform the error lists the ones it
+  has. An image with a single platform is scanned as it is, with a warning when its platform
+  differs.
 - The layers are downloaded into a temporary image tarball under the system temporary directory
   (`TMPDIR`), removed when the scan ends. Layers must be gzip-compressed or uncompressed tar
   (zstd layers are refused), and their compressed size is bounded at 4 GiB. A registry that does
@@ -688,7 +689,7 @@ What is sent for each ELF, PE or Mach-O file (hash versions `codesig-1` and `bin
 | Field | Source |
 |-------|--------|
 | `id` | A fresh opaque identifier, used only to match the response to the file. |
-| `codesig` | Code signatures of the functions of an x86-64 executable, stripped or not. |
+| `codesig` | Code signatures of the functions of an ELF (x86-64 or AArch64), Windows PE (x86-64), or macOS Mach-O (x86-64 or arm64) binary, stripped or not. |
 | `strings` | Hashes of the binary's string literals. |
 | `tables` | Hashes of windows over its constant tables. |
 | `version_strings` | A literal followed by a version number, as the binary prints it ("OpenSSL " then `3.0.13`): the hash of the literal and the number, `{"hash": "<16 hex>", "version": "3.0.13"}`. The API keeps the ones it indexes as candidate versions. |
@@ -697,8 +698,8 @@ For a standalone banner such as `SSH-2.0-libssh2_1.11.1`, the CLI hashes the ent
 `SSH-2.0-libssh2_` prefix and sends `1.11.1` as the candidate library version.
 The `2.0` is the SSH protocol version, not the library version.
 
-Binaries whose code cannot be signed (other architectures, Go binaries, which carry no
-unwind tables, and every PE and Mach-O file, whose code is not signed yet) still contribute their
+Binaries whose code cannot be signed (unsupported architectures, Go binaries, which carry no
+unwind tables, or binaries lacking `.eh_frame`/`.pdata`/`LC_FUNCTION_STARTS`) still contribute their
 strings and tables. ELF strings come from allocated, non-executable `SHT_PROGBITS` sections
 such as `.rodata` and `.data`, not the dynamic string table (`.dynstr`).
 For PE and Mach-O, strings and tables are read from the data sections (PE `.rdata`, `.data`;

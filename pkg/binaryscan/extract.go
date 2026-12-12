@@ -374,10 +374,10 @@ func fingerprintAll(id string, data []byte) ([]*Artifact, bool) {
 }
 
 // Fingerprint reduces the bytes of one file to an Artifact. ok is false when data is not an ELF,
-// PE, Mach-O, JAR/WAR/EAR or Electron ASAR file. A file whose code cannot be signed (not x86-64
-// ELF, or without unwind tables, as Go binaries) still yields its string and table hashes and its
-// local metadata claims (Go build info, Cargo registry paths, PyInstaller metadata, Maven POM
-// properties, or npm package.json).
+// PE, Mach-O, JAR/WAR/EAR or Electron ASAR file. A file whose code cannot be signed (unsupported
+// architecture, or lacking unwind/function-start tables, as Go binaries) still yields its string
+// and table hashes and its local metadata claims (Go build info, Cargo registry paths, PyInstaller
+// metadata, Maven POM properties, or npm package.json).
 func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
 	if isJarExt(id) && isZipMagic(data) {
 		claims, ok := jarMetadata(id, data)

@@ -68,7 +68,7 @@ other argument is a path and is never pulled: write docker://nginx or nginx:late
 The pull goes to the image's registry, never to the SCANOSS API, with the credentials of your
 Docker config and credential helpers ('docker login'); --proxy and --ca-cert apply to it too,
 --ignore-cert-errors does not. For a multi-platform image, --platform picks the image
-(default linux/amd64, the platform whose code binary scan signs). The image reference is not sent to the SCANOSS API.
+(default linux/amd64; code signatures are also computed for linux/arm64). The image reference is not sent to the SCANOSS API.
 
 Each file is reduced on this machine to hashes: code signatures of its functions (ELF x86-64
 and AArch64, Windows PE x86-64, and macOS Mach-O x86-64/arm64), hashes of its strings and of
