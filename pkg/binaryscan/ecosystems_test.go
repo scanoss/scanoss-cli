@@ -27,6 +27,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -196,8 +197,8 @@ func TestCollectJarAndNestedJar(t *testing.T) {
 
 func TestCollectElectronAsar(t *testing.T) {
 	asar := buildTestAsar(t, map[string][]byte{
-		"package.json":                          []byte(`{"name":"my-app","version":"1.0.0"}`),
-		"node_modules/jose/package.json":        []byte(`{"name":"jose","version":"5.9.6"}`),
+		"package.json":                                    []byte(`{"name":"my-app","version":"1.0.0"}`),
+		"node_modules/jose/package.json":                  []byte(`{"name":"jose","version":"5.9.6"}`),
 		"node_modules/@aws-crypto/sha256-js/package.json": []byte(`{"name":"@aws-crypto/sha256-js","version":"5.2.0"}`),
 	})
 	root := t.TempDir()
@@ -287,5 +288,18 @@ func TestEnrichCryptoIncludesExactMetadata(t *testing.T) {
 	}
 	if report.CryptoReachability.Incomplete() || report.CryptoReachability.SkippedDetections != 0 {
 		t.Fatalf("unexpected report: %+v", report.CryptoReachability)
+	}
+}
+
+func TestIdentifyCanceledContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	a, _ := Fingerprint("tiny", tinyELF(t))
+	if _, err := Identify(ctx, newTestClient(t, srv.URL, "k"), &Collection{Artifacts: []*Artifact{a}}, 1); err == nil {
+		t.Fatal("canceled context returned nil error")
 	}
 }

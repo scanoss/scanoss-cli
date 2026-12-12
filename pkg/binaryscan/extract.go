@@ -160,8 +160,8 @@ func collectWorkers() int {
 	if n < 1 {
 		return 1
 	}
-	if n > 8 {
-		return 8
+	if n > 4 {
+		return 4
 	}
 	return n
 }
@@ -350,13 +350,11 @@ func fingerprintAll(id string, data []byte) ([]*Artifact, bool) {
 	}
 	out := []*Artifact{a}
 	if !isJarExt(id) && !isAsarExt(id) {
-		if _, bins := pyinstallerExtract(data, true); len(bins) > 0 {
-			for _, emb := range bins {
-				if ea, ok := Fingerprint(id+"!"+emb.name, emb.data); ok {
-					out = append(out, ea)
-				}
+		pyinstallerExtract(data, func(name string, body []byte) {
+			if ea, ok := Fingerprint(id+"!"+name, body); ok {
+				out = append(out, ea)
 			}
-		}
+		})
 	}
 	return out, true
 }
@@ -425,7 +423,7 @@ func Fingerprint(id string, data []byte) (a *Artifact, ok bool) {
 	if claims := rustMetadata(strs); len(claims) > 0 {
 		a.Metadata = append(a.Metadata, claims...)
 	}
-	if claims, _ := pyinstallerExtract(data, false); len(claims) > 0 {
+	if claims := pyinstallerExtract(data, nil); len(claims) > 0 {
 		a.Metadata = append(a.Metadata, claims...)
 	}
 	a.truncate(maxArtifactHashes)

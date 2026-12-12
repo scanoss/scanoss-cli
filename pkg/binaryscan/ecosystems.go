@@ -142,7 +142,14 @@ func readZipEntry(f *zip.File, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = rc.Close() }()
-	return io.ReadAll(io.LimitReader(rc, limit))
+	out, err := io.ReadAll(io.LimitReader(rc, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(out)) > limit {
+		return nil, fmt.Errorf("binaryscan: zip member %q exceeds %d bytes", f.Name, limit)
+	}
+	return out, nil
 }
 
 func parsePomProperties(b []byte, where string) (features.Claim, bool) {
@@ -214,15 +221,19 @@ func asarMetadata(data []byte) ([]features.Claim, bool) {
 			if c.Unpacked || c.Link != "" || name != "package.json" || !strings.Contains("/"+p, "/node_modules/") {
 				continue
 			}
-			off, err := strconv.ParseInt(c.Offset, 10, 64)
-			if err != nil || off < 0 || c.Size <= 0 || c.Size > maxMetadataBytes || int64(base)+off+c.Size > int64(len(data)) {
+			off, err := strconv.Atoi(c.Offset)
+			if err != nil || off < 0 || c.Size <= 0 || c.Size > maxMetadataBytes {
+				continue
+			}
+			size := int(c.Size)
+			if off > len(data)-base || size > len(data)-base-off {
 				continue
 			}
 			var pj struct {
 				Name    string `json:"name"`
 				Version string `json:"version"`
 			}
-			if json.Unmarshal(data[base+int(off):base+int(off)+int(c.Size)], &pj) != nil || pj.Name == "" || pj.Version == "" {
+			if json.Unmarshal(data[base+off:base+off+size], &pj) != nil || pj.Name == "" || pj.Version == "" {
 				continue
 			}
 			ns, pkg := "", pj.Name
@@ -258,14 +269,10 @@ const (
 	pyiCookieSearch = 4 << 20
 )
 
-type embeddedBinary struct {
-	name string
-	data []byte
-}
-
-// pyinstallerExtract reads PyInstaller dist-info/egg-info metadata claims and optional embedded
-// native binaries from a bundled executable in memory.
-func pyinstallerExtract(data []byte, includeBinaries bool) ([]features.Claim, []embeddedBinary) {
+// pyinstallerExtract reads PyInstaller dist-info/egg-info metadata claims and,
+// when onBinary is non-nil, streams each embedded native binary one at a time
+// so inflated libraries are not all held in memory concurrently.
+func pyinstallerExtract(data []byte, onBinary func(name string, body []byte)) []features.Claim {
 	lo := len(data) - pyiCookieSearch
 	if lo < 0 {
 		lo = 0
@@ -298,12 +305,11 @@ func pyinstallerExtract(data []byte, includeBinaries bool) ([]features.Claim, []
 		p = i
 	}
 	if !found {
-		return nil, nil
+		return nil
 	}
 	t := data[start+tocOff : start+tocOff+tocLen]
 	seen := map[string]bool{}
 	var claims []features.Claim
-	var bins []embeddedBinary
 	for len(t) >= 18 {
 		n := int(binary.BigEndian.Uint32(t))
 		if n < 18 || n > len(t) {
@@ -336,14 +342,14 @@ func pyinstallerExtract(data []byte, includeBinaries bool) ([]features.Claim, []
 				claims = append(claims, c)
 			}
 		case 'b':
-			if !includeBinaries || name == "" {
+			if onBinary == nil || name == "" {
 				continue
 			}
 			body, err := pyiInflate(data[start+pos:start+pos+dlen], cflag, maxNestedMember)
 			if err != nil || len(body) < 4 || !binaryMagic(body[:4]) {
 				continue
 			}
-			bins = append(bins, embeddedBinary{name: name, data: body})
+			onBinary(name, body)
 		}
 	}
 	if pyver > 0 {
@@ -360,7 +366,7 @@ func pyinstallerExtract(data []byte, includeBinaries bool) ([]features.Claim, []
 		})
 	}
 	sortClaims(claims)
-	return claims, bins
+	return claims
 }
 
 func pyiInflate(raw []byte, cflag byte, limit int64) ([]byte, error) {
@@ -375,7 +381,14 @@ func pyiInflate(raw []byte, cflag byte, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = zr.Close() }()
-	return io.ReadAll(io.LimitReader(zr, limit))
+	out, err := io.ReadAll(io.LimitReader(zr, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(out)) > limit {
+		return nil, fmt.Errorf("binaryscan: pyinstaller member exceeds %d bytes", limit)
+	}
+	return out, nil
 }
 
 func parsePythonMetadata(data []byte) (features.Claim, bool) {

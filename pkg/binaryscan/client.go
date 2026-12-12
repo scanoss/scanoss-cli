@@ -328,8 +328,14 @@ func Identify(ctx context.Context, c *Client, col *Collection, batchSize int) (*
 	if firstErr != nil {
 		return nil, firstErr
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	for idx, req := range batches {
 		resp := resps[idx]
+		if resp == nil {
+			return nil, errors.New("binaryscan: missing identification response")
+		}
 		if resp.KB != nil {
 			report.KB = resp.KB
 		}
