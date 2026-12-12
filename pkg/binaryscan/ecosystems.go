@@ -32,6 +32,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"path"
 	"path/filepath"
 	"sort"
@@ -128,9 +129,12 @@ func readJarClaims(data []byte, where string, depth int, seen map[string]bool, o
 		case depth < maxJarDepth && strings.HasSuffix(strings.ToLower(f.Name), ".jar"):
 			b, err := readZipEntry(f, maxNestedMember)
 			if err != nil {
+				slog.Warn("nested jar member skipped", "path", where+"!"+f.Name, "error", err)
 				continue
 			}
 			readJarClaims(b, where+"!"+f.Name, depth+1, seen, out)
+		case depth >= maxJarDepth && strings.HasSuffix(strings.ToLower(f.Name), ".jar"):
+			slog.Warn("nested jar member skipped: max depth exceeded", "path", where+"!"+f.Name, "depth", depth)
 		}
 	}
 	return true
@@ -353,7 +357,11 @@ func pyinstallerExtract(data []byte, onBinary func(name string, body []byte)) []
 				continue
 			}
 			body, err := pyiInflate(member, cflag, maxNestedMember)
-			if err != nil || len(body) < 4 || !binaryMagic(body[:4]) {
+			if err != nil {
+				slog.Warn("pyinstaller embedded binary skipped", "name", name, "error", err)
+				continue
+			}
+			if len(body) < 4 || !binaryMagic(body[:4]) {
 				continue
 			}
 			onBinary(name, body)

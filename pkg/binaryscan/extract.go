@@ -55,6 +55,12 @@ import (
 // maxFileBytes is the largest file read into memory. Bigger files are skipped with a warning.
 const maxFileBytes = 1 << 30
 
+// largeFileThreshold serializes fingerprinting of files above this size so concurrent workers
+// do not hold multiple huge binaries in memory simultaneously.
+const largeFileThreshold = 64 << 20
+
+var largeFileMu sync.Mutex
+
 // Artifact holds the fingerprints and local identity claims of one ELF, PE or Mach-O file.
 type Artifact struct {
 	// ID is the path of the file, relative to the scanned root ("usr/bin/foo", slash separated).
@@ -242,12 +248,20 @@ func fingerprintFile(path, id string) ([]*Artifact, bool) {
 		_ = f.Close()
 		return nil, false
 	}
-	if st, err := f.Stat(); err == nil && st.Size() > maxFileBytes {
-		_ = f.Close()
-		slog.Warn("file too large, skipped", "path", path, "bytes", st.Size())
-		return nil, false
+	var fileSize int64
+	if st, err := f.Stat(); err == nil {
+		if st.Size() > maxFileBytes {
+			_ = f.Close()
+			slog.Warn("file too large, skipped", "path", path, "bytes", st.Size())
+			return nil, false
+		}
+		fileSize = st.Size()
 	}
 	_ = f.Close()
+	if fileSize > largeFileThreshold {
+		largeFileMu.Lock()
+		defer largeFileMu.Unlock()
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		slog.Warn("cannot read", "path", path, "error", err)
