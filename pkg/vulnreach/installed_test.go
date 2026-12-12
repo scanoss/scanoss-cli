@@ -135,6 +135,9 @@ func TestCompleteFromInstalledNodeKeepsNestedCopies(t *testing.T) {
 	if !slices.ContainsFunc(got.Dependencies, func(d appreach.Dependency) bool { return d.Purl == "pkg:npm/qs" && d.Version == "2.2.4" }) {
 		t.Errorf("dependencies = %+v, want the hoisted qs 2.2.4", got.Dependencies)
 	}
+	if got.npmCopies[npmHop{"pkg:npm/express@4.12.4", "pkg:npm/qs@2.2.4"}] != "2.4.2" {
+		t.Errorf("missing hidden-lock evidence: %v", got.npmCopies)
+	}
 	want := []Skipped{{Purl: "pkg:npm/qs", Version: "2.4.2", Reason: SkipVersionConflict, Manifest: "node_modules/.package-lock.json"}}
 	if !reflect.DeepEqual(got.Skipped, want) {
 		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, want)

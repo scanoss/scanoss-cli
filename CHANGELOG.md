@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vulnerabilities reach` warns when a call chain contradicts an npm lockfile. Table and VEX
+  no longer show such a chain as evidence. JSON retains the raw chains and identifies conflicts
+  in `npm_copy_mismatches`. Verdicts and `--fail-on` are unchanged.
+
 - `binary scan` now sends opaque file IDs instead of paths. Requests still include hashes and
   candidate version tokens in plain text. The command rejects missing, duplicate or unknown
   response IDs rather than producing a misleading report.

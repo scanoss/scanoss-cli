@@ -337,3 +337,55 @@ func TestParkedCardIsAReasonInJSON(t *testing.T) {
 		t.Errorf("the table lost the parked label:\n%s", table)
 	}
 }
+
+func TestNPMCopyEvidence(t *testing.T) {
+	closure := fixtureClosure(t, "testdata/closure/npm-nested")
+	wrong := engine.Chain{Frames: []engine.Frame{
+		{Component: "pkg:npm/express@4.12.4", Function: "wrong"},
+		{Component: "pkg:npm/qs@2.4.2", Function: "parser"},
+		{Component: "pkg:npm/other@1.0.0", Function: "wrongTarget"},
+	}}
+	valid := engine.Chain{Frames: []engine.Frame{
+		{Component: "pkg:generic/project", Function: "app"},
+		{Component: "pkg:npm/body-parser@1.9.0", Function: "valid"},
+		{Component: "pkg:npm/qs@2.4.2", Function: "parser"},
+		{Component: "pkg:npm/other@1.0.0", Function: "validTarget"},
+	}}
+	for _, tc := range []struct {
+		name    string
+		chains  []engine.Chain
+		warning string
+	}{
+		{"hoisted", []engine.Chain{valid}, ""},
+		{"nested", []engine.Chain{wrong}, "all reported chains conflict"},
+		{"mixed", []engine.Chain{wrong, valid}, "some reported chains conflict"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := engine.AdvisoryVerdict{Purl: "pkg:npm/other", Version: "1.0.0", Advisory: "GHSA-test", Verdict: engine.Reachable, CallChains: tc.chains}
+			r := &Report{Verdicts: []engine.AdvisoryVerdict{v}}
+			r.checkNPMCopies(closure)
+			if tc.warning != "" {
+				want := NPMCopyMismatch{Purl: v.Purl, Version: v.Version, Advisory: v.Advisory, From: "pkg:npm/express@4.12.4", To: "pkg:npm/qs@2.4.2", LockedVersion: "2.2.4"}
+				if len(r.NPMCopyMismatches) != 1 || r.NPMCopyMismatches[0] != want {
+					t.Fatalf("mismatches = %+v", r.NPMCopyMismatches)
+				}
+			}
+			vex, err := renderVEX(r, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, out := range []string{renderTable(r), vex} {
+				if !strings.Contains(out, tc.warning) || strings.Contains(out, "wrong") || strings.Contains(out, "validTarget") != (tc.name != "nested") {
+					t.Errorf("unexpected chain or warning: %s", out)
+				}
+			}
+			if !strings.Contains(vex, "in_triage") || strings.Contains(vex, vexChainProp) != (tc.name != "nested") || FailOnReachable.Count(r) != 1 {
+				t.Errorf("VEX properties or fail-on changed: %s", vex)
+			}
+			data, err := Render(r, FormatJSON, "test")
+			if err != nil || strings.Contains(data, "npm_copy_mismatches") != (tc.warning != "") || strings.Contains(data, "wrongTarget") != (tc.warning != "") {
+				t.Errorf("raw evidence: %v %s", err, data)
+			}
+		})
+	}
+}

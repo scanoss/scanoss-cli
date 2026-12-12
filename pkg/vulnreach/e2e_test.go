@@ -32,6 +32,7 @@ import (
 
 	"github.com/rs/zerolog"
 	engine "github.com/scanoss/reach/vulnreach"
+	"github.com/scanoss/reach/vulnreach/affected"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom/depsource"
 )
@@ -135,5 +136,44 @@ func TestAnalyzeGoProject(t *testing.T) {
 	}
 	if v := verdictOf(t, report, "GHSA-test-go-render"); v.Verdict != engine.Unreachable {
 		t.Errorf("render: %+v", v)
+	}
+}
+
+// The inventory resolves the caller to its nested copy. The engine analyzes
+// only the hoisted copy. Keep the positive signal, but flag that path.
+func TestOfflineNPMNestedCopy(t *testing.T) {
+	root := t.TempDir()
+	write := func(file, body string) { put(t, filepath.Join(root, file), body) }
+	const manifest = `{"name":"app","version":"1.0.0","dependencies":{"brush":"1.0.0","paint":"1.0.0"}}`
+	write("package.json", manifest)
+	write("package-lock.json", `{"name":"app","lockfileVersion":3,"packages":{
+		"":`+manifest+`,
+		"node_modules/brush":{"version":"1.0.0","dependencies":{"paint":"2.0.0"}},
+		"node_modules/brush/node_modules/paint":{"version":"2.0.0"},
+		"node_modules/paint":{"version":"1.0.0"}}}`)
+	closure := fixtureClosure(t, root)
+	write("index.js", `require("brush").draw();`)
+	write("node_modules/brush/package.json", `{"name":"brush","version":"1.0.0","main":"index.js"}`)
+	write("node_modules/brush/index.js", `const paint = require("paint"); exports.draw = function draw() { return paint.blue() }`)
+	for dir, version := range map[string]string{"node_modules/paint": "1.0.0", "node_modules/brush/node_modules/paint": "2.0.0"} {
+		write(dir+"/package.json", `{"name":"paint","version":"`+version+`","main":"index.js"}`)
+		write(dir+"/index.js", `exports.blue = function blue() { return "blue" }`)
+	}
+	card := &engine.Card{RuleID: engine.RuleIDPrefix + "GHSA-test", Advisory: "GHSA-test", PURL: "pkg:npm/paint",
+		Affected: affected.Affected{Versions: []string{"1.0.0", "2.0.0"}},
+		Targets:  []engine.Target{{Function: "paint/index.blue", Role: engine.RoleRootCause}}}
+	report, err := Analyze(t.Context(), root, closure, Options{Cards: &engine.CardSet{Cards: []*engine.Card{card}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.NPMCopyMismatches) != 1 || FailOnReachable.Count(report) != 1 || len(report.Verdicts) != 2 {
+		t.Fatalf("report: %+v", report)
+	}
+	m := report.NPMCopyMismatches[0]
+	if report.Verdicts[m.VerdictIndex].Version != "1.0.0" || m.LockedVersion != "2.0.0" {
+		t.Errorf("mismatch: %+v", m)
+	}
+	if v := report.Verdicts[1-m.VerdictIndex]; v.Version != "2.0.0" || v.Verdict != engine.Unknown || v.Reason != SkipVersionConflict {
+		t.Errorf("nested copy: %+v", v)
 	}
 }

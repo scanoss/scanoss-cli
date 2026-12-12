@@ -27,6 +27,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -70,6 +71,39 @@ func Render(report *Report, format Format, project string) (string, error) {
 	return "", fmt.Errorf("vulnreach: unsupported format %q", format)
 }
 
+// displayVerdicts leaves the JSON evidence intact. Table and VEX must not
+// present a chain to the wrong copy as proof, even if it is the shortest.
+func (r *Report) displayVerdicts() iter.Seq2[engine.AdvisoryVerdict, string] {
+	return func(yield func(engine.AdvisoryVerdict, string) bool) {
+		omit := make(map[int]map[int]bool)
+		for _, m := range r.NPMCopyMismatches {
+			if omit[m.VerdictIndex] == nil {
+				omit[m.VerdictIndex] = make(map[int]bool)
+			}
+			omit[m.VerdictIndex][m.ChainIndex] = true
+		}
+		for i, v := range r.Verdicts {
+			note := ""
+			if skip := omit[i]; skip != nil {
+				chains := v.CallChains
+				v.CallChains = nil
+				for j, c := range chains {
+					if !skip[j] && len(c.Frames) > 0 {
+						v.CallChains = append(v.CallChains, c)
+					}
+				}
+				note = "some reported chains conflict with the npm lockfile"
+				if len(v.CallChains) == 0 {
+					note = "all reported chains conflict with the npm lockfile; version path unconfirmed"
+				}
+			}
+			if !yield(v, note) {
+				return
+			}
+		}
+	}
+}
+
 // shortestChain renders the shortest call chain of a verdict as "a -> b -> c", or "" for none.
 func shortestChain(v engine.AdvisoryVerdict) string {
 	var best []engine.Frame
@@ -109,11 +143,11 @@ func renderTable(report *Report) string {
 	collapse := !report.ListAll && undecided > collapseAbove
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "DEPENDENCY\tADVISORY\tVERDICT\tWHY\tSHORTEST CHAIN")
-	for _, v := range report.Verdicts {
+	for v, note := range report.displayVerdicts() {
 		if collapse && (v.Verdict == engine.Unknown || v.Verdict == engine.NotAnalyzed) {
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "%s@%s\t%s\t%s\t%s\t%s\n", strings.TrimPrefix(v.Purl, "pkg:"), v.Version, v.Advisory, v.Verdict, report.whyWithCode(v), dash(shortestChain(v)))
+		_, _ = fmt.Fprintf(w, "%s@%s\t%s\t%s\t%s\t%s\n", strings.TrimPrefix(v.Purl, "pkg:"), v.Version, v.Advisory, v.Verdict, report.whyWithCode(v, note), dash(shortestChain(v)))
 	}
 	_ = w.Flush()
 	if len(report.Verdicts) == 0 {
@@ -152,11 +186,11 @@ func renderTable(report *Report) string {
 func (report *Report) writeCounts(b *strings.Builder, verdict engine.Verdict) {
 	counts := map[string]int{}
 	var order []string
-	for _, v := range report.Verdicts {
+	for v, note := range report.displayVerdicts() {
 		if v.Verdict != verdict {
 			continue
 		}
-		line := report.whyWithCode(v)
+		line := report.whyWithCode(v, note)
 		if counts[line] == 0 {
 			order = append(order, line)
 		}
@@ -253,8 +287,18 @@ func triggerOnly(v engine.AdvisoryVerdict) bool {
 
 // whyWithCode is why, followed for an undecided verdict by its reason code, which scripts and
 // the documentation use.
-func (report *Report) whyWithCode(v engine.AdvisoryVerdict) string {
+func (report *Report) whyWithCode(v engine.AdvisoryVerdict, note string) string {
 	line := report.why(v)
+	if note != "" {
+		if len(v.CallChains) == 0 && (v.Verdict == engine.Reachable || v.Verdict == engine.Conditional) {
+			line = note
+			if v.Reason != "" {
+				line += " (" + v.Reason + ")"
+			}
+		} else {
+			line += "; " + note
+		}
+	}
 	if triggerOnly(v) {
 		return line + triggerOnlyNote
 	}

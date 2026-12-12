@@ -109,6 +109,42 @@ type Report struct {
 	// ParkedCards are the verdicts whose card vuln_rules parked (reason card_parked), with the
 	// reason it was parked for when the card says it.
 	ParkedCards []ParkedCard `json:"parked_cards,omitempty"`
+	// NPMCopyMismatches qualify the raw chains without changing verdicts or --fail-on.
+	NPMCopyMismatches []NPMCopyMismatch `json:"npm_copy_mismatches,omitempty"`
+}
+
+// NPMCopyMismatch identifies an edge contradicted by the lockfile. Both indices
+// are zero-based, into verdicts and that verdict's call_chains respectively.
+type NPMCopyMismatch struct {
+	VerdictIndex  int    `json:"verdict_index"`
+	ChainIndex    int    `json:"chain_index"`
+	Purl          string `json:"purl"`
+	Version       string `json:"version"`
+	Advisory      string `json:"advisory"`
+	From          string `json:"from"`
+	To            string `json:"to"`
+	LockedVersion string `json:"locked_version"`
+}
+
+// Rebuild after merging online and local results: sorting can change verdict indices.
+func (r *Report) checkNPMCopies(c Closure) {
+	r.NPMCopyMismatches = nil
+	if len(c.npmCopies) == 0 {
+		return
+	}
+	for i, v := range r.Verdicts {
+		for j, chain := range v.CallChains {
+			for k := 1; k < len(chain.Frames); k++ {
+				hop := npmHop{chain.Frames[k-1].Component, chain.Frames[k].Component}
+				if locked := c.npmCopies[hop]; locked != "" {
+					r.NPMCopyMismatches = append(r.NPMCopyMismatches, NPMCopyMismatch{
+						VerdictIndex: i, ChainIndex: j, Purl: v.Purl, Version: v.Version, Advisory: v.Advisory,
+						From: hop.from, To: hop.to, LockedVersion: locked,
+					})
+				}
+			}
+		}
+	}
 }
 
 // ParkedCard is a verdict whose card vuln_rules parked.
@@ -217,6 +253,7 @@ func Analyze(ctx context.Context, root string, closure Closure, opts Options) (*
 	sort.SliceStable(report.Graphs, func(i, j int) bool { return report.Graphs[i].Purl < report.Graphs[j].Purl })
 	attachExcerpts(ctx, report.Verdicts, root, closure.Dependencies, sources)
 	noteNoSink(report, opts.Cards)
+	report.checkNPMCopies(closure)
 	return report, nil
 }
 

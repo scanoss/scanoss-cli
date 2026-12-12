@@ -346,3 +346,32 @@ func TestClosureOfRootManifestBeatsADeeperLockfile(t *testing.T) {
 		t.Errorf("skipped = %+v\nwant %+v", got.Skipped, wantSkipped)
 	}
 }
+
+func TestNPMCopiesNeedUnambiguousLock(t *testing.T) {
+	const caller = "pkg:npm/%40scope/caller"
+	const target = "pkg:npm/target"
+	inv := sbom.Inventory{Components: []sbom.Component{
+		comp(caller, "1.0.0", "declared"),
+		comp(target, "1.0.0", "declared"),
+		comp(target, "2.0.0", "transitive"),
+	}}
+	root := sbom.DependencyRoot{Manifest: "manifest", Ecosystem: "npm", Lockfile: "package-lock.json", Status: sbom.GraphComplete,
+		Edges: []sbom.DependencyEdge{{From: caller + "@1.0.0", To: target + "@2.0.0"}}}
+	inv.Dependencies = []sbom.DependencyRoot{root}
+	c, _ := WithInstances(ClosureOf(inv), nil)
+	if c.npmCopies[npmHop{caller + "@1.0.0", target + "@1.0.0"}] != "2.0.0" {
+		t.Fatalf("missing scoped caller binding: %v", c.npmCopies)
+	}
+	incomplete, ambiguous, missing := root, root, root
+	incomplete.Status = sbom.GraphUnknown
+	missing.Lockfile = ""
+	ambiguous.Edges = append(ambiguous.Edges, sbom.DependencyEdge{From: caller + "@1.0.0", To: target + "@1.0.0"}, root.Edges[0])
+	for name, roots := range map[string][]sbom.DependencyRoot{
+		"incomplete": {incomplete}, "two roots": {root, root}, "ambiguous": {ambiguous}, "no lock": {missing},
+	} {
+		inv.Dependencies = roots
+		if got := ClosureOf(inv).npmCopies; len(got) != 0 {
+			t.Errorf("%s: unexpected conflicts %v", name, got)
+		}
+	}
+}
