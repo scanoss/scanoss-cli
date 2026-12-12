@@ -116,6 +116,62 @@ func TestRenderTable(t *testing.T) {
 	}
 }
 
+func TestTriggerEvidence(t *testing.T) {
+	trigger := engine.TargetStatus{Function: "open", Role: engine.RoleTrigger, Reachability: "reachable"}
+	root := func(status string) engine.TargetStatus {
+		return engine.TargetStatus{Function: "read", Role: engine.RoleRootCause, Reachability: status}
+	}
+	for _, tc := range []struct {
+		name    string
+		targets []engine.TargetStatus
+		want    bool
+	}{
+		{"no root listed", []engine.TargetStatus{trigger}, true},
+		{"unreachable root", []engine.TargetStatus{trigger, root("unreachable")}, true},
+		{"unresolved root", []engine.TargetStatus{root(""), trigger}, true},
+		{"unknown root", []engine.TargetStatus{trigger, root("unknown")}, true},
+		{"root omitted by chain cap", []engine.TargetStatus{trigger, root("reachable")}, false},
+		{"missing role", []engine.TargetStatus{trigger, {Reachability: "reachable"}}, false},
+		{"unknown role", []engine.TargetStatus{{Role: "other", Reachability: "reachable"}}, false},
+		{"missing status", []engine.TargetStatus{{Role: engine.RoleTrigger}}, false},
+		{"unknown status", []engine.TargetStatus{{Role: engine.RoleTrigger, Reachability: "unknown"}}, false},
+		{"no targets", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := engine.AdvisoryVerdict{
+				Verdict: engine.Reachable, Targets: tc.targets,
+				CallChains: []engine.Chain{{Target: "open", Role: engine.RoleTrigger, Frames: []engine.Frame{{Name: "app"}, {Name: "open"}}}},
+			}
+			table := renderTable(&Report{Verdicts: []engine.AdvisoryVerdict{v}})
+			a, ok := vexAnalysis(v)
+			if !ok || a.State != cdx.IASInTriage {
+				t.Fatalf("analysis = %+v, ok = %v", a, ok)
+			}
+			for _, text := range []string{table, a.Detail} {
+				if strings.Contains(text, "trigger only; no confirmed path to the root cause") != tc.want || !strings.Contains(text, "app -> open") {
+					t.Errorf("want trigger-only note = %v and shortest chain, got %q", tc.want, text)
+				}
+			}
+		})
+	}
+}
+
+func TestConditionalTriggerKeepsReason(t *testing.T) {
+	v := engine.AdvisoryVerdict{
+		Verdict: engine.Conditional, Reason: engine.ReasonConditionsNotMet,
+		Targets: []engine.TargetStatus{{Function: "open", Role: engine.RoleTrigger, Reachability: "reachable"}},
+	}
+	report := &Report{Verdicts: []engine.AdvisoryVerdict{v}}
+	table := renderTable(report)
+	if !strings.Contains(table, "trigger only") || !strings.Contains(table, "condition is not met") {
+		t.Errorf("table lost the trigger or condition: %s", table)
+	}
+	a, ok := vexAnalysis(v)
+	if !ok || a.State != cdx.IASInTriage || !strings.Contains(a.Detail, v.Reason) || !strings.Contains(a.Detail, "trigger only") {
+		t.Errorf("analysis = %+v, ok = %v", a, ok)
+	}
+}
+
 func TestRenderJSON(t *testing.T) {
 	out, err := Render(sample(), FormatJSON, "demo")
 	if err != nil {
@@ -204,7 +260,8 @@ func TestRenderTableForPeople(t *testing.T) {
 	for _, want := range []string{
 		"WHY",
 		"a call chain from your code reaches yaml.load",
-		"no call chain from your code reaches the vulnerable functions",
+		"no call chain from your code reaches a card target",
+		"which may be a trigger rather than the root cause",
 		"unknown: 41 not decided",
 		"40  another version of this package is the one analyzed (version_conflict)",
 		"card parked (low confidence)",

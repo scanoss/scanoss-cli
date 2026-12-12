@@ -957,7 +957,9 @@ CycloneDX VEX exports `reachable`, `unreachable`, `conditional` and `unknown` as
 a justification. Reachability alone cannot establish exploitability or rule out impact. Read the
 verdict from `scanoss:reachability` and, when available, the reason and shortest chain from
 `scanoss:reachability_reason` and `scanoss:call_chain`. A `not_analyzed` advisory has no VEX statement.
-This mapping does not change JSON, table output or `--fail-on`.
+For a `reachable` or `conditional` verdict, check `analysis.detail` for
+`(trigger only; no confirmed path to the root cause)`. This note is not a VEX property.
+It does not change the verdict, the triage state or `--fail-on`.
 
 If the analysis cannot rule out a call because a graph is missing, a card is partial, or a target
 matched by name only, it reports `unknown` (`dependency_without_graph`, `partial_card` or
@@ -966,8 +968,13 @@ the dependency (`dependency_not_entered`). This verdict also stays in triage. An
 functions your entry points never call (dead code) is `unknown` with reason `only_from_uncalled_code`,
 with its chains, when the project has a recognized entry point (`main`, a framework handler).
 
-The table's WHY column says each verdict in a sentence: for `reachable`, the function the shortest
-chain ends at; for `unknown` and `not_analyzed`, the reason, followed by its code. A card the rules
+The table's WHY column names the target of the shortest chain for `reachable`. It shows the same
+trigger-only note as VEX when at least one target is reachable and every reachable target is a
+trigger. This does not rule out a path to the root cause. For automated checks, use the JSON
+`targets` array: inspect `role` for every target with `reachability` set to `reachable`.
+The `--max-chains` limit can hide a path to a root cause from the displayed chains.
+
+For `unknown` and `not_analyzed`, WHY gives the reason followed by its code. A card the rules
 pipeline parked (generated but not confirmed) reads `card parked (low confidence)`. JSON reports the
 reason `card_parked` and lists those verdicts in `parked_cards` with the
 gate's `park_reason`. A card that names no vulnerable function and is not parked keeps `no_sink`. Decisive verdicts
