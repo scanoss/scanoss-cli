@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `binary scan --crypto-reachability` sends confirmed component PURLs and versions to the
+  configured API and adds direct and transitive crypto findings and component-level call
+  chains to JSON. Incomplete lookups preserve the report and return exit code 1. The default
+  scan and CycloneDX output are unchanged.
+
 ### Fixed
 
 - `vulnerabilities reach` now follows JavaScript method calls on instances stored

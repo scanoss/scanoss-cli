@@ -24,6 +24,7 @@
 package cmd
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -76,6 +77,11 @@ the hashes and any candidate version tokens in plain text (for example 3.0.13) p
 with hashes of their prefixes. File paths and binary files stay local. The CLI
 reads Go build info locally and reports it as metadata.
 
+With --crypto-reachability (JSON only), also send each distinct confirmed component PURL
+and exact version to the configured API. The report includes crypto findings and paths from
+the component through its mined dependencies, not proof the binary invokes them.
+Incomplete lookups produce a report and a nonzero exit; skipped detections are counted.
+
 Formats:
   json       components the API identified and the local metadata, per file (default)
   cyclonedx  a CycloneDX 1.6 BOM: one component per purl and version, with the files it was
@@ -85,6 +91,9 @@ Formats:
 Examples:
   # A single executable
   scanoss-cli binary scan ./bin/server --api-key $SCANOSS_API_KEY
+
+  # Crypto traces for confirmed components and their dependencies
+  scanoss-cli binary scan ./bin/server --crypto-reachability
 
   # A directory tree, written to a file
   scanoss-cli binary scan ./firmware-root -o binaries.json
@@ -106,6 +115,7 @@ func init() {
 	addAPIFlags(binaryCmd)
 	fs := binaryScanCmd.Flags()
 	fs.StringP("format", "f", binaryscan.FormatJSON, "Result output format: json, cyclonedx")
+	fs.Bool("crypto-reachability", false, "Request transitive crypto traces for exact component versions (JSON only)")
 	fs.Int("batch-size", binaryscan.DefaultBatchSize, "Most files identified in one API request")
 	fs.String("platform", binaryscan.DefaultPlatform, "Platform pulled from a multi-platform image reference (os/arch[/variant])")
 }
@@ -114,6 +124,10 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 	format, _ := cmd.Flags().GetString("format")
 	if format != binaryscan.FormatJSON && format != binaryscan.FormatCycloneDX {
 		return usageError(cmd, "unsupported --format %q for binary scan (want json or cyclonedx)", format)
+	}
+	crypto, _ := cmd.Flags().GetBool("crypto-reachability")
+	if crypto && format != binaryscan.FormatJSON {
+		return usageError(cmd, "--crypto-reachability requires --format json")
 	}
 	batchSize, _ := cmd.Flags().GetInt("batch-size")
 	if batchSize < 1 {
@@ -147,6 +161,17 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if crypto {
+		if err := client.EnrichCrypto(ctx, report); err != nil {
+			return err
+		}
+		cr := report.CryptoReachability
+		if len(cr.Results) == 0 {
+			warnf("No eligible crypto lookups (%d detections skipped); cryptography is unknown", cr.SkippedDetections)
+		} else if cr.SkippedDetections > 0 {
+			warnf("Crypto lookup skipped for %d detections without a confirmed release on an untruncated artifact", cr.SkippedDetections)
+		}
+	}
 	out, err := binaryscan.Render(report, format, project)
 	if err != nil {
 		return err
@@ -156,8 +181,13 @@ func runBinaryScan(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = w.Close() }()
-	return w.Write(out + "\n")
+	if err := errors.Join(w.Write(out+"\n"), w.Close()); err != nil {
+		return err
+	}
+	if crypto && report.CryptoReachability.Incomplete() {
+		return errors.New("crypto reachability incomplete: see crypto_reachability.results in the report")
+	}
+	return nil
 }
 
 // pullOptions are the registry settings of an image reference: the platform, and the proxy
