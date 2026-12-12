@@ -59,6 +59,9 @@ func vexAnalysis(v engine.AdvisoryVerdict) (analysis cdx.VulnerabilityAnalysis, 
 	if v.Reason != "" {
 		detail += " (" + v.Reason + ")"
 	}
+	if triggerOnly(v) {
+		detail += triggerOnlyNote
+	}
 	if chain := shortestChain(v); chain != "" {
 		detail += ": " + chain
 	}

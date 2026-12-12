@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `vulnerabilities reach` now says when only triggers are known to be reachable, not the
+  root cause. This note appears in the table and CycloneDX VEX detail. JSON verdicts and
+  `--fail-on` thresholds are unchanged.
 - `binary scan` keeps `version_from`, `version_strings` and `table_windows` in JSON evidence.
   CycloneDX occurrences carry per-file results in `additionalContext` as JSON, including any
   truncation flag. Component properties now show only shared values. `scanoss:evidence` includes

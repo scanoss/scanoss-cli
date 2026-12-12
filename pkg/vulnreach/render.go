@@ -91,9 +91,9 @@ const collapseAbove = 15
 
 // tableLegend explains the verdicts in a sentence each.
 const tableLegend = `legend:
-  reachable     a call chain from your code reaches the vulnerable function
-  conditional   a chain reaches it, but a condition of the advisory is not met or not decided
-  unreachable   no call chain from your code reaches it
+  reachable     a chain reaches a card target, which may be a trigger rather than the root cause
+  conditional   a chain reaches a card target, but an advisory condition is not met or not decided
+  unreachable   no call chain from your code reaches a card target
   unknown       the analysis could not decide (see why); never read as unreachable
   not_analyzed  no usable card for the advisory
 `
@@ -222,7 +222,7 @@ func (report *Report) why(v engine.AdvisoryVerdict) string {
 		if text, ok := reasonWords[v.Reason]; ok && !strings.HasPrefix(text, "but ") {
 			return text
 		}
-		return "no call chain from your code reaches the vulnerable functions"
+		return "no call chain from your code reaches a card target"
 	}
 	if text, ok := reasonWords[v.Reason]; ok {
 		return text
@@ -230,10 +230,34 @@ func (report *Report) why(v engine.AdvisoryVerdict) string {
 	return dash(v.Reason)
 }
 
+const triggerOnlyNote = " (trigger only; no confirmed path to the root cause)"
+
+// The engine caps the list of shortest chains. A trigger may be the only chain
+// shown even when the graph also reaches a root cause.
+func triggerOnly(v engine.AdvisoryVerdict) bool {
+	if v.Verdict != engine.Reachable && v.Verdict != engine.Conditional {
+		return false
+	}
+	found := false
+	for _, target := range v.Targets {
+		if target.Reachability != "reachable" {
+			continue
+		}
+		if target.Role != engine.RoleTrigger {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 // whyWithCode is why, followed for an undecided verdict by its reason code, which scripts and
 // the documentation use.
 func (report *Report) whyWithCode(v engine.AdvisoryVerdict) string {
 	line := report.why(v)
+	if triggerOnly(v) {
+		return line + triggerOnlyNote
+	}
 	if v.Verdict != engine.Unknown && v.Verdict != engine.NotAnalyzed || v.Reason == "" || line == v.Reason || strings.HasSuffix(line, ")") {
 		return line
 	}
@@ -257,7 +281,7 @@ func reachedTarget(v engine.AdvisoryVerdict) string {
 			return t.Function
 		}
 	}
-	return "the vulnerable function"
+	return "a card target"
 }
 
 func dash(s string) string {
