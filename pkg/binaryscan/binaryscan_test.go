@@ -28,6 +28,8 @@ import (
 	"bytes"
 	"context"
 	"debug/elf"
+	"debug/macho"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -160,6 +162,85 @@ func TestFingerprintPEAndMachO(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestFingerprintMachOZeroPadInvariance verifies that x86-64 Mach-O functions
+// with ld64 trailing zero-byte alignment padding hash identically to unpadded
+// code (fixed in binscan v0.2.6).
+func TestFingerprintMachOZeroPadInvariance(t *testing.T) {
+	// 18 x86-64 instructions ending in ret (above codesig's minInsns threshold).
+	body := []byte{
+		0x55,                   // push rbp
+		0x48, 0x89, 0xe5,       // mov rbp, rsp
+		0x48, 0x31, 0xf7,       // xor rdi, rsi
+		0x48, 0x01, 0xf7,       // add rdi, rsi
+		0x48, 0xc1, 0xef, 0x03, // shr rdi, 3
+		0x48, 0x31, 0xf7,       // xor rdi, rsi
+		0x48, 0x01, 0xf7,       // add rdi, rsi
+		0x48, 0xc1, 0xe7, 0x05, // shl rdi, 5
+		0x48, 0x31, 0xf7,       // xor rdi, rsi
+		0x48, 0x01, 0xf7,       // add rdi, rsi
+		0x48, 0xc1, 0xef, 0x07, // shr rdi, 7
+		0x48, 0x31, 0xf7,       // xor rdi, rsi
+		0x48, 0x01, 0xf7,       // add rdi, rsi
+		0x48, 0x89, 0xf8,       // mov rax, rdi
+		0x48, 0x31, 0xf0,       // xor rax, rsi
+		0x48, 0x01, 0xf0,       // add rax, rsi
+		0x5d,                   // pop rbp
+		0xc3,                   // ret
+	}
+	buildMachO := func(code []byte) []byte {
+		const (
+			hdrSize    = 32
+			segCmdSize = 72 + 80 // LC_SEGMENT_64 + 1 Section64
+			fnCmdSize  = 16      // LC_FUNCTION_STARTS (linkedit_data_command)
+			textOff    = 256
+			textAddr   = 0x100000000 + textOff
+		)
+		fnStarts := []byte{0x80, 0x02, 0x00} // ULEB128(256) = textOff, terminator 0
+		fnOff := textOff + len(code)
+		buf := make([]byte, fnOff+len(fnStarts))
+		le := binary.LittleEndian
+		le.PutUint32(buf[0:], macho.Magic64)
+		le.PutUint32(buf[4:], uint32(macho.CpuAmd64))
+		le.PutUint32(buf[8:], 3) // CPU_SUBTYPE_X86_64_ALL
+		le.PutUint32(buf[12:], uint32(macho.TypeExec))
+		le.PutUint32(buf[16:], 2) // ncmds
+		le.PutUint32(buf[20:], segCmdSize+fnCmdSize)
+		off := hdrSize
+		le.PutUint32(buf[off:], uint32(macho.LoadCmdSegment64))
+		le.PutUint32(buf[off+4:], segCmdSize)
+		copy(buf[off+8:], "__TEXT")
+		le.PutUint64(buf[off+24:], 0x100000000)         // vmaddr
+		le.PutUint64(buf[off+32:], uint64(fnOff))       // vmsize
+		le.PutUint64(buf[off+40:], 0)                   // fileoff
+		le.PutUint64(buf[off+48:], uint64(fnOff))       // filesize
+		le.PutUint32(buf[off+56:], 7)                   // maxprot
+		le.PutUint32(buf[off+60:], 5)                   // initprot
+		le.PutUint32(buf[off+64:], 1)                   // nsects
+		sec := off + 72
+		copy(buf[sec:], "__text")
+		copy(buf[sec+16:], "__TEXT")
+		le.PutUint64(buf[sec+32:], textAddr)            // addr
+		le.PutUint64(buf[sec+40:], uint64(len(code)))   // size
+		le.PutUint32(buf[sec+48:], textOff)             // offset
+		fc := off + segCmdSize
+		le.PutUint32(buf[fc:], 0x26)                    // LC_FUNCTION_STARTS
+		le.PutUint32(buf[fc+4:], fnCmdSize)
+		le.PutUint32(buf[fc+8:], uint32(fnOff))         // dataoff
+		le.PutUint32(buf[fc+12:], uint32(len(fnStarts))) // datasize
+		copy(buf[textOff:], code)
+		copy(buf[fnOff:], fnStarts)
+		return buf
+	}
+	unpadded, ok1 := Fingerprint("unpadded", buildMachO(body))
+	padded, ok2 := Fingerprint("padded", buildMachO(append(append([]byte{}, body...), make([]byte, 8)...)))
+	if !ok1 || !ok2 || len(unpadded.Codesig) != 1 || len(padded.Codesig) != 1 {
+		t.Fatalf("unexpected Mach-O fingerprint: ok=(%v,%v) codesig=(%v,%v)", ok1, ok2, unpadded.Codesig, padded.Codesig)
+	}
+	if unpadded.Codesig[0] != padded.Codesig[0] {
+		t.Fatalf("ld64 zero-pad changed Mach-O codesig: unpadded=%s padded=%s", unpadded.Codesig[0], padded.Codesig[0])
 	}
 }
 
