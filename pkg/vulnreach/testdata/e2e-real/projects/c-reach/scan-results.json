@@ -1,0 +1,12 @@
+{
+  "files": [
+    {"path": "src/main.c", "match_type": "none", "source_hash": "00000000000000000000000000000001", "file_hash": "", "matches": []},
+    {"path": "third_party/cjson/cJSON.c", "match_type": "file", "source_hash": "00000000000000000000000000000002", "file_hash": "00000000000000000000000000000002",
+     "matches": [{"url_hash": "cc01", "oss_file_path": "cJSON.c", "confidence": "HIGH"}]},
+    {"path": "third_party/cjson/cJSON.h", "match_type": "file", "source_hash": "00000000000000000000000000000003", "file_hash": "00000000000000000000000000000003",
+     "matches": [{"url_hash": "cc01", "oss_file_path": "cJSON.h", "confidence": "HIGH"}]}
+  ],
+  "components": {
+    "cc01": {"purls": ["pkg:github/davegamble/cjson"], "vendor": "davegamble", "component": "cjson", "version": "1.7.10", "url": "https://github.com/DaveGamble/cJSON"}
+  }
+}

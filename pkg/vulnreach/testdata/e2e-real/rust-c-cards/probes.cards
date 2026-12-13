@@ -1,0 +1,28 @@
+# Test-only graph probes. Only the exact fixture versions are in scope.
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-8r5v-vm4m-4g25:
+    severity: HIGH
+    message: h2 connection polling probe
+    purl: pkg:cargo/h2
+    affected:
+      - introduced: "0.3.22"
+        last_affected: "0.3.22"
+    targets:
+      - function: "h2::proto::connection.(Connection).poll"
+        role: trigger
+    vuln:
+      id: GHSA-8r5v-vm4m-4g25
+  vuln.CVE-2019-11835:
+    severity: HIGH
+    message: cJSON minification probe
+    purl: pkg:github/davegamble/cjson
+    affected:
+      - introduced: "1.7.10"
+        last_affected: "1.7.10"
+    targets:
+      - function: cJSON_Minify
+        file: cJSON.c
+        role: root_cause
+    vuln:
+      id: CVE-2019-11835

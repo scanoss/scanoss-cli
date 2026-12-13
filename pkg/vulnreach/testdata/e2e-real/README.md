@@ -50,3 +50,29 @@ The selectors in `ruby-csharp-cards/` are test probes, not production assessment
 `ruby-direct-unreach-sec` is the true REXML negative. `ruby-direct-unreach` tracks a **known
 false positive**: using `rexml/text` alone currently reaches Document via a conservative
 `clone` edge. Review any change in this result rather than treating it as a true positive.
+
+## Rust and C (local sources)
+
+From this directory, prepare the inputs once:
+
+1. With Cargo supporting lockfile v4, run
+   `cargo fetch --locked --manifest-path projects/rust-transitive-reach/Cargo.toml`.
+   Use the same Cargo registry cache (`CARGO_HOME`, default `~/.cargo`) for the benchmark.
+2. Extract `cJSON.c` and `cJSON.h` from the DaveGamble/cJSON tag `v1.7.10` to
+   `SOURCE_ROOT/c-src/cJSON-1.7.10/`. Preserve original bytes; the runner verifies both SHA-256s.
+
+Run `./run-rust-c.sh SOURCE_ROOT [path/to/scanoss-cli]` with Bash, Python 3, Cargo and
+`sha256sum`. Without a binary, Go builds the CLI first. The runner stages both variants in
+temporary directories, uses the shared lock and synthetic file matches from the positive
+fixtures, and scans offline. It never builds or runs the example apps.
+
+- Rust: only reqwest 0.11.22 is direct. The positive must show a call chain from the app
+  through reqwest and hyper 0.14.28 to h2 0.3.22; using a status code alone must not.
+  Both require all four relevant graphs, including hyper-tls 0.5.0. This checks the selected
+  path, not coverage of every crate in the lock.
+- C: the synthetic scan result identifies the vendored copy in both projects. Calling
+  `cJSON_Minify` must reach the probe; creating and deleting an object must not. This checks
+  native call resolution, not the file matching service.
+
+The probes in `rust-c-cards/` are scoped to these fixture versions. A matched probe is a
+reachability expectation, not evidence that a vulnerability is exploitable.
