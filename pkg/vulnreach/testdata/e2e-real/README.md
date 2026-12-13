@@ -1,5 +1,41 @@
 # End-to-end run on real dependencies
 
+## Eight ecosystems in one command
+
+From this directory in a Git checkout, on Linux:
+
+```bash
+./run-matrix.sh > results.tsv 2> run.log
+# Or use existing inputs without downloading:
+./run-matrix.sh --offline /path/to/sources /path/to/venv > results.tsv 2> run.log
+```
+
+The default run needs Bash, Go (see the CLI module), Python 3.9+, curl, sha256sum, Maven
+with a JDK, npm and Cargo with lockfile v4 support. It prepares the legacy projects in a
+temporary copy, using Go, Maven and Cargo caches and `npm ci --ignore-scripts`. It reads
+pinned Ruby, C#, C and Python sources without installing them or running app code.
+The Python inputs come from a PyYAML source archive and a Requests wheel, not a build
+of the old PyYAML extension. The matrix verifies source digests in both modes. Normal
+package-manager caches can grow; an existing checkout's node_modules is not replaced.
+
+`--offline SOURCE_ROOT PYTHON_PACKAGES` needs the inputs described in the Ruby/C# and
+Rust/C sections, plus installed node_modules in **both** npm fixtures and populated Go
+(including the CLI), Cargo and Maven (including source jars) caches. PYTHON_PACKAGES
+can be a Linux virtual environment or site-packages with PyYAML 5.3.1 and Requests 2.30.0.
+Only their verified Python source files go into a temporary static inventory. Paths are
+relative to the invoking directory. To include CMS replay, set `CMS_WORKER` to a trusted
+local worker executable (see below). The command never connects to UAT or Earnie.
+
+Only a zero exit status confirms the full run. Stdout has 33 tab-separated rows without
+a header (18 legacy, 11 Ruby/C#, 4 Rust/C), or 39 with the optional six CMS cases:
+project, versioned purl, advisory, verdict, reason (`-` when absent). `fixed` records an
+explicit version exclusion. Stderr includes Git revision, binary hashes and reach version.
+These are regression expectations, **not an accuracy score**: PyYAML safe_load and REXML
+text are known over-reports. Review drift rather than automatically replacing expected
+results. Run `python3 -B -m unittest test_matrix.py` for quick input and result guard tests.
+
+## Original four-ecosystem suite
+
 Small projects with real, vulnerable dependencies, each in two forms: one that calls the vulnerable
 code (`*-reach`) and one that uses the same dependency without calling it (`*-unreach`). `cards/`
 holds the cards the generator wrote for those advisories on 2026-12-06 (vuln_rules), validated
