@@ -264,3 +264,196 @@ func TestOfflineNPMNestedCopy(t *testing.T) {
 		t.Errorf("nested copy: %+v", v)
 	}
 }
+
+func TestAnalyzeRubyTransitiveProject(t *testing.T) {
+	cards := writeCards(t, map[string]string{"codec.cards": `format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-ruby-decode:
+    severity: HIGH
+    message: "Unsafe Ruby decode"
+    purl: pkg:gem/codec
+    affected: [{introduced: "0", fixed: "2.0.0"}]
+    targets:
+      - {function: "lib.(Codec::Parser).unsafe_decode#1", role: root_cause}
+    vuln:
+      id: GHSA-test-ruby-decode
+`})
+
+	runCase := func(appCode string) engine.AdvisoryVerdict {
+		root := t.TempDir()
+		write := func(file, body string) { put(t, filepath.Join(root, file), body) }
+		write("Gemfile", "source \"https://rubygems.org\"\ngem \"webframe\"\n")
+		write("Gemfile.lock", `GEM
+  remote: https://rubygems.org/
+  specs:
+    codec (1.2.0)
+    webframe (1.0.0)
+      codec (>= 1.0)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  webframe
+`)
+		write("app/controllers/api_controller.rb", appCode)
+		write("vendor/bundle/ruby/3.3.0/gems/codec-1.2.0/lib/codec.rb", `module Codec
+  class Parser
+    def self.parse_raw(input)
+      unsafe_decode(input)
+    end
+    def self.unsafe_decode(data)
+      data.to_s
+    end
+    def self.format_safe(data)
+      data.strip
+    end
+  end
+end
+`)
+		write("vendor/bundle/ruby/3.3.0/gems/webframe-1.0.0/lib/webframe.rb", `require "codec"
+module WebFrame
+  class Router
+    def handle_body(body)
+      Codec::Parser.parse_raw(body)
+    end
+    def handle_health(msg)
+      Codec::Parser.format_safe(msg)
+    end
+  end
+end
+`)
+		inv, failed := depsource.Inventory(context.Background(), root, []string{"Gemfile", "Gemfile.lock"}, depsource.Options{})
+		if len(failed) != 0 {
+			t.Fatalf("manifests failed: %v", failed)
+		}
+		report, err := Analyze(context.Background(), root, ClosureOf(inv), Options{Cards: cards})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verdictOf(t, report, "GHSA-test-ruby-decode")
+	}
+
+	vReach := runCase(`require "webframe"
+class ApiController
+  def post(body)
+    r = WebFrame::Router.new
+    r.handle_body(body)
+  end
+end
+`)
+	if vReach.Verdict != engine.Reachable || len(vReach.CallChains) == 0 {
+		t.Fatalf("ruby transitive reachable: %+v", vReach)
+	}
+
+	vUnreach := runCase(`require "webframe"
+class ApiController
+  def health(msg)
+    r = WebFrame::Router.new
+    r.handle_health(msg)
+  end
+end
+`)
+	if vUnreach.Verdict != engine.Unreachable {
+		t.Fatalf("ruby transitive unreachable: %+v", vUnreach)
+	}
+}
+
+func TestAnalyzeCSharpTransitiveProject(t *testing.T) {
+	cards := writeCards(t, map[string]string{"codec.cards": `format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-cs-decode:
+    severity: HIGH
+    message: "Unsafe C# decode"
+    purl: pkg:nuget/Acme.Codec
+    affected: [{introduced: "0", fixed: "2.0.0"}]
+    targets:
+      - {function: "Acme.Codec.(JsonReader).UnsafeDecode#1", role: root_cause}
+    vuln:
+      id: GHSA-test-cs-decode
+`})
+	nugetSources := t.TempDir()
+	put(t, filepath.Join(nugetSources, "Acme.Codec@1.2.0", "Parser.cs"), `namespace Acme.Codec
+{
+    public class JsonReader
+    {
+        public static string ParseRaw(string input) { return UnsafeDecode(input); }
+        public static string UnsafeDecode(string data) { return data; }
+        public static string FormatSafe(string data) { return data.Trim(); }
+    }
+}
+`)
+	put(t, filepath.Join(nugetSources, "Acme.Web@1.0.0", "Router.cs"), `using Acme.Codec;
+namespace Acme.Web
+{
+    public class RequestRouter
+    {
+        public string HandleBody(string body) { return JsonReader.ParseRaw(body); }
+        public string HandleHealth(string msg) { return JsonReader.FormatSafe(msg); }
+    }
+}
+`)
+
+	runCase := func(appCode string) engine.AdvisoryVerdict {
+		root := t.TempDir()
+		write := func(file, body string) { put(t, filepath.Join(root, file), body) }
+		write("App.csproj", `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Acme.Web" Version="1.0.0" /></ItemGroup></Project>`)
+		write("packages.lock.json", `{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Acme.Web": {
+        "type": "Direct",
+        "resolved": "1.0.0",
+        "dependencies": { "Acme.Codec": "1.2.0" }
+      },
+      "Acme.Codec": {
+        "type": "Transitive",
+        "resolved": "1.2.0"
+      }
+    }
+  }
+}`)
+		write("Program.cs", appCode)
+		inv, failed := depsource.Inventory(context.Background(), root, []string{"App.csproj", "packages.lock.json"}, depsource.Options{})
+		if len(failed) != 0 {
+			t.Fatalf("manifests failed: %v", failed)
+		}
+		report, err := Analyze(context.Background(), root, ClosureOf(inv), Options{
+			Cards:   cards,
+			Sources: SourceOptions{NuGetDirs: []string{nugetSources}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verdictOf(t, report, "GHSA-test-cs-decode")
+	}
+
+	vReach := runCase(`using Acme.Web;
+namespace MyApp {
+  public class Program {
+    public static void Main(string[] args) {
+      var r = new RequestRouter();
+      r.HandleBody(args[0]);
+    }
+  }
+}
+`)
+	if vReach.Verdict != engine.Reachable || len(vReach.CallChains) == 0 {
+		t.Fatalf("csharp transitive reachable: %+v", vReach)
+	}
+
+	vUnreach := runCase(`using Acme.Web;
+namespace MyApp {
+  public class Program {
+    public static void Main(string[] args) {
+      var r = new RequestRouter();
+      r.HandleHealth("ok");
+    }
+  }
+}
+`)
+	if vUnreach.Verdict != engine.Unreachable {
+		t.Fatalf("csharp transitive unreachable: %+v", vUnreach)
+	}
+}

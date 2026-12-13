@@ -206,3 +206,46 @@ func TestLocateMaven(t *testing.T) {
 		t.Error("Close left the extracted sources")
 	}
 }
+
+func TestLocateGem(t *testing.T) {
+	root := t.TempDir()
+	gemDir := filepath.Join(root, "vendor", "bundle", "ruby", "3.3.0", "gems", "codec-1.2.0")
+	put(t, filepath.Join(gemDir, "lib", "codec.rb"), "module Codec; end\n")
+	platDir := filepath.Join(root, "vendor", "bundle", "ruby", "3.3.0", "gems", "nokogiri-1.15.4-x86_64-linux")
+	put(t, filepath.Join(platDir, "lib", "nokogiri.rb"), "module Nokogiri; end\n")
+
+	s := NewSources(root, SourceOptions{})
+	got, err := s.Locate(context.Background(), dep("pkg:gem/codec", "1.2.0"))
+	if err != nil || got.Dir != gemDir || got.ImportPath != "" {
+		t.Fatalf("exact gem: %+v, %v", got, err)
+	}
+	gotPlat, err := s.Locate(context.Background(), dep("pkg:gem/nokogiri", "1.15.4"))
+	if err != nil || gotPlat.Dir != platDir {
+		t.Fatalf("platform gem: %+v, %v", gotPlat, err)
+	}
+	if _, err := s.Locate(context.Background(), dep("pkg:gem/missing", "1.0.0")); !errors.Is(err, ErrNoSource) {
+		t.Errorf("missing gem: %v", err)
+	}
+}
+
+func TestLocateNuGet(t *testing.T) {
+	root := t.TempDir()
+	sourcesRoot := t.TempDir()
+	atDir := filepath.Join(sourcesRoot, "Acme.Codec@1.2.0")
+	put(t, filepath.Join(atDir, "Parser.cs"), "namespace Acme.Codec {}\n")
+	nestedDir := filepath.Join(sourcesRoot, "newtonsoft.json", "13.0.3")
+	put(t, filepath.Join(nestedDir, "JsonConvert.cs"), "namespace Newtonsoft.Json {}\n")
+
+	s := NewSources(root, SourceOptions{NuGetDirs: []string{sourcesRoot}})
+	got, err := s.Locate(context.Background(), dep("pkg:nuget/Acme.Codec", "1.2.0"))
+	if err != nil || got.Dir != atDir || got.ImportPath != "" {
+		t.Fatalf("@-style nuget: %+v, %v", got, err)
+	}
+	gotNested, err := s.Locate(context.Background(), dep("pkg:nuget/Newtonsoft.Json", "13.0.3"))
+	if err != nil || gotNested.Dir != nestedDir {
+		t.Fatalf("nested case-insensitive nuget: %+v, %v", gotNested, err)
+	}
+	if _, err := s.Locate(context.Background(), dep("pkg:nuget/Missing.Pkg", "1.0.0")); !errors.Is(err, ErrNoSource) {
+		t.Errorf("missing nuget: %v", err)
+	}
+}

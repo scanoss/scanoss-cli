@@ -62,6 +62,12 @@ type SourceOptions struct {
 	CargoHome string
 	// M2Repo is the local Maven repository (default: ~/.m2/repository).
 	M2Repo string
+	// GemDirs are RubyGems roots or gems/ directories to read installed gem sources from,
+	// searched before vendor/bundle, $GEM_HOME, $GEM_PATH and ~/.gem.
+	GemDirs []string
+	// NuGetDirs are directories of unpacked NuGet C# sources (e.g. <pkg>@<ver> or <pkg>/<ver>),
+	// searched before $NUGET_SOURCES for offline C# analysis.
+	NuGetDirs []string
 	// Instances are the component copies in the project tree the scan results found
 	// (WithInstances): the source of a pkg:github dependency.
 	Instances []Instance
@@ -97,6 +103,8 @@ func (l Located) packageDir() callgraph.PackageDir {
 //	Python the installed distributions (RECORD) of the project's or the active virtual environment
 //	Rust   Cargo's registry source cache, else the project's vendor/
 //	Maven  the -sources.jar beside the artifact in the local Maven repository
+//	Ruby   installed gem sources under vendor/bundle, .bundle, $GEM_HOME, $GEM_PATH, ~/.gem
+//	NuGet  unpacked C# sources under $NUGET_SOURCES (online mode queries server-mined graphs)
 //	GitHub the copy in the project tree the scan results found (C and C++)
 //
 // Nothing is downloaded and nothing is run, apart from reading go env GOMODCACHE.
@@ -136,6 +144,10 @@ func (s *Sources) Locate(ctx context.Context, dep appreach.Dependency) (Located,
 		return s.locateCargo(name, dep.Version)
 	case "maven":
 		return s.locateMaven(name, dep.Version)
+	case "gem":
+		return s.locateGem(name, dep.Version)
+	case "nuget":
+		return s.locateNuGet(name, dep.Version)
 	case "github":
 		return s.locateInstance(dep.Purl, dep.Version)
 	}
@@ -558,4 +570,91 @@ func extractJavaSources(jar, dir string) error {
 		return errors.New("no Java source in the jar")
 	}
 	return nil
+}
+
+// ---- RubyGems
+
+func (s *Sources) locateGem(name, version string) (Located, error) {
+	exact := name + "-" + version
+	prefix := exact + "-"
+	for _, dir := range s.gemDirs() {
+		cand := filepath.Join(dir, exact)
+		if info, err := os.Stat(cand); err == nil && info.IsDir() {
+			return Located{Dir: cand, Version: version}, nil
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
+				return Located{Dir: filepath.Join(dir, e.Name()), Version: version}, nil
+			}
+		}
+	}
+	return Located{}, noSource("%s %s is not installed under vendor/bundle, $GEM_HOME, $GEM_PATH or ~/.gem", name, version)
+}
+
+func (s *Sources) gemDirs() []string {
+	var dirs []string
+	addRoot := func(root string) {
+		if root == "" {
+			return
+		}
+		// Accept a gems/ directory directly, a gem home (root/gems), or a bundler tree (root/ruby/*/gems).
+		dirs = append(dirs, root, filepath.Join(root, "gems"))
+		if matches, _ := filepath.Glob(filepath.Join(root, "ruby", "*", "gems")); len(matches) > 0 {
+			slices.Sort(matches)
+			dirs = append(dirs, matches...)
+		}
+	}
+	for _, d := range s.opts.GemDirs {
+		addRoot(d)
+	}
+	addRoot(filepath.Join(s.root, "vendor", "bundle"))
+	addRoot(filepath.Join(s.root, ".bundle"))
+	addRoot(os.Getenv("GEM_HOME"))
+	for _, p := range filepath.SplitList(os.Getenv("GEM_PATH")) {
+		addRoot(p)
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		addRoot(filepath.Join(h, ".gem"))
+		addRoot(filepath.Join(h, ".local", "share", "gem"))
+	}
+	return dirs
+}
+
+// ---- NuGet (C#)
+
+func (s *Sources) locateNuGet(name, version string) (Located, error) {
+	roots := append([]string{}, s.opts.NuGetDirs...)
+	for _, p := range filepath.SplitList(os.Getenv("NUGET_SOURCES")) {
+		if p != "" {
+			roots = append(roots, p)
+		}
+	}
+	wantAt := name + "@" + version
+	wantDash := name + "-" + version
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			en := e.Name()
+			if strings.EqualFold(en, wantAt) || strings.EqualFold(en, wantDash) {
+				return Located{Dir: filepath.Join(root, en), Version: version}, nil
+			}
+			if strings.EqualFold(en, name) {
+				sub := filepath.Join(root, en, version)
+				if info, err := os.Stat(sub); err == nil && info.IsDir() {
+					return Located{Dir: sub, Version: version}, nil
+				}
+			}
+		}
+	}
+	return Located{}, noSource("%s %s has no C# source directory in $NUGET_SOURCES (use --offline=false to query mined graphs)", name, version)
 }

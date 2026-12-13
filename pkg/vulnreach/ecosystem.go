@@ -50,6 +50,8 @@ var graphEcosystems = map[string]string{
 	"golang": fragbuild.EcosystemGo,
 	"maven":  fragbuild.EcosystemJava,
 	"cargo":  fragbuild.EcosystemRust,
+	"gem":    fragbuild.EcosystemRuby,
+	"nuget":  fragbuild.EcosystemCSharp,
 	"github": EcosystemNative,
 }
 
