@@ -85,6 +85,11 @@ supporting `mine-graph -ecosystem ... -workspace ... -output ...`. First prepare
 locked npm sources with `(cd projects/npm-transitive-reach && npm ci --ignore-scripts --no-audit --no-fund)`.
 The replay itself does not fetch packages or contact a service.
 
+The version difference is intentional: the worker produces graphs with `reach-v0.79.0`
+and the CLI reads them with `reach v0.79.1`. The Ruby fix in v0.79.1 changes how the
+reader connects calls across packages, not the stored graphs. A worker built with
+v0.79.1 is rejected because it would no longer test the older producer.
+
 The worker mines seven fresh fragments in a private temporary directory. Before analyzing
 any app, the runner checks npm package names and versions, graph counts, schema 1.42,
 producer `reach-v0.79.0`, and algorithms `graph-algo-node-23`, `graph-algo-rb-10`,
