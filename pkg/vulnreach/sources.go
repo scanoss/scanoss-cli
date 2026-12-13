@@ -103,6 +103,8 @@ func (l Located) packageDir() callgraph.PackageDir {
 //	Python the installed distributions (RECORD) of the project's or the active virtual environment
 //	Rust   Cargo's registry source cache, else the project's vendor/
 //	Maven  the -sources.jar beside the artifact in the local Maven repository
+//	Ruby   installed gem sources under vendor/bundle, .bundle, $GEM_HOME, $GEM_PATH, ~/.gem
+//	NuGet  unpacked C# sources under $NUGET_SOURCES (online mode queries server-mined graphs)
 //	GitHub the copy in the project tree the scan results found (C and C++)
 //
 // Nothing is downloaded and nothing is run, apart from reading go env GOMODCACHE.

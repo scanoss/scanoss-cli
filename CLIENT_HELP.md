@@ -1078,9 +1078,11 @@ Where the dependency source comes from (nothing is downloaded or run):
 | Python | the project's `.venv`, `venv`, `$VIRTUAL_ENV` and `--python-packages`: the `.py`/`.pyi` files each distribution's `RECORD` lists |
 | Rust | `$CARGO_HOME/registry/src` (run `cargo fetch` first), else `vendor/` |
 | Java | `-sources.jar` in `~/.m2/repository` (Gradle's cache and Maven settings are not read) |
+| Ruby | installed gem sources under `vendor/bundle`, `.bundle`, `$GEM_HOME`, `$GEM_PATH`, `~/.gem` and `~/.local/share/gem` |
+| C# (`pkg:nuget`) | unpacked C# sources under `$NUGET_SOURCES` (`<pkg>@<ver>`, `<pkg>-<ver>`, or `<pkg>/<ver>`, case-insensitive on package name); `~/.nuget/packages` holds assemblies only and is not read — use `--offline=false` to query server-mined NuGet graphs |
 | C, C++ (`pkg:github`) | the copy in the project tree that `--scan-results` found (e.g. lz4 vendored under `third_party/lz4`) |
 
-Other ecosystems (NuGet, Ruby, ...) have no source lookup: their dependencies are `unknown`.
+Other ecosystems (Composer, Hex, CocoaPods, ...) have no source lookup: their dependencies are `unknown`.
 
 C and C++ components come from `--scan-results`: each `pkg:github` component the scan matched by
 whole files is a copy, at the version the scan gave, rooted where the matched path inside the
