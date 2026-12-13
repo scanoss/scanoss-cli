@@ -1,0 +1,12 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    loofah (2.18.0)
+    rails-html-sanitizer (1.4.2)
+      loofah (~> 2.3)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  rails-html-sanitizer (= 1.4.2)

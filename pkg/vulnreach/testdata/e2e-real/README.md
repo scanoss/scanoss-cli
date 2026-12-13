@@ -27,3 +27,26 @@ jars, npm packages), runs `scanoss-cli vulnerabilities reach` on every project a
 The qs card is vuln_rules' `cards/javascript/npm/qs/GHSA-hrpp-h998-j3pp.cards` (vuln_rules#88).
 
 GHSA-6757-jp84-gxfx (pyyaml, fixed in 5.3.1) is in `cards/` and must not apply to 5.3.1.
+
+## Ruby and C# (local sources)
+
+Run `./run-ruby-csharp.sh SOURCE_ROOT [path/to/scanoss-cli]` with Bash and Python 3.
+Omit the binary to build from this checkout with Go. The scans run offline; unpack these
+sources first, without changing their directory layout:
+
+- `SOURCE_ROOT/gems/{rexml-3.2.5,rails-html-sanitizer-1.4.2,loofah-2.18.0}/lib/` from the gems.
+- `SOURCE_ROOT/nuget-sources/Newtonsoft.Json@12.0.3/` containing `JsonConvert.cs` and peers
+  from `Src/Newtonsoft.Json` in the JamesNK/Newtonsoft.Json 12.0.3 tag (not a binary NuGet package).
+
+The eleven projects are static-analysis fixtures with reduced lockfiles, not apps to install.
+They pair reachable and unreachable calls for REXML, Rails HTML sanitizer → Loofah,
+Newtonsoft.Json, and **synthetic** Benchmark.JsonBridge → real Newtonsoft.Json. The bridge
+under `nuget-sources/` tests stitching without claiming a particular third-party package
+permits this dependency version. The runner checks the actual components in each positive
+chain and requires graphs even for negatives. For REXML 3.3.2 and Newtonsoft.Json 13.0.3,
+it requires an explicit `not_affected_version` entry; these cases need no sources.
+
+The selectors in `ruby-csharp-cards/` are test probes, not production assessments.
+`ruby-direct-unreach-sec` is the true REXML negative. `ruby-direct-unreach` tracks a **known
+false positive**: using `rexml/text` alone currently reaches Document via a conservative
+`clone` edge. Review any change in this result rather than treating it as a true positive.
