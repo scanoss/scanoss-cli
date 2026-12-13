@@ -244,6 +244,66 @@ func TestFingerprintMachOZeroPadInvariance(t *testing.T) {
 	}
 }
 
+// TestFingerprintPESparsePdata verifies that Fingerprint recovers x86-64
+// functions from a PE32+ executable with empty .pdata (fixed in binscan v0.2.7).
+func TestFingerprintPESparsePdata(t *testing.T) {
+	fnA := []byte{
+		0x55, 0x48, 0x89, 0xe5,
+		0x48, 0x31, 0xf7, 0x48, 0x01, 0xf7, 0x48, 0xc1, 0xef, 0x03,
+		0x48, 0x31, 0xf7, 0x48, 0x01, 0xf7, 0x48, 0xc1, 0xe7, 0x05,
+		0x48, 0x31, 0xf7, 0x48, 0x01, 0xf7, 0x48, 0xc1, 0xef, 0x07,
+		0x48, 0x31, 0xf7, 0x48, 0x01, 0xf7, 0x48, 0x89, 0xf8,
+		0x5d, 0xc3,
+	}
+	fnB := append([]byte{}, fnA...)
+	fnB[len(fnB)-4] = 0xc7
+
+	text := make([]byte, 0, 128)
+	text = append(text, fnA...)
+	for len(text)%16 != 0 {
+		text = append(text, 0xcc)
+	}
+	text = append(text, fnB...)
+	text = append(text, 0xcc, 0xcc, 0xcc, 0xcc)
+
+	const (
+		peOff      = 0x80
+		optSize    = 240
+		secHdrOff  = peOff + 4 + 20 + optSize
+		textFileOf = 0x200
+		textRVA    = 0x1000
+	)
+	rawSize := ((len(text) + 0x1ff) / 0x200) * 0x200
+	img := make([]byte, textFileOf+rawSize)
+	le := binary.LittleEndian
+	copy(img[0:2], "MZ")
+	le.PutUint32(img[0x3c:0x40], peOff)
+	copy(img[peOff:peOff+4], "PE\x00\x00")
+	fh := peOff + 4
+	le.PutUint16(img[fh+0:], 0x8664)
+	le.PutUint16(img[fh+2:], 1)
+	le.PutUint16(img[fh+16:], optSize)
+	le.PutUint16(img[fh+18:], 0x22)
+	oh := fh + 20
+	le.PutUint16(img[oh+0:], 0x20b)
+	le.PutUint64(img[oh+24:], 0x140000000)
+	le.PutUint32(img[oh+32:], 0x1000)
+	le.PutUint32(img[oh+36:], 0x200)
+	le.PutUint32(img[oh+108:], 16)
+	copy(img[secHdrOff:], ".text")
+	le.PutUint32(img[secHdrOff+8:], uint32(len(text)))
+	le.PutUint32(img[secHdrOff+12:], textRVA)
+	le.PutUint32(img[secHdrOff+16:], uint32(rawSize))
+	le.PutUint32(img[secHdrOff+20:], textFileOf)
+	le.PutUint32(img[secHdrOff+36:], 0x60000020)
+	copy(img[textFileOf:], text)
+
+	a, ok := Fingerprint("sparse.dll", img)
+	if !ok || len(a.Codesig) != 2 {
+		t.Fatalf("sparse-pdata PE: ok=%v codesig=%v, want 2 hashes", ok, a.Codesig)
+	}
+}
+
 // The strings of a Go program are the same hashes whatever the container format: the ones of its
 // linux ELF build that live in the program's own data appear in its PE and Mach-O builds.
 func TestPEAndMachOStringsMatchELF(t *testing.T) {
