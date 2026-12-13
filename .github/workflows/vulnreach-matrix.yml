@@ -1,0 +1,128 @@
+name: Vulnerability reachability matrix
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/vulnreach-matrix.yml
+      - pkg/vulnreach/testdata/e2e-real/**
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: 33 source expectations across eight ecosystems
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Prepare dependencies and check source verdicts
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CMS_WORKER
+          log="$RUNNER_TEMP/matrix.log"
+          if ! pkg/vulnreach/testdata/e2e-real/run-matrix.sh > "$RUNNER_TEMP/matrix.tsv" 2> "$log"; then
+            # Keep raw package-manager and scanner output out of the public record.
+            if grep -Eq 'checksum mismatch|unsafe archive|unexpected source link' "$log"; then
+              echo 'Source integrity check failed; verify the upstream inputs.'
+            elif grep -Eq 'verdicts differ|^[-a-z0-9]+: (expected|unexpected|missing|no |incorrect)' "$log"; then
+              echo 'A graph or verdict expectation failed; compare the affected fixtures locally.'
+            else
+              echo 'Matrix execution failed; check the build, registries and fixture preparation.'
+            fi
+            exit 1
+          fi
+
+      - name: Check the complete baseline and stage only public evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          rows = (temp / "matrix.tsv").read_bytes().splitlines(keepends=True)
+          keys = {tuple(row.split(b"\t")[:3]) for row in rows}
+          if len(rows) != 33 or len(keys) != 33:
+              sys.exit("Expected 33 distinct project/package/advisory rows")
+          # Bind *all* fields to the reviewed expectations, independent of row order.
+          # See workflows/README.md before changing this digest.
+          results = b"".join(sorted(rows))
+          digest = hashlib.sha256(results).hexdigest()
+          if digest != "65481d586eab802464e836e22d5d521a5b94934bff3b64581a6d3c526ed43739":
+              sys.exit("Unexpected matrix rows; compare with the last successful artifact")
+
+          log = (temp / "matrix.log").read_text(errors="replace").splitlines()
+
+          def field(name, pattern):
+              values = [line.partition("=")[2] for line in log if line.startswith(name + "=")]
+              if len(values) != 1 or not re.fullmatch(pattern, values[0]):
+                  sys.exit(f"Missing, duplicate or invalid {name}")
+              return values[0]
+
+          revision = field("revision", r"[a-f0-9]{40} mode=prepare")
+          if revision != os.environ["GITHUB_SHA"] + " mode=prepare":
+              sys.exit("Matrix did not run at the event SHA")
+          cli = field("cli_sha256", r"[a-f0-9]{64}")
+          reach = field("reach", r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?")
+          if not any(line.split()[:2] == ["github.com/scanoss/reach", reach]
+                     for line in Path("go.mod").read_text().splitlines()):
+              sys.exit("Built CLI reach version differs from go.mod")
+
+          evidence = temp / "vulnreach"
+          evidence.mkdir()
+          (evidence / "results.tsv").write_bytes(results)
+          (evidence / "provenance.txt").write_text(
+              f"revision={revision}\ncli_sha256={cli}\nreach={reach}\nresults_sha256={digest}\n"
+          )
+          PY
+
+      - name: Retain verified results
+        uses: actions/upload-artifact@v7
+        with:
+          name: vulnreach-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/vulnreach/results.tsv
+            ${{ runner.temp }}/vulnreach/provenance.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summarize the source baseline
+        if: success()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          ### 33/33 source expectations matched across eight ecosystems
+          The artifact contains sorted TSV results and build provenance. This checks
+          for drift, not accuracy: PyYAML safe_load and REXML text still over-report.
+          No CMS replay, live service checks or exploitability claims.
+          SUMMARY
+
+      - name: Explain how to investigate a failure
+        if: failure()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          ### Matrix incomplete — do not accept a new baseline
+          Inspect the failing step. Reproduce at the event SHA on Linux with
+          pkg/vulnreach/testdata/e2e-real/run-matrix.sh and capture stdout and stderr separately.
+          Check registry access and pinned source checksums before investigating changed
+          verdicts. Compare with the last successful artifact; see .github/workflows/README.md.
+          SUMMARY

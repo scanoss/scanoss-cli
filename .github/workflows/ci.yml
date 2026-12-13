@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Read minimum Go version
         id: minimum
@@ -37,6 +39,14 @@ jobs:
 
       - name: Run tests
         run: go test -v ./...
+
+      # The ./... pattern skips packages under testdata.
+      - name: Check reachability benchmark guards
+        if: matrix.name == 'toolchain'
+        run: |
+          go test -count=1 ./pkg/vulnreach/testdata/e2e-real/cms-replay
+          cd pkg/vulnreach/testdata/e2e-real
+          python3 -B -m unittest test_matrix.py
 
       - name: Run go vet
         run: go vet ./...

@@ -9,7 +9,7 @@ Automated workflows for building, testing, and releasing the scanoss project.
 **Triggers**: pushes and pull requests.
 
 **Jobs**:
-- **test** — Go unit tests + `go vet`.
+- **test** — Go unit tests + `go vet`. The toolchain job also runs the Go CMS replay and Python matrix guard tests under `testdata`, which `go test ./...` skips.
 - **build-cli** — builds the `scanoss-cli` CLI (`go build -o scanoss-cli ./cmd/scanoss-cli`).
 - **cyclonedx** — validates the CLI's CycloneDX output against the 1.7 schema with the official `cyclonedx-cli` (pinned, SHA-256 checked), from the invented data in `testdata/cyclonedx` and `pkg/aiusage/testdata`. Run it locally with `scripts/validate-cyclonedx.sh <scanoss-cli> <cyclonedx-cli>`.
 - **build-and-test-libscanoss** — builds the shared library on Linux and macOS and exercises the Python and Node.js wrappers.
@@ -78,6 +78,36 @@ Reusable workflow that cross-compiles the shared library:
 - **Windows** (MinGW) → `libscanoss-cli-windows-amd64.dll`
 
 It also loads each library through the Python wrapper as a smoke test.
+
+### 5. Vulnerability reachability matrix (`vulnreach-matrix.yml`)
+
+Runs at 03:37 UTC daily, via **Run workflow**, and on PRs touching this workflow
+or [the suite](../../pkg/vulnreach/testdata/e2e-real/README.md). Other PRs keep
+the fast replay and input guard tests in CI. The full job prepares public
+dependencies on Linux and runs the CLI offline. Only public downloads are
+needed; no secrets or private worker. A green run means the **33 source
+expectations** matched, not that the results are all correct: PyYAML
+`safe_load` and REXML text are known over-reports. This is not a CMS, UAT or Earnie test.
+
+Successful runs retain `vulnreach-<run-id>-<attempt>` for 30 days: sorted
+`results.tsv` and `provenance.txt` (tested SHA, mode, CLI and results SHA-256,
+reach version). For PRs the SHA identifies the tested merge, not just the head.
+To investigate, download the last good artifact to a separate directory and
+reproduce from the repo root at the failed revision:
+
+```bash
+pkg/vulnreach/testdata/e2e-real/run-matrix.sh > actual.tsv 2> run.log
+# Only after a zero exit:
+LC_ALL=C sort actual.tsv > actual.sorted.tsv
+diff -u /path/to/last-good/results.tsv actual.sorted.tsv
+sha256sum actual.sorted.tsv
+```
+
+Check `run.log` for toolchain, download or checksum failures first. Never refresh
+the digest automatically. For intentional changes, review the actual row diff
+against the affected call paths, change the relevant expectations and update the
+workflow digest together in a PR. Explain the changed verdicts and adjust the
+count and summaries if cases were added or removed.
 
 ## Creating a release
 
