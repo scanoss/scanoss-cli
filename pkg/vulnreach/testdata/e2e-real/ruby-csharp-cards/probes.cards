@@ -1,0 +1,43 @@
+# Test-only selectors for call graph regressions, not production assessments.
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-4xqq-m2hx-25v8:
+    severity: HIGH
+    message: REXML parser probe
+    purl: pkg:gem/rexml
+    affected:
+      - introduced: "0"
+        fixed: "3.3.2"
+    targets:
+      - function: "lib::rexml::parsers.(REXML::Parsers::BaseParser).pull_event#0"
+        role: root_cause
+      - function: "lib::rexml.(REXML::Document).initialize#2"
+        role: trigger
+    vuln:
+      id: GHSA-4xqq-m2hx-25v8
+  vuln.GHSA-486f-rjc8-qp9w:
+    severity: HIGH
+    message: Loofah CSS probe
+    purl: pkg:gem/loofah
+    affected:
+      - introduced: "2.1.0"
+        fixed: "2.19.1"
+    targets:
+      - function: "lib::loofah::html5.(Loofah::HTML5::Scrub).scrub_css#1"
+        role: root_cause
+    vuln:
+      id: GHSA-486f-rjc8-qp9w
+  vuln.GHSA-5crp-9r3c-p9vr:
+    severity: HIGH
+    message: JSON deserialization probe
+    purl: pkg:nuget/Newtonsoft.Json
+    affected:
+      - introduced: "0"
+        fixed: "13.0.1"
+    targets:
+      - function: "Newtonsoft.Json.(JsonConvert).DeserializeObject#1"
+        role: trigger
+      - function: "Newtonsoft.Json.Linq.(JToken).Parse#1"
+        role: trigger
+    vuln:
+      id: GHSA-5crp-9r3c-p9vr
