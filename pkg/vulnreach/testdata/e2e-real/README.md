@@ -34,6 +34,32 @@ These are regression expectations, **not an accuracy score**: PyYAML safe_load a
 text are known over-reports. Review drift rather than automatically replacing expected
 results. Run `python3 -B -m unittest test_matrix.py` for quick input and result guard tests.
 
+## Check saved online reports without contacting the server
+
+Use the sorted 33-row `results.tsv` from the source workflow artifact (not a CMS run).
+If using successful local source-only output, sort it with `LC_ALL=C sort` first.
+For each non-C project, save the JSON from an independently authorized
+`vulnerabilities reach` run with `--offline=false --no-offline-fallback --no-cache --format json`
+as `online-nofallback-<project>.json` in a fresh directory. Use the same dependency inputs.
+Keep raw reports outside Git. Supply the expected rules version independently:
+
+```bash
+python3 -B check_online.py results.tsv "$REPORT_DIR" "$EXPECTED_RULES_VERSION"
+```
+
+The check requires 31 matches across 24 projects. The two vendored C cases run locally
+even without fallback and do not count as server evidence. Each report must show a
+positive server count, no local dependencies and none without server data. These counts
+are per report, so any incomplete coverage conservatively fails the whole project.
+Unrelated advisories are allowed; each expected target must occur exactly once with the
+expected verdict and reason. A fixed version needs an explicit `not_affected_version` row.
+A changed ruleset, missing graph or unavailable synthetic dependency can cause drift;
+investigate it rather than changing the baseline automatically.
+
+This checks saved reports, not the identity or freshness of the server, the command
+used to collect them, or parity with another client. Record those separately.
+Keep the reviewed digest in `check_online.py` in sync with the source workflow.
+
 ## Original four-ecosystem suite
 
 Small projects with real, vulnerable dependencies, each in two forms: one that calls the vulnerable
