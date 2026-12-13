@@ -76,3 +76,24 @@ fixtures, and scans offline. It never builds or runs the example apps.
 
 The probes in `rust-c-cards/` are scoped to these fixture versions. A matched probe is a
 reachability expectation, not evidence that a vulnerability is exploitable.
+
+## CMS fragment replay (local worker)
+
+Run `./run-cms.sh SOURCE_ROOT CMS_WORKER` with the Ruby/C# source layout above,
+a populated Go module cache for this checkout, and a trusted local worker executable
+supporting `mine-graph -ecosystem ... -workspace ... -output ...`. First prepare the
+locked npm sources with `(cd projects/npm-transitive-reach && npm ci --ignore-scripts --no-audit --no-fund)`.
+The replay itself does not fetch packages or contact a service.
+
+The worker mines seven fresh fragments in a private temporary directory. Before analyzing
+any app, the runner checks npm package names and versions, graph counts, schema 1.42,
+producer `reach-v0.79.0`, and algorithms `graph-algo-node-23`, `graph-algo-rb-10`,
+`graph-algo-cs-3`. It prints producer evidence to stderr and six verdict rows to stdout.
+Fragments are removed on exit. To test the fragment checks without the worker or any
+fixtures installed, run `go test -count=1 ./cms-replay` from this directory.
+
+The replay uses the Go engine pinned by the CLI with explicit dependency edges, not
+manifest discovery or an HTTP API. The positive paths must include body-parser → qs
+(Express re-exports the middleware), Rails HTML sanitizer → Loofah, or the synthetic
+Benchmark.JsonBridge → Newtonsoft.Json. The negatives must resolve the same targets
+but have no chains. This checks producer/consumer compatibility, not a UAT deployment.
