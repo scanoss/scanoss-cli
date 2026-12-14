@@ -126,16 +126,16 @@ func AnalyzeOnline(ctx context.Context, root string, closure Closure, opts Optio
 			slog.Warn("the server answered with different vulnerability rules versions", "first", rules, "other", resp.VulnRulesVersion)
 		}
 		rules = cmp.Or(rules, resp.VulnRulesVersion)
-		byPurl := map[string]engine.DependencyDTO{}
+		byPin := map[engine.ComponentKey]engine.DependencyDTO{}
 		for _, dto := range resp.Dependencies {
-			byPurl[dto.Purl] = dto
+			byPin[engine.ComponentKey{Purl: dto.Purl, Version: dto.Version}] = dto
 		}
 		for _, d := range deps {
-			dto, ok := byPurl[d.Purl]
-			if ok && dto.InfoCode == engine.InfoReady && dto.Version == d.Version {
+			dto, ok := byPin[engine.ComponentKey{Purl: d.Purl, Version: d.Version}]
+			if ok && dto.InfoCode == engine.InfoReady {
 				stats.ServerDependencies++
 				server = append(server, dto.Advisories...)
-				notAffected = append(notAffected, dto.NotAffectedVersion...)
+				notAffected = appendExclusions(notAffected, dto, dto.Advisories)
 				continue
 			}
 			if !ok {
@@ -236,20 +236,47 @@ func withoutData(report *Report, deps []engine.DependencyDTO, opts Options) {
 			reason, graph = ReasonServerGraphStale, "graph outdated on server ("+strings.TrimPrefix(dto.InfoMessage, ReasonServerGraphStale+": ")+")"
 		}
 		report.Graphs = append(report.Graphs, GraphStatus{Purl: dto.Purl, Version: dto.Version, Reason: graph})
-		if len(dto.Advisories) > 0 {
-			report.Verdicts = append(report.Verdicts, dto.Advisories...)
-			report.NotAffectedVersion = append(report.NotAffectedVersion, dto.NotAffectedVersion...)
-			continue
-		}
-		dep := appreach.Dependency{Purl: dto.Purl, Version: dto.Version, Direct: dto.Direct}
-		for _, cand := range Select([]appreach.Dependency{dep}, opts.Cards) {
-			for _, c := range append(append([]*engine.Card{}, cand.InRange...), cand.Undecided...) {
-				report.Verdicts = append(report.Verdicts, engine.AdvisoryVerdict{Purl: dto.Purl, Version: dto.Version, Direct: dto.Direct,
-					Advisory: c.Advisory, Aliases: c.Aliases, Severity: c.Severity, Verdict: engine.Unknown, Reason: reason})
+		start := len(report.Verdicts)
+		report.Verdicts = append(report.Verdicts, dto.Advisories...)
+		if len(dto.Advisories) == 0 {
+			dep := appreach.Dependency{Purl: dto.Purl, Version: dto.Version, Direct: dto.Direct}
+			for _, cand := range Select([]appreach.Dependency{dep}, opts.Cards) {
+				for _, c := range append(append([]*engine.Card{}, cand.InRange...), cand.Undecided...) {
+					report.Verdicts = append(report.Verdicts, engine.AdvisoryVerdict{Purl: dto.Purl, Version: dto.Version, Direct: dto.Direct,
+						Advisory: c.Advisory, Aliases: c.Aliases, Severity: c.Severity, Verdict: engine.Unknown, Reason: reason})
+				}
 			}
+		}
+		if dto.InfoCode == engine.InfoNoInfo {
+			report.NotAffectedVersion = appendExclusions(report.NotAffectedVersion, dto, report.Verdicts[start:])
 		}
 	}
 	sort.SliceStable(report.Graphs, func(i, j int) bool { return report.Graphs[i].Purl < report.Graphs[j].Purl })
+}
+
+// A version exclusion needs no graph. Keep it only for this exact pin, and
+// never alongside a verdict (even an unknown) for the same advisory or alias.
+func appendExclusions(dst []engine.NotAffectedVersion, dto engine.DependencyDTO, verdicts []engine.AdvisoryVerdict) []engine.NotAffectedVersion {
+	if len(dto.NotAffectedVersion) == 0 {
+		return dst
+	}
+	seen := make(map[string]bool)
+	for _, v := range verdicts {
+		seen[v.Advisory] = true
+		for _, alias := range v.Aliases {
+			seen[alias] = true
+		}
+	}
+	for _, x := range dto.NotAffectedVersion {
+		if x.Purl != dto.Purl || x.Version != dto.Version || x.Advisory == "" {
+			continue
+		}
+		if seen[x.Advisory] || slices.ContainsFunc(x.Aliases, func(id string) bool { return seen[id] }) {
+			continue
+		}
+		dst = append(dst, x)
+	}
+	return dst
 }
 
 // knownAdvisories asks the API for the advisories it lists for the pinned dependencies. The
