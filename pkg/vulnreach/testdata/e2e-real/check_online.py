@@ -1,6 +1,7 @@
 """Compare saved server-only CLI reports with the reviewed source matrix. No network."""
 from collections import defaultdict
 import hashlib
+from itertools import groupby
 import json
 from pathlib import Path
 import sys
@@ -8,6 +9,14 @@ import sys
 
 SOURCE_SHA256 = "e2fa20a60da59f013ee25acc284531ceb146a731f9746605b0fae3738424706c"
 NATIVE = {"c-reach", "c-unreach"}
+APPLICATION = "pkg:generic/project"
+# Intermediaries a positive chain must cross, in order. Other projects call the target directly.
+VIA = {
+    "npm-transitive": [["pkg:npm/express@4.17.1"], ["pkg:npm/body-parser@1.19.0"]],
+    "ruby-transitive": [["pkg:gem/rails-html-sanitizer@1.4.2"]],
+    "csharp-transitive": [["pkg:nuget/FluentAssertions.Json@6.0.0"]],
+    "rust-transitive": [["pkg:cargo/reqwest@0.11.22", "pkg:cargo/hyper@0.14.28"]],
+}
 
 
 def expectations(source):
@@ -19,6 +28,18 @@ def expectations(source):
         if project not in NATIVE:
             projects[project].append((target, advisory, verdict, reason))
     return projects
+
+
+def routes(project, target):
+    """Component sequences that count as the expected route from the application to the target."""
+    return [[APPLICATION, *via, target] for via in VIA.get(project.rsplit("-", 1)[0], [[]])]
+
+
+def components(chain):
+    frames = chain.get("frames") if isinstance(chain, dict) else None
+    if not isinstance(frames, list) or not all(isinstance(f, dict) for f in frames):
+        return None
+    return [name for name, _ in groupby(f.get("component") for f in frames)]
 
 
 def unique_fields(pairs):
@@ -60,7 +81,7 @@ def index_rows(report):
     return rows
 
 
-def mismatch(matches, verdict, reason):
+def mismatch(matches, verdict, reason, expected_routes):
     if len(matches) != 1:
         return f"expected one matching row, got {len(matches)}"
     section, row = matches[0]
@@ -73,12 +94,12 @@ def mismatch(matches, verdict, reason):
         return f"expected reason {reason}"
     if row.get("partial"):
         return "partial result"
+    if section == "verdicts" and row.get("direct") is not (len(expected_routes[0]) == 2):
+        return "unexpected direct/transitive flag"
     chains = row.get("call_chains")
     if verdict in ("reachable", "conditional"):
-        if not isinstance(chains, list) or not any(
-                isinstance(c, dict) and isinstance(c.get("frames"), list) and c["frames"]
-                for c in chains):
-            return "missing positive chain"
+        if not isinstance(chains, list) or not any(components(c) in expected_routes for c in chains):
+            return "no chain through the expected components"
     if verdict in ("unreachable", "fixed") and chains:
         return "unexpected call chain"
 
@@ -103,7 +124,7 @@ def check(projects, directory, rules):
             print(f"{project}: {error}", file=sys.stderr)
         for target, advisory, verdict, reason in expected:
             purl, version = target.rsplit("@", 1)
-            problem = mismatch(rows[purl, version, advisory], verdict, reason)
+            problem = mismatch(rows[purl, version, advisory], verdict, reason, routes(project, target))
             if problem:
                 print(f"{project} {target} {advisory}: {problem}", file=sys.stderr)
             elif not errors:
