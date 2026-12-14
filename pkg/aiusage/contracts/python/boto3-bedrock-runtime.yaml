@@ -1,0 +1,26 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: boto3-bedrock-runtime
+  coordinates: [boto3]
+  version_range: ">=1.28,<2.0"
+  description: The Bedrock Runtime client boto3.client("bedrock-runtime") and a Session's client("bedrock-runtime") build.
+contracts:
+  - {method: boto3.Session, arity: 0, return: {type: boto3.session.Session, confidence: high}, role: factory}
+  - {method: boto3.Session.<init>, arity: 0, return: {type: boto3.session.Session, confidence: high}, role: factory}
+  - {method: boto3.session.Session, arity: 0, return: {type: boto3.session.Session, confidence: high}, role: factory}
+  - {method: boto3.session.Session.<init>, arity: 0, return: {type: boto3.session.Session, confidence: high}, role: factory}
+  - method: boto3.client
+    arity: 1
+    when: {arg_index: 0, arg_value_in: ["'bedrock-runtime'", "\"bedrock-runtime\"", "bedrock-runtime"]}
+    return: {type: botocore.client.BedrockRuntime, confidence: high}
+    role: factory
+  - method: boto3.session.Session.client
+    arity: 1
+    when: {arg_index: 0, arg_value_in: ["'bedrock-runtime'", "\"bedrock-runtime\"", "bedrock-runtime"]}
+    return: {type: botocore.client.BedrockRuntime, confidence: high}
+    role: factory
+hierarchy:
+  boto3.session.Session: [builtins.object]
+  botocore.client.BedrockRuntime: [builtins.object]
+  builtins.object: []

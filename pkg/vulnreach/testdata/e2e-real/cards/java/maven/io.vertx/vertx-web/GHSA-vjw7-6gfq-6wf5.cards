@@ -1,0 +1,44 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-vjw7-6gfq-6wf5:
+    severity: CRITICAL
+    message: 'io.vertx:vertx-web: Path Traversal in Eclipse Vert'
+    purl: pkg:maven/io.vertx/vertx-web
+    affected:
+      - introduced: 3.0.0
+        fixed: 3.9.4
+    targets:
+      - function: io.vertx.ext.web.handler.impl.(StaticHandlerImpl).handle#1
+        role: root_cause
+        as_generated: io.vertx.ext.web.handler.impl.StaticHandlerImpl.handle
+        resolution: normalized
+      - function: io.vertx.ext.web.handler.impl.(StaticHandlerImpl).<init>#1
+        role: trigger
+        as_generated: io.vertx.ext.web.handler.impl.StaticHandlerImpl.<init>
+        resolution: overloads
+      - function: io.vertx.ext.web.handler.impl.(StaticHandlerImpl).<init>#2
+        role: trigger
+        as_generated: io.vertx.ext.web.handler.impl.StaticHandlerImpl.<init>
+        resolution: overloads
+    vuln:
+      id: GHSA-vjw7-6gfq-6wf5
+      aliases:
+        - CVE-2019-17640
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2023-11-08T04:01:25Z"
+      fix_commits:
+        - vert-x3/vertx-web@b12f7c4c6576a8adc3f683b2899de4b0e7d099e4
+      validated_against: pkg:maven/io.vertx/vertx-web@3.9.3
+      partial: false
+      unvalidated: false
+      confidence: low
+      inputs:
+        - Server runs on a platform where '\' is a path separator (Windows). On POSIX the backslash is an ordinary filename character, so the backslash-based traversal does not escape the webroot.
+        - Attacker controls the request URI so that, after URI decoding, it contains backslash traversal sequences (e.g. /%5C..%5C..%5Csecret.txt or paths mixing '/' and '\') that escape the configured webroot.
+        - A StaticHandler is mounted on the router and serves a real webroot directory (StaticHandler.create("webroot") / setRoot), so file requests actually flow into StaticHandlerImpl.handle; the traversal is only meaningful when the handler is not restricted to a path that is unreachable via backslashes.
+      exploitability_summary: 'Any application that serves files with StaticHandler on a vulnerable 3.x (>=3.0.0, <3.9.4) / 4.0.0-milestone-Beta3 version is vulnerable: request paths containing backslashes bypass the dot-segment normalization in StaticHandlerImpl.handle and, on Windows, let the file lookup resolve outside the webroot into the working directory. No opt-in configuration or option value is required beyond mounting a static handler; exploitation only depends on the OS treating ''\'' as a separator and on attacker-controlled request paths.'
+cards: []

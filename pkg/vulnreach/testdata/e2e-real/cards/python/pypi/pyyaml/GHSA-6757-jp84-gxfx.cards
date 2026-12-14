@@ -1,0 +1,56 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-6757-jp84-gxfx:
+    severity: CRITICAL
+    message: 'pyyaml: Improper Input Validation in PyYAML'
+    purl: pkg:pypi/pyyaml
+    affected:
+      - introduced: 5.1b7
+        fixed: 5.3.1
+    targets:
+      - function: yaml.constructor.(FullConstructor).set_python_instance_state
+        role: root_cause
+        as_generated: yaml.constructor.FullConstructor.set_python_instance_state
+        resolution: normalized
+      - function: yaml.constructor.(FullConstructor).construct_python_object_apply
+        role: root_cause
+        as_generated: yaml.constructor.FullConstructor.construct_python_object_apply
+        resolution: normalized
+      - function: yaml.constructor.(FullConstructor).construct_python_object_new
+        role: trigger
+        as_generated: yaml.constructor.FullConstructor.construct_python_object_new
+        resolution: normalized
+      - function: yaml.constructor.(FullConstructor).construct_python_object
+        role: trigger
+        as_generated: yaml.constructor.FullConstructor.construct_python_object
+        resolution: normalized
+      - function: yaml.load
+        role: trigger
+        as_generated: yaml.load
+        resolution: exact
+      - function: yaml.load_all
+        role: trigger
+        as_generated: yaml.load_all
+        resolution: exact
+    vuln:
+      id: GHSA-6757-jp84-gxfx
+      aliases:
+        - CVE-2020-1747
+        - PYSEC-2020-96
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2026-05-04T08:57:14Z"
+      fix_commits:
+        - yaml/pyyaml@0cedb2a0697b2bc49e4f3841b8d4590b6b15657e
+        - yaml/pyyaml@5080ba513377b6355a0502104846ee804656f1e0
+      validated_against: pkg:pypi/pyyaml@5.1.2
+      partial: false
+      unvalidated: false
+      confidence: medium
+      inputs:
+        - 'The parsed YAML must be attacker-controlled/untrusted and must be loaded with a loader that resolves python tags (default Loader, FullLoader/unsafe_load, CLoader/CFullLoader); loading with SafeLoader/BaseLoader (yaml.safe_load, yaml.safe_load_all, Loader=yaml.SafeLoader) is not exploitable. The document must contain a !!python/object/new: (or !!python/object/apply:, !!python/object:) tag whose instance state includes the keys ''extend'' or a dunder name such as __setitem__/__setstate__, which the pre-fix set_python_instance_state installs and construct_python_object_apply then invokes.'
+      exploitability_summary: 'Calling yaml.load()/yaml.load_all() (or full_load, or any FullLoader/Loader-based load) on untrusted YAML resolves !!python/object/new: and !!python/object/apply: through FullConstructor; construct_python_object_apply hands the attacker-supplied instance state to set_python_instance_state, which blindly updates __dict__/setattr, and then performs operations such as instance.extend(...) on the poisoned instance, yielding arbitrary code execution. PyYAML 5.3.1 fixes this by blacklisting ''extend'' and all ''__...__'' state keys unless UnsafeLoader is used explicitly.'
+cards: []

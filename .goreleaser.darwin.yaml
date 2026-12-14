@@ -1,0 +1,58 @@
+# macOS half of the release: cgo needs the Apple toolchain, so this runs on a
+# macOS runner after .goreleaser.yaml and adds its archives to the same draft.
+version: 2
+
+project_name: scanoss
+
+builds:
+  - id: scanoss
+    main: ./cmd/scanoss-cli
+    binary: scanoss-cli
+    env:
+      - CGO_ENABLED=1
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w -X github.com/scanoss/scanoss.go/internal/version.version={{ .Tag }}
+    overrides:
+      - goos: darwin
+        goarch: amd64
+        env: [CC=clang -arch x86_64, CXX=clang++ -arch x86_64]
+      - goos: darwin
+        goarch: arm64
+        env: [CC=clang -arch arm64, CXX=clang++ -arch arm64]
+
+archives:
+  - id: cli
+    ids: [scanoss]
+    name_template: "scanoss-cli-{{ .Os }}-{{ .Arch }}"
+    formats: [tar.gz]
+
+# The release workflow adds these archives to checksums.txt.
+checksum:
+  disable: true
+
+# Unsigned macOS binaries are blocked by Gatekeeper when downloaded through a
+# browser. Skipped when the signing secrets are absent (forks, local runs).
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids: [scanoss]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        wait: true
+        timeout: 20m
+
+changelog:
+  disable: true
+
+release:
+  draft: true
+  use_existing_draft: true
+  mode: keep-existing

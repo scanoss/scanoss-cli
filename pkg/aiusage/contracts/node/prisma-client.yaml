@@ -1,0 +1,13 @@
+schema_version: "2"
+ecosystem: node
+library:
+  name: "@prisma/client"
+  coordinates: ["@prisma/client"]
+  version_range: ">=4.0"
+  description: Prisma.raw splices its text into the statement unescaped, so the result carries the text.
+contracts:
+  - method: "@prisma/client.Prisma.raw"
+    arity: 1
+    return: {type: "@prisma/client.Prisma.Sql", confidence: high}
+    parameters:
+      - {index: 0, role: returned}

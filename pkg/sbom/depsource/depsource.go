@@ -175,6 +175,7 @@ func Graph(g resolve.Graph) sbom.Inventory {
 	for _, r := range g.Roots {
 		dev := map[resolve.NodeID]bool{}
 		direct := []string{}
+		var hoisted []string
 		for _, m := range r.Members {
 			if m.Dev {
 				dev[m.ID] = true
@@ -185,6 +186,9 @@ func Graph(g resolve.Graph) sbom.Inventory {
 			if m.Direct {
 				matchType = "declared"
 				direct = append(direct, ref(n))
+			}
+			if m.Hoisted {
+				hoisted = append(hoisted, ref(n))
 			}
 			comps = append(comps, sbom.Component{
 				Purl:     n.PURL,
@@ -210,6 +214,7 @@ func Graph(g resolve.Graph) sbom.Inventory {
 			Detail:    r.Detail,
 			DevKnown:  r.DevKnown,
 			Direct:    direct,
+			Hoisted:   hoisted,
 			Edges:     edges,
 		})
 	}

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "calendar": {
+      "command": "bunx",
+      "args": ["acme-mcp-calendar@latest"],
+      "disabled": false,
+      "autoApprove": []
+    },
+    "status": {
+      "type": "streamableHttp",
+      "url": "https://status.example.com/mcp"
+    }
+  }
+}

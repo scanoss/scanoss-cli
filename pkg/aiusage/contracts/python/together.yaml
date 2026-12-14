@@ -1,0 +1,29 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: together
+  coordinates: [together]
+  version_range: ">=2.0,<4.0"
+  description: The client objects of the Together SDK, read from together 2.0.0 and 3.6.0 source.
+contracts:
+  - {method: together.Together, arity: 0, return: {type: together.Together, confidence: high}, role: factory}
+  - {method: together.Together.<init>, arity: 0, return: {type: together.Together, confidence: high}, role: factory}
+  - {method: together.AsyncTogether, arity: 0, return: {type: together.AsyncTogether, confidence: high}, role: factory}
+  - {method: together.AsyncTogether.<init>, arity: 0, return: {type: together.AsyncTogether, confidence: high}, role: factory}
+  - {method: together.Client, arity: 0, return: {type: together.Together, confidence: high}, role: factory}
+  - {method: together.Client.<init>, arity: 0, return: {type: together.Together, confidence: high}, role: factory}
+  - {method: together.AsyncClient, arity: 0, return: {type: together.AsyncTogether, confidence: high}, role: factory}
+  - {method: together.AsyncClient.<init>, arity: 0, return: {type: together.AsyncTogether, confidence: high}, role: factory}
+attributes:
+  - {name: together.Together.chat, type: together.resources.chat.chat.ChatResource}
+  - {name: together.resources.chat.chat.ChatResource.completions, type: together.resources.chat.completions.CompletionsResource}
+  - {name: together.AsyncTogether.chat, type: together.resources.chat.chat.AsyncChatResource}
+  - {name: together.resources.chat.chat.AsyncChatResource.completions, type: together.resources.chat.completions.AsyncCompletionsResource}
+hierarchy:
+  together.Together: [builtins.object]
+  together.AsyncTogether: [builtins.object]
+  together.resources.chat.chat.ChatResource: [builtins.object]
+  together.resources.chat.chat.AsyncChatResource: [builtins.object]
+  together.resources.chat.completions.CompletionsResource: [builtins.object]
+  together.resources.chat.completions.AsyncCompletionsResource: [builtins.object]
+  builtins.object: []

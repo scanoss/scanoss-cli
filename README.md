@@ -104,7 +104,10 @@ Stdout stays reserved for results, so logs never corrupt `--output` or piped JSO
 
 | Command | Purpose |
 |---------|---------|
-| `scan <path>` | Fingerprint a folder/file, scan against the SCANOSS v3 API, and output results (`--format raw`/`spdx`/`cyclonedx`; opt into dependency/vuln/license/crypto/geo/remediation layers with `--include`; opt into flagging likely false-positive snippet matches with `--classify-snippets`). |
+| `scan <path>` | Fingerprint a folder/file, scan against the SCANOSS v3 API, and output results (`--format raw`/`spdx`/`cyclonedx`; opt into dependency/vuln/license/crypto/geo/remediation/ai layers with `--include`; opt into flagging likely false-positive snippet matches with `--classify-snippets`). |
+| `ai-usage <path>` | Report where source code uses AI (models and providers, unsafe model loads, LLM output reaching a shell/eval/SQL, MCP servers with their vulnerability verdict), as `raw` or a CycloneDX AIBOM. |
+| `binary scan <file\|dir\|image.tar\|image-ref>` | *(Experimental, hidden from `--help` until GA)* Identify the open source components inside compiled binaries (ELF, PE, Mach-O), archives (`.jar`, `.asar`, PyInstaller), directories, or container images; the SCANOSS API receives opaque IDs, hashes and candidate version tokens in plain text, not file paths or binaries; JSON or CycloneDX. |
+| `vulnerabilities reach <path>` | Decide whether the project reaches the vulnerable code of each advisory that affects a dependency, on this machine from vulnerability cards (a local directory or the API's ruleset) or, with `--offline=false`, asking the SCANOSS API first; table, JSON or CycloneDX VEX. |
 | `scan wfp <wfp>` | Scan a pre-generated WFP file (no fingerprinting). |
 | `wfp <path>` | Generate WFP fingerprints only (no upload). |
 | `results <scan-id>` | Resume or poll a scan by its id. |

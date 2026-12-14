@@ -30,9 +30,22 @@ import (
 )
 
 func TestToolchainSet(t *testing.T) {
-	goOnPath := func(string) (string, error) { return "/usr/bin/go", nil }
+	goOnPath := func(name string) (string, error) {
+		if name == "go" {
+			return "/usr/bin/go", nil
+		}
+		return "", errors.New("not found")
+	}
+	both := func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	mvnOnly := func(name string) (string, error) {
+		if name == "mvn" {
+			return "/usr/bin/mvn", nil
+		}
+		return "", errors.New("not found")
+	}
 	noGo := func(string) (string, error) { return "", errors.New("not found") }
 	goMod := map[string]bool{"go.mod": true}
+	pom := map[string]bool{"pom.xml": true}
 	for _, tc := range []struct {
 		name    string
 		look    func(string) (string, error)
@@ -42,11 +55,14 @@ func TestToolchainSet(t *testing.T) {
 		wantErr string
 	}{
 		{name: "default with go on PATH resolves go.mod", look: goOnPath, want: goMod},
-		{name: "default without go reads lockfiles only", look: noGo, want: nil},
+		{name: "default without tools reads lockfiles only", look: noGo, want: nil},
+		{name: "default with go and mvn resolves both", look: both, want: map[string]bool{"go.mod": true, "pom.xml": true}},
+		{name: "default with mvn only resolves pom.xml", look: mvnOnly, want: pom},
+		{name: "explicit maven", look: noGo, values: []string{"maven"}, changed: true, want: pom},
 		{name: "explicit go without go on PATH still asks for it", look: noGo, values: []string{"go"}, changed: true, want: goMod},
 		{name: "none turns tools off", look: goOnPath, values: []string{"none"}, changed: true, want: nil},
 		{name: "none with go is an error", look: goOnPath, values: []string{"none", "go"}, changed: true, wantErr: "--toolchain none cannot be combined with other values"},
-		{name: "maven is not offered", look: goOnPath, values: []string{"maven"}, changed: true, wantErr: `unknown --toolchain value "maven" (valid: go, none)`},
+		{name: "an unknown tool is an error", look: goOnPath, values: []string{"gradle"}, changed: true, wantErr: `unknown --toolchain value "gradle" (valid: go, maven, none)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			saved := lookPath

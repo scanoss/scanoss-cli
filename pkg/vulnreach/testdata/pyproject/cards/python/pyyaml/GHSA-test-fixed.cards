@@ -1,0 +1,12 @@
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-fixed:
+    severity: LOW
+    message: "Fixed before the installed version"
+    purl: pkg:pypi/pyyaml
+    affected: [{introduced: "0", fixed: "5.0"}]
+    targets:
+      - {function: "yaml.load", role: trigger}
+    vuln:
+      id: GHSA-test-fixed
+cards: []

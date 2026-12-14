@@ -1,0 +1,23 @@
+{
+  "files": [
+    {"path": "src/main.c", "match_type": "none", "source_hash": "00000000000000000000000000000001", "file_hash": "", "matches": []},
+    {"path": "third_party/lz4/lib/lz4.c", "match_type": "file", "source_hash": "00000000000000000000000000000002", "file_hash": "00000000000000000000000000000002",
+     "matches": [
+       {"url_hash": "aa01", "oss_file_path": "lib/lz4.c", "confidence": "HIGH"},
+       {"url_hash": "ff01", "oss_file_path": "third_party/lz4/lib/lz4.c", "confidence": "LOW"}
+     ]},
+    {"path": "third_party/lz4/lib/lz4.h", "match_type": "file", "source_hash": "00000000000000000000000000000003", "file_hash": "00000000000000000000000000000003",
+     "matches": [{"url_hash": "aa01", "oss_file_path": "lib/lz4.h", "confidence": "HIGH"}]},
+    {"path": "third_party/lz4/lib/lz4hc.c", "match_type": "snippet", "source_hash": "00000000000000000000000000000004", "file_hash": "00000000000000000000000000000005",
+     "matches": [{"url_hash": "aa01", "oss_file_path": "lib/lz4hc.c", "match_percentage": 87, "confidence": "MEDIUM",
+                  "input_line_ranges": [{"start_line": 1, "end_line": 200}], "oss_line_ranges": [{"start_line": 1, "end_line": 200}]}]},
+    {"path": "src/inflate_copy.c", "match_type": "snippet", "source_hash": "00000000000000000000000000000006", "file_hash": "00000000000000000000000000000007",
+     "matches": [{"url_hash": "bb01", "oss_file_path": "inflate.c", "match_percentage": 40, "confidence": "MEDIUM",
+                  "input_line_ranges": [{"start_line": 10, "end_line": 60}], "oss_line_ranges": [{"start_line": 300, "end_line": 350}]}]}
+  ],
+  "components": {
+    "aa01": {"purls": ["pkg:github/lz4/lz4"], "vendor": "lz4", "component": "lz4", "version": "v1.9.3", "url": "https://github.com/lz4/lz4"},
+    "ff01": {"purls": ["pkg:github/someone/vendors-lz4"], "vendor": "someone", "component": "vendors-lz4", "version": "1.0.0", "url": "https://github.com/someone/vendors-lz4"},
+    "bb01": {"purls": ["pkg:github/madler/zlib"], "vendor": "madler", "component": "zlib", "version": "v1.2.11", "url": "https://github.com/madler/zlib"}
+  }
+}

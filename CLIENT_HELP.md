@@ -10,10 +10,12 @@ installation, see the [README](README.md).
 - [Fingerprinting (`wfp`)](#fingerprinting-wfp)
 - [Scanning (`scan`)](#scanning-scan)
 - [Resuming a scan (`results`)](#resuming-a-scan-results)
+- [AI usage (`ai-usage`)](#ai-usage-ai-usage)
+- [Binary scan (`binary scan`)](#binary-scan-binary-scan)
 - [SBOM (`sbom`)](#sbom-sbom)
 - [Enrich (`enrich`)](#enrich-enrich)
 - [Dependencies (`dependencies`)](#dependencies-dependencies)
-- [Decoration commands](#decoration-commands)
+- [Decoration commands](#decoration-commands) (including `vulnerabilities reach`)
 - [`scanoss.json` reference](#scanossjson-reference)
 - [Default values](#default-values)
 - [Go SDK](#go-sdk)
@@ -335,12 +337,13 @@ layers, gathered over both detected and declared components:
 
 | Layer | What it adds |
 |-------|--------------|
-| `deps` | The project's dependencies. Where a lockfile covers a manifest (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`, `composer.lock`) the dependency graph is resolved from it: every runtime package, direct and transitive, with its edges, and without dev dependencies. Manifests no lockfile covers (`pom.xml`, `go.mod`, `requirements.txt`, …) contribute their declared packages flat. Needs a source tree, so it is ignored for `scan wfp`. |
+| `deps` | The project's dependencies. Where a lockfile covers a manifest (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`, `composer.lock`) the dependency graph is resolved from it: every runtime package, direct and transitive, with its edges, and without dev dependencies. Manifests no lockfile covers (`pom.xml`, `go.mod`, `requirements.txt`, …) contribute their declared packages flat. Needs a source tree: `scan wfp`, `results` and `enrich` refuse it. |
 | `vulns` | Known vulnerabilities. |
 | `licenses` | Declared/concluded licenses per component. |
 | `crypto` | Cryptographic algorithms. |
 | `geo` | Contributor geographic provenance. |
-| `remediation` | Remediation Intelligence per component version (risk band, what limits it, ranked actions), as the API returns it. Exact versions only: a component without one comes back `INVALID_PURL`. |
+| `remediation` | Remediation Intelligence per component version (risk band, what limits it, ranked actions), as the API returns it, in `components[].remediation` (raw `schema_version` `2.3`). Exact versions only: a component without one comes back `INVALID_PURL`. |
+| `ai` | The AI usage in the source tree, as [`ai-usage`](#ai-usage-ai-usage) reports it (same flags for the rules; `--reachability` is off by default here). Needs a source tree: `scan wfp`, `results` and `enrich` refuse it. |
 
 ```bash
 scanoss-cli scan ./my-project --api-key "$SCANOSS_API_KEY" --include deps,vulns,licenses
@@ -383,8 +386,9 @@ its manifest is not read as a flat list instead.
 - `raw` adds a `dependencies` list with one root per manifest a lockfile resolved: `manifest`,
   `lockfile`, `ecosystem`, `status` (`complete`, `partial` or `unknown`), `reason` and `detail`
   when it is not complete, `dev_known`, `direct` (the `purl@version` of each package the
-  manifest declares, as this root's lockfile resolved it), and its `edges` (`from` depends on
-  `to`). A manifest resolved by two lockfiles is two roots, each with its own versions. Which
+  manifest declares, as this root's lockfile resolved it), `hoisted` (npm package-lock only, for a
+  package installed at several versions: the `purl@version` of the copy the manifest's own code
+  loads by name; the others are nested), and its `edges` (`from` depends on `to`). A manifest resolved by two lockfiles is two roots, each with its own versions. Which
   components a root reaches is also on their evidence: a manifest path with `match_type`
   `declared` means the manifest declares the package, `transitive` means its lockfile pulls it
   in. A component that is the project's own package (a workspace member, a
@@ -500,6 +504,323 @@ scanoss-cli results <scan-id> --api-key "$SCANOSS_API_KEY" --output results.json
 
 Polls `GET /v3/wfp/scan/<scan-id>` until complete.
 
+## AI usage (`ai-usage`)
+
+Report where source code uses AI. `ai-usage` builds the call graph of Python, JavaScript and
+TypeScript code and matches AI detection rules against its calls; it also lists the MCP servers
+that MCP client configs launch. An imported SDK alone is not a finding.
+
+```bash
+# Report AI usage with the rules the API serves for your key
+scanoss-cli ai-usage ./my-project --api-key "$SCANOSS_API_KEY" --output ai.json
+
+# CycloneDX AIBOM, failing the build on a high or critical risk
+scanoss-cli ai-usage ./my-project --api-key "$SCANOSS_API_KEY" -f cyclonedx --fail-on high --output aibom.json
+
+# Python only, test files included
+scanoss-cli ai-usage ./my-project --api-key "$SCANOSS_API_KEY" --languages python --include-tests
+
+# Local rules (rule development), no download
+scanoss-cli ai-usage ./my-project --rules-dir ./rules
+```
+
+What it reports, as `category`:
+
+| Category | Finding |
+|----------|---------|
+| `model_usage` | The model and provider an AI SDK call selects (`model`, or `model_expr` when the argument is not a literal; `model_resolution` says which). |
+| `model_load` | A model load that can run code (`from_pretrained(..., trust_remote_code=True)`, `torch.load` without `weights_only`, pickle). |
+| `prompt_flow` | LLM output that reaches a shell, `eval` or SQL. |
+| `mcp_server` | An MCP server a client config (Claude Desktop, `.mcp.json`, VS Code, Cursor, Cline, Windsurf, Zed) launches or connects to. |
+
+**Rules.** The AI rules are downloaded from the SCANOSS API with your API key (`--ruleset`,
+default `ai@latest`), verified, and cached encrypted under `~/.scanoss/scanoss-cli/cache/rulesets`.
+A cached copy is used until it expires (24 h for `latest`, 7 days for a pinned version); when the
+API is unreachable an expired copy is used up to `--max-stale-age` (default `30d`, at most `90d`;
+`0` never uses one), unless `--strict`. `--no-cache` downloads again. The rules are unpacked
+only while the scan runs, and an interrupted run removes them. `--rules-dir` uses a local
+directory of rule card files instead, with no download.
+
+**Ruleset signing keys.** A downloaded ruleset is used only when its lease is signed by a trusted
+key. Built in: `srv-2026-11`, the SCANOSS API's key, for every API URL, and `uat-2026-11` for
+`uat.scanoss.com` only. An API with another key (an on-premise or lab deployment) fails with exit
+code 3 and `untrusted lease signing key "<id>"`; trust it with
+`SCANOSS_RULESET_PUBKEYS=<id>:<base64 Ed25519 public key>[,<id>:<key>...]`, which the API's
+operator publishes. A key with a built-in id replaces the built-in key. The same keys verify the
+`vulnerabilities reach` cards.
+
+**Output.** `raw` (default) writes an `ai_usage` section in the raw document; `-f cyclonedx`
+(alias `aibom`) writes a CycloneDX 1.7 AIBOM: providers as services, models as
+`machine-learning-model` components, local MCP servers as components, risks as vulnerabilities.
+
+```json
+"ai_usage": {
+  "format": "scanoss-ai-usage/1",
+  "rules": [ { "source": "remote", "name": "ai", "version": "v0.0.4", "checksum_sha256": "…",
+               "lease": { "expires_at": "…", "signing_key_id": "srv-2026-11" } } ],
+  "reachability": "enabled",
+  "summary": { "findings": 1, "by_category": { "model_load": 1 }, "by_risk": { "high": 1 } },
+  "findings": [
+    { "rule_id": "ai.model-load.from-pretrained-trust-remote-code", "category": "model_load",
+      "tier": "private", "file": "app/web.py", "line": 12, "reachability": "reachable",
+      "entry_point": { "file": "app/web.py", "line": 10, "kind": "flask_route", "route": "POST /load" },
+      "metadata": { "ai": { "type": "model_load", "provider": "huggingface", "api": "transformers.from_pretrained",
+        "model": "mosaicml/mpt-7b", "model_resolution": "literal", "risk": "high", "owasp": "LLM03", "cwe": ["CWE-94"] } } }
+  ]
+}
+```
+
+**Flows.** A `prompt_flow` finding of a flow rule lists the places the model's output passes, from
+the call that returns it to the sink, as `flow` (`file`, `line`, `kind`, `function`); its `source`,
+`sink`, `provider` and `model` come from the ends of that flow. A flow cut short is marked
+`flow_truncated` and its reachability is `unknown`. A rule card this version cannot read is skipped
+with a warning naming the rule, file and reason, and counted in the ruleset's `skipped_cards`; the
+rest of the scan runs.
+
+**Reachability.** Each source finding is `reachable` from an `entry_point` (a framework route,
+a `main`, top-level code), `unreachable`, or `unknown`; MCP findings are `not_applicable`.
+`--reachability=false` skips the walk.
+
+**MCP verdicts.** Each server that launches a package (`npx`, `uvx`, `pipx`, `docker`, …) is
+looked up in the SCANOSS vulnerabilities API:
+
+| Verdict | Meaning | Risk |
+|---------|---------|------|
+| `malicious` | A malicious-package advisory names the package | `critical` (`high` when the version is not pinned) |
+| `vulnerable` | Advisories affect the pinned version | `high` |
+| `unpinned` | No version: whichever version is latest runs | `low` |
+| `clean` | No advisory for the pinned version | `info` |
+| `unknown` | Nothing to look up (a local script, a remote URL), or no API key | `info` |
+
+With an API key, a lookup that fails (unreachable API, rejected key, rate limit) ends the run
+with exit code 1 and writes nothing. Without a key the servers are reported `unknown`, with a
+warning.
+
+**Exit codes.** `0` ok; `1` error, including MCP verdicts that could not be looked up; `2` a
+finding at or above `--fail-on` (`critical`, `high`, `medium`, `low`); `3` no AI rules (no API
+key, rules not downloadable, or none for the requested languages).
+
+Flags: `--languages` (`python`, `javascript`, `typescript`, `json` for MCP configs; default all),
+`--include-tests`, `--reachability`, `-f, --format` (`raw`/`cyclonedx`/`aibom`), `-o, --output`,
+`--fail-on`, `--ruleset`, `--rules-dir`, `--no-remote-rules`, `--no-cache`, `--max-stale-age`,
+`--strict`, plus the auth and TLS flags.
+
+## Binary scan (`binary scan`)
+
+> **Experimental:** `binary` is currently hidden from `scanoss-cli --help` while binary scanning is
+> validated in UAT. It can still be invoked directly as `scanoss-cli binary scan ...`.
+
+Identify the open source components inside compiled binaries and packaged archives. `binary scan`
+reads ELF, Windows PE (`.exe`, `.dll`), macOS Mach-O (including universal), Java archives
+(`.jar`, `.war`, `.ear`, including nested JARs), Electron `.asar` archives, and PyInstaller
+executables on this machine, extracts local metadata (Go build info, Cargo registry paths, Maven
+`pom.properties`, Python `dist-info`/`egg-info` metadata, npm `package.json`, and embedded
+PyInstaller native libraries), and asks the SCANOSS API to identify compiled native components.
+Each identification request includes fresh opaque file IDs, hash versions, hashes and **candidate
+version tokens in plain text**. These tokens can include dotted numbers that are not actual
+versions. The prefix of each token is hashed. File paths, binaries and local metadata stay local
+(except exact PURL and version pairs sent when `--crypto-reachability --include-metadata-crypto` is enabled). Reports
+include paths, so review them before sharing.
+
+```bash
+# One executable
+scanoss-cli binary scan ./bin/server --api-key "$SCANOSS_API_KEY"
+
+# Add component-level crypto traces through mined dependencies (JSON)
+scanoss-cli binary scan ./bin/server --crypto-reachability --api-key "$SCANOSS_API_KEY"
+
+# A directory tree (searched recursively), written to a file
+scanoss-cli binary scan ./firmware-root --api-key "$SCANOSS_API_KEY" --output binaries.json
+
+# A container image (docker save), as a CycloneDX BOM
+docker save myapp:latest -o myapp.tar
+scanoss-cli binary scan myapp.tar --api-key "$SCANOSS_API_KEY" --format cyclonedx --output myapp.cdx.json
+
+# A container image from a registry, without pulling it locally first
+scanoss-cli binary scan ghcr.io/owner/image:tag --api-key "$SCANOSS_API_KEY"
+scanoss-cli binary scan docker://nginx:latest --api-key "$SCANOSS_API_KEY" --platform linux/arm64
+scanoss-cli binary scan nginx@sha256:<digest> --api-key "$SCANOSS_API_KEY"
+```
+
+The input is an ELF, PE, Mach-O, `.jar`/`.war`/`.ear` or `.asar` file, a directory, a container image tarball (`.tar`, as `docker save`
+writes it) or a container image reference. Of an image, the layers are applied in order
+(whiteouts included) and the files of the final filesystem are scanned. Files that are not a supported binary or archive format
+are skipped (the count is logged and kept in the JSON as `skipped_files`). Symbolic links and
+`.git` directories are not followed.
+
+How the argument is read:
+
+1. An existing file or directory always wins, exactly as before: `binary scan app:1.0` scans a
+   local file named `app:1.0` when there is one.
+2. Otherwise, when no such path exists, the argument is pulled from its registry when it is
+   plainly an image: it starts with `docker://` or `oci://`, or it carries a tag or digest
+   (`nginx:1.27`, `ghcr.io/owner/image:tag`, `registry.example.com:5000/repo@sha256:...`). A
+   name without a registry host is a Docker Hub image, as with `docker pull`. A path that exists
+   but cannot be read (permission denied, a file where a directory is expected) is reported as
+   such and never pulled.
+3. Anything else is a path and is never pulled: `build/server`, `./build/server`, `nginx`,
+   `dist.linux/server`, `ghcr.io/owner/image` without a tag. When it does not exist the error is
+   the missing-path error, as before (with a hint to add a tag or write `docker://` when the
+   argument could name an image). A build step that failed to write `build/server` must not turn
+   into a scan of someone else's `docker.io/build/server` image, nor send a directory name to DNS
+   or a registry.
+4. A missing path that also fails to pull gives one error naming both: `<arg>: not a file or
+   directory, and pulling it as an image failed: <registry error>`, so a typo in a path is not
+   hidden behind a registry authentication error.
+
+Pulling an image:
+
+- The pull goes to the image's registry, never to the SCANOSS API. Credentials come from your
+  Docker config and credential helpers (`docker login`, `DOCKER_CONFIG`); a public image needs
+  none. The CLI does not send registry credentials or the image reference to the SCANOSS API.
+- `--proxy` and `--ca-cert` apply to the registry requests too; `HTTP_PROXY`, `HTTPS_PROXY` and
+  `NO_PROXY` are honoured as usual. `--api-url`, `--api-key` and `--ignore-cert-errors` do not:
+  they are for the SCANOSS API only. The registry's certificate is always verified, against the
+  system pool plus `--ca-cert`, so registry credentials never go to an unverified server and the
+  scanned image cannot be substituted; a warning says so when `--ignore-cert-errors` is set.
+- From a multi-platform image `--platform` picks one image (default `linux/amd64`; code signatures
+  are computed for both `linux/amd64` and `linux/arm64` ELF binaries, and strings and tables of
+  other platforms still count). When the image has no such platform the error lists the ones it
+  has. An image with a single platform is scanned as it is, with a warning when its platform
+  differs.
+- The layers are downloaded into a temporary image tarball under the system temporary directory
+  (`TMPDIR`), removed when the scan ends. Layers must be gzip-compressed or uncompressed tar
+  (zstd layers are refused), and their compressed size is bounded at 4 GiB. A registry that does
+  not answer a request within a minute fails the pull, and a whole pull is bounded at one hour.
+- The project name in the CycloneDX BOM is the repository and tag or digest (`image:tag`).
+
+What is sent for each ELF, PE or Mach-O file (hash versions `codesig-1` and `binsig-1`, sent with every request):
+
+| Field | Source |
+|-------|--------|
+| `id` | A fresh opaque identifier, used only to match the response to the file. |
+| `codesig` | Code signatures of the functions of an ELF (x86-64 or AArch64), Windows PE (x86-64), or macOS Mach-O (x86-64 or arm64) binary, stripped or not. |
+| `strings` | Hashes of the binary's string literals. |
+| `tables` | Hashes of windows over its constant tables. |
+| `version_strings` | A literal followed by a version number, as the binary prints it ("OpenSSL " then `3.0.13`): the hash of the literal and the number, `{"hash": "<16 hex>", "version": "3.0.13"}`. The API keeps the ones it indexes as candidate versions. |
+
+For a standalone banner such as `SSH-2.0-libssh2_1.11.1`, the CLI hashes the entire
+`SSH-2.0-libssh2_` prefix and sends `1.11.1` as the candidate library version.
+The `2.0` is the SSH protocol version, not the library version.
+
+Binaries whose code cannot be signed (unsupported architectures, Go binaries, which carry no
+unwind tables, or binaries lacking `.eh_frame`/`.pdata`/`LC_FUNCTION_STARTS`) still contribute their
+strings and tables. ELF strings come from allocated, non-executable `SHT_PROGBITS` sections
+such as `.rodata` and `.data`, not the dynamic string table (`.dynstr`).
+For PE and Mach-O, strings and tables are read from the data sections (PE `.rdata`, `.data`;
+Mach-O `__TEXT,__cstring`, `__TEXT,__const`, `__DATA,*`; every slice of a universal file) with
+the same rules as for ELF, so the same library built for Windows or macOS carries the same string
+hashes as its Linux build and the API can identify it from them. Each hash is 8 bytes, written as 16
+lowercase hex digits. Requests group up to `--batch-size` files (default 20) and 400000 hashes.
+A file above that hash limit gets its own request. If the API omits, repeats or returns an
+unexpected file ID, the scan fails instead of assigning the reply to the wrong file.
+
+The API takes at most 500000 hashes for one file. A file with more is sent truncated, keeping
+all version strings (they are tiny), then code signatures, then strings, then tables, each in
+sorted order so the cut is the same on every run. Tables are the first to go: strings identify a
+component on their own. A warning is printed, the JSON entry has `"truncated": true`,
+and the CycloneDX occurrence of that file carries `truncated` in its `additionalContext`.
+
+What an artifact states about itself is read locally, with no request, and reported as
+`metadata`: Go build info (`go-buildinfo`), Rust Cargo registry paths (`cargo-registry-path`),
+Java Maven `pom.properties` (`maven-pom-properties`), Electron ASAR `node_modules/*/package.json`
+(`npm-package-json`), and PyInstaller `dist-info`/`egg-info` metadata (`python-metadata`) plus
+interpreter minor version (`pyinstaller-cookie`). Embedded native binaries inside a PyInstaller
+executable are fingerprinted as additional artifacts named `<file>!<entry>`.
+
+Flags (besides the [API flags](#authentication--endpoints)):
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `-f, --format` | `json` | `json` or `cyclonedx` |
+| `--crypto-reachability` | off | Request crypto findings, including transitive paths, for confirmed native versions (JSON only) |
+| `--include-metadata-crypto` | off | Also send exact local metadata PURLs (Go, Cargo, Maven, PyPI, npm) with `--crypto-reachability` |
+| `--batch-size` | `20` | Most files identified in one API request |
+| `--platform` | `linux/amd64` | Platform (`os/arch[/variant]`) pulled from a multi-platform image reference |
+| `-o, --output` | stdout | Output file |
+
+JSON output, one entry per ELF, PE, Mach-O, JAR/WAR/EAR, ASAR or embedded PyInstaller binary (`<file>!<entry>`):
+
+```json
+{
+  "format": "scanoss-binary-scan/1",
+  "codesig_version": "codesig-1",
+  "binsig_version": "binsig-1",
+  "kb": {"tables": "<generation>"},
+  "artifacts": [
+    {
+      "path": "usr/bin/foo",
+      "truncated": true,
+      "components": [
+        {
+          "purl": "pkg:github/openssl/openssl",
+          "version": "3.0.13",
+          "versions": ["3.0.13"],
+          "evidence": {"codesig_specific": 412, "strings_specific": 57, "tables": 3, "score": 61.5,
+                       "table_windows": 12, "version_strings": 1, "version_from": "code"},
+          "confidence": "present"
+        }
+      ],
+      "metadata": [
+        {"via": "go-buildinfo", "name": "stdlib", "version": "1.25.0", "purl": "pkg:golang/stdlib@1.25.0", "exact": true}
+      ]
+    }
+  ],
+  "skipped_files": 12
+}
+```
+
+`version` is set when the evidence singles out one release. When it does not, `version` is
+absent and `versions` lists the candidates. The optional `evidence.version_from` names the rule
+that selected the version or candidates. For example, `code` means an inference from matching
+functions, not a version read directly from the file. In the answer, `version_strings` counts
+matching version prefixes and `table_windows` counts matching constant-table windows. `path`
+is relative to the input (for an image, the path inside the image).
+
+CycloneDX output (1.6) has one component per purl and version, with `evidence.occurrences` listing
+the files it was found in. Each occurrence's `additionalContext` is a JSON string containing
+the file's `binary` result (the same component object as above), local `metadata_via` sources,
+or both, plus `truncated` when applicable. A component without a single version has no version
+in its purl. Component properties (`scanoss:candidate_versions`, `scanoss:confidence`,
+`scanoss:score`, `scanoss:evidence`, `scanoss:version_from` and `scanoss:identified_via`) appear
+only when all occurrences agree on that property.
+
+### Crypto reachability for binary components
+
+With `--crypto-reachability`, the CLI also sends each distinct **native component PURL and
+literal version** returned by the API to `POST /v3/cryptography/reachability/component`, one
+request per release, with trace options. By default, no local paths, file contents or local
+metadata (Go build info, Cargo, Maven, PyPI, npm) are sent. Passing `--include-metadata-crypto`
+explicitly opts into also sending exact local metadata PURLs and versions (which may include
+private module names or internal hostnames).
+The CLI uses only `confidence: present` detections with one explicit, unambiguous `version`
+from an untruncated artifact. It never picks a version from `versions`. Detections it cannot
+query count toward `crypto_reachability.skipped_detections`. Repeated eligible detections
+share one result, matched by `purl` and `version`.
+
+Read `crypto_reachability.results[]` alongside `artifacts[]`. Each result describes the
+identified release and **its mined dependencies**. Another library detected in the binary
+does not override a dependency version. This is not a full dependency list.
+
+- `ready`: the API served that exact PURL and version. `component.finding_count` counts assets,
+  not files. In `component.findings[]`, look for `dependency_info` and assets with
+  `source: indirect` under `cryptographic_assets`. The report retains the API's reachability
+  verdicts, up to three call chains per asset, crypto entry points and supporting calls.
+- `partial`: the exact report is available but `missing_components` identifies gaps in the
+  dependency graph. Even zero findings here cannot rule out cryptography.
+- `fallback` or `version_mismatch`: no findings are attributed to the requested release.
+  `no_info`, `deadline`, `request_failed` and `invalid_response` also mean unknown, not zero.
+
+A path starts from a component's entry points, not necessarily the scanned executable.
+Use the asset's `reachability` value, not just the presence of a chain: a chain confined to a
+dependency can coexist with `unreachable` from the root. The CLI reports
+`application_reachability: "unknown"`; it does not prove execution or even that an indirect
+dependency is shipped.
+
+The CLI writes the report and exits **1** if any attempted lookup is not `ready`.
+Skipped detections alone produce a warning, not a failure. No eligible releases means
+no crypto assessment, not a clean scan. Without this flag the CLI makes no crypto requests.
+
 ## SBOM (`sbom`)
 
 Produce an SBOM from a scanoss raw inventory, or convert an existing SBOM between formats —
@@ -519,7 +840,9 @@ scanoss-cli sbom results.json --format cyclonedx --output bom.cdx.json
 Inputs: a scanoss **raw inventory** (the `scan` raw output), CycloneDX, or SPDX (JSON) — detected
 from content. Target (`-f, --format`): `cyclonedx` or `spdx`. Conversion is **best-effort**: data
 the target can't represent is dropped — e.g. SPDX 2.3 has no vulnerability model, so
-vulnerabilities are omitted (with a warning) when converting to spdx.
+vulnerabilities are omitted (with a warning) when converting to spdx. A raw document's
+`ai_usage` section becomes the same AIBOM entries `ai-usage -f cyclonedx` writes; SPDX drops it
+(with a warning).
 
 Flags: `-f, --format` (`cyclonedx`/`spdx`), `-o, --output`.
 
@@ -629,6 +952,170 @@ The `--input` file is either newline-delimited `purl[,requirement]`, or JSON
 scanoss-cli vulnerabilities --purl 'pkg:github/scanoss/engine' --api-key "$SCANOSS_API_KEY"
 scanoss-cli vulnerabilities cpes --purl 'pkg:github/scanoss/engine' --api-key "$SCANOSS_API_KEY"
 ```
+
+#### `vulnerabilities reach <path>` — does the project reach the vulnerable code?
+
+For each advisory that affects a dependency of the project, decides whether the project's code
+reaches the vulnerable code. The vulnerability cards come from `--rules-dir` (a local directory)
+or, without it, from the ruleset the SCANOSS API serves (`--ruleset`, default
+`vuln-cards@latest`), which needs an API key (`--api-key`, `SCANOSS_API_KEY` or
+`config set api_key`; exit code 3 without one). The cards are cached like the AI rules; a cached
+`latest` is used for an hour, then the API is asked whether a newer release is out (a lookup, not a
+download). stderr says which release the run used and how old the cached copy is
+(`Vulnerability cards: 26052 (vuln-cards v0.1.54, cached 38m ago; --no-cache downloads again)`),
+and the JSON report and the VEX document carry it (`vuln_rules_version`, `scanoss:vuln_rules_version`).
+
+Two modes:
+
+- `--offline` (default): everything is decided on this machine, from the dependency sources found
+  here.
+- `--offline=false`: the pinned dependencies and the call sites of your code (never the source
+  files) are posted to `<api-url>/v3/vulnerabilities/reachability/application`, with the same API
+  key, proxy and CA settings as the other commands. The API holds the call graphs of published
+  dependency versions and answers for every dependency it has one for. The ones it holds no data
+  for are decided on this machine, as in the offline mode, building graphs only for them and for
+  the dependencies that lead to them. So are the ones whose stored graph the API reports outdated
+  (`graph_stale`: mined by an older analyzer than the server answers from). With
+  `--no-offline-fallback` they stay `unknown` instead, with reason `dependency_without_graph`, or
+  `graph_stale` for an outdated server graph, which the table reports as "graph outdated on
+  server". A missing graph does not prevent a version check. With this flag, JSON keeps
+  `not_affected_version` entries for the exact package and version even when the API returns
+  no verdicts. If a verdict (including `unknown`) conflicts with an exclusion for the same
+  advisory or alias, the verdict takes precedence. Version exclusions do not count as graph
+  coverage. The summary counts the merged verdicts, and the rules version
+  the server used is recorded as `vuln_rules_version` in the JSON report and as the
+  `scanoss:vuln_rules_version` property of the VEX document. A refused request (`INVALID_REQUEST`,
+  `UNSUPPORTED_SCHEMA`), an HTTP error or a network failure ends the run with exit code 1.
+  It also looks up, in the API's vulnerability service (`/v3/vulnerabilities/vulnerabilities`),
+  the advisories of the pinned versions and sends their ids as `known_advisories`, so the server
+  can tell which ones no card covers and record them as demand for one; if that lookup fails the
+  run warns and goes on without it.
+  The endpoint is not in production yet, so the default stays `--offline`.
+
+```bash
+scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards
+scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards \
+  --format cyclonedx-vex --output vex.json --fail-on reachable
+# cards from the API, verdicts from the API where it has data
+scanoss-cli vulnerabilities reach ./my-project --offline=false --format json
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--rules-dir` | none | Directory of vulnerability card files (`scanoss-cards/3`); without it the ruleset is downloaded |
+| `--ruleset` | `vuln-cards@latest` | Ruleset to download, `name@version` (needs an API key) |
+| `--no-cache` | off | Download the cards again and refresh the cache |
+| `--offline` | `true` | `false` asks the SCANOSS API first (see above) |
+| `--no-offline-fallback` | off | With `--offline=false`: leave the dependencies the API has no data for, or an outdated graph for (`graph_stale`), `unknown` instead of analyzing them here |
+| `--api-url`, `--api-key`, `--proxy`, `--ca-cert` | as other commands | API endpoint and credentials |
+| `--format`, `-f` | `table` | `table`, `json` or `cyclonedx-vex` (CycloneDX 1.6) |
+| `--output`, `-o` | stdout | Output file |
+| `--fail-on` | off | Exit 2 when a verdict is `reachable`, or `conditional` or worse, or `unknown` or worse |
+| `--max-chains` | `5` | Call chains kept per advisory (the table prints the shortest) |
+| `--python-packages` | none | Extra virtual environments or site-packages to read installed Python distributions from |
+| `--include-tests` | off | Also read test files |
+| `--all` | off | Table: list every verdict (by default, above 15 undecided ones are counted by reason) |
+| `--scan-results` | none | SCANOSS scan result of the project (v3 JSON or `scan --format raw`): the C and C++ components (`pkg:github`) copied into the tree by file match are analyzed on this machine (see below) |
+
+CycloneDX VEX exports `reachable`, `unreachable`, `conditional` and `unknown` as `in_triage` without
+a justification. Reachability alone cannot establish exploitability or rule out impact. Read the
+verdict from `scanoss:reachability` and, when available, the reason and shortest chain from
+`scanoss:reachability_reason` and `scanoss:call_chain`. A `not_analyzed` advisory has no VEX statement.
+For a `reachable` or `conditional` verdict, check `analysis.detail` for
+`(trigger only; no confirmed path to the root cause)`. This note is not a VEX property.
+It does not change the verdict, the triage state or `--fail-on`.
+
+If the analysis cannot rule out a call because a graph is missing, a card is partial, or a target
+matched by name only, it reports `unknown` (`dependency_without_graph`, `partial_card` or
+`lenient_target_resolution`). A partial card can still yield `unreachable` if no code calls into
+the dependency (`dependency_not_entered`). This verdict also stays in triage. An advisory reached only from
+functions your entry points never call (dead code) is `unknown` with reason `only_from_uncalled_code`,
+with its chains, when the project has a recognized entry point (`main`, a framework handler).
+
+The table's WHY column names the target of the shortest chain for `reachable`. It shows the same
+trigger-only note as VEX when at least one target is reachable and every reachable target is a
+trigger. This does not rule out a path to the root cause. For automated checks, use the JSON
+`targets` array: inspect `role` for every target with `reachability` set to `reachable`.
+The `--max-chains` limit can hide a path to a root cause from the displayed chains.
+
+For `unknown` and `not_analyzed`, WHY gives the reason followed by its code. A card the rules
+pipeline parked (generated but not confirmed) reads `card parked (low confidence)`. JSON reports the
+reason `card_parked` and lists those verdicts in `parked_cards` with the
+gate's `park_reason`. A card that names no vulnerable function and is not parked keeps `no_sink`. Decisive verdicts
+(`reachable`, `conditional`, `unreachable`) are always listed; above 15 undecided ones (`unknown`,
+`not_analyzed`), the table counts them by reason instead, and `--all` lists them. `--fail-on` counts
+every verdict either way; `--format json` lists them all.
+
+Dependencies are resolved from lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`,
+`go.mod`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, ...) with their edges, and from
+manifests no lockfile covers. Only exact versions are analyzed: a range with no lockfile pin
+(`requests>=2`, `^4.17`) is listed as not analyzed, and is `unknown` when a card names the package.
+One version per package is analyzed, the one the project builds or installs:
+
+- Go: the version minimal version selection builds (`go list -m all`); the lower versions in the
+  module graph are not built and are not listed.
+- Several manifests: the one nearest the project root, and at the same depth one a lockfile
+  resolved before a flat one.
+  A different version from another manifest (a lab's `requirements.txt` in a subfolder) is not
+  merged in.
+- npm: the version `package.json` declares, else the hoisted copy (`node_modules/<name>`, the one
+  your code's `require` loads).
+
+Every other version is listed as not analyzed (`version_conflict`, with the manifest it comes from
+in `skipped[].manifest`), and is `unknown` for each advisory whose affected range holds it. Maven `pom.xml` and Gradle files are flat-parsed (declared, no
+transitive closure) unless a `gradle.lockfile` exists.
+
+When a single complete npm lockfile resolves a caller to a different version than a call
+chain shows, the table and VEX `analysis.detail` warn about the mismatch. They show the shortest
+remaining chain, or none if every reported chain conflicts. This does not prove that the nested
+copy is reachable or that the analyzed copy is safe. Ambiguous bindings are not flagged.
+
+JSON keeps the original chains. Each entry in `npm_copy_mismatches` identifies the advisory and
+the conflicting hop (`from`, `to`, `locked_version`). Its zero-based indices point to
+`verdicts[verdict_index].call_chains[chain_index]`. The verdict, VEX state and `--fail-on` do not
+change.
+
+Where the dependency source comes from (nothing is downloaded or run):
+
+| Ecosystem | Source |
+|-----------|--------|
+| npm | `node_modules` of the project (nested, scoped, and the pnpm store) |
+| Go | the module cache (`go env GOMODCACHE`), else `vendor/` |
+| Python | the project's `.venv`, `venv`, `$VIRTUAL_ENV` and `--python-packages`: the `.py`/`.pyi` files each distribution's `RECORD` lists |
+| Rust | `$CARGO_HOME/registry/src` (run `cargo fetch` first), else `vendor/` |
+| Java | `-sources.jar` in `~/.m2/repository` (Gradle's cache and Maven settings are not read) |
+| Ruby | installed gem sources under `vendor/bundle`, `.bundle`, `$GEM_HOME`, `$GEM_PATH`, `~/.gem` and `~/.local/share/gem` |
+| C# (`pkg:nuget`) | unpacked C# sources under `$NUGET_SOURCES` (`<pkg>@<ver>`, `<pkg>-<ver>`, or `<pkg>/<ver>`, case-insensitive on package name); `~/.nuget/packages` holds assemblies only and is not read — use `--offline=false` to query server-mined NuGet graphs |
+| C, C++ (`pkg:github`) | the copy in the project tree that `--scan-results` found (e.g. lz4 vendored under `third_party/lz4`) |
+
+Other ecosystems (Composer, Hex, CocoaPods, ...) have no source lookup: their dependencies are `unknown`.
+
+C and C++ components come from `--scan-results`: each `pkg:github` component the scan matched by
+whole files is a copy, at the version the scan gave, rooted where the matched path inside the
+component starts (one copy per purl, version and directory, from each file's primary match).
+When the project itself is public, the scan's primary match of a vendored file is the project's
+own repository (the component that is the primary match of the most files at the same path):
+such a file goes to the later match that names the copy (its name or vendor is a directory or the
+file's stem, as `ext/cpp-httplib-0.12.6/` for `yhirose/cpp-httplib`), or, without one, to the
+match that ships it at the same path under a directory of the project when several files agree.
+A file the project's repository itself names keeps its primary match. A file of the project's
+repository that another project ships under another path, and that no copy holds, is reported on
+stderr as `vendored component not attributed: <file>`: its advisories are not checked. The
+project is its tree without the files of the copies; each copy is a component of its own, built
+from its matched files with the C and the C++ parser, and calls link to it by symbol name (through
+function-like macros one level deep). A card's target file is matched against the path the scan
+matched (`oss_file_path`). The copies are always analyzed on this machine, also with
+`--offline=false`: their source is the project's and is never sent. A package copied at two
+versions is analyzed at the version of its largest copy (the other is not analyzed,
+`version_conflict`); a copy seen only in snippets, or without a version, is not analyzed. A copy
+whose files are not in the tree is `unknown` (`dependency_without_graph`); a version the card's
+classified versions do not hold is `unknown` (`affected_range_unknown`) unless a chain reaches the
+flaw; an advisory the scan results (`scan --format raw`) or, with `--offline=false`, the
+vulnerabilities API list for a copy, and no card covers, is `not_analyzed` (`no_card`). A card
+filed under another owner of the same GitHub repository (same name, as after a rename or a
+transfer: `pkg:github/lz4/lz4` for a copy matched as `pkg:github/cyan4973/lz4`) covers the copy
+when the scan results or the API list its advisory, or an alias, for the copy; its verdict is
+reported under the copy's purl.
 
 ### `cryptography` — `algorithms` (default), `algorithms-range`, `versions-range`, `hints`, `hints-range`
 
@@ -783,6 +1270,9 @@ with `--settings`. It carries BOM context and file-skip rules.
 | `--chunk-size` (decoration) | `10` | PURLs per request |
 | `--workers` (decoration) | `5` | Max concurrent requests |
 | `--depth` / `--limit` (deps) | `10` / `10` | Transitive only |
+| `--ruleset` (ai-usage) | `ai@latest` | Needs an API key |
+| `--reachability` | `true` (ai-usage) / `false` (scan) | Call-graph walk per finding |
+| `--max-stale-age` (ai-usage, scan) | `30d` | At most `90d`; `0` never uses an expired cached ruleset |
 
 ## Go SDK
 

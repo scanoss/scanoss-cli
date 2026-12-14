@@ -1,0 +1,17 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: ollama
+  coordinates: [ollama]
+  version_range: ">=0.1,<1.0"
+  description: The client objects of the ollama SDK, read from ollama 0.1.0 and 0.6.5 source (chat and generate are methods of the client).
+contracts:
+  - {method: ollama.Client, arity: 0, return: {type: ollama.Client, confidence: high}, role: factory}
+  - {method: ollama.Client.<init>, arity: 0, return: {type: ollama.Client, confidence: high}, role: factory}
+  - {method: ollama.AsyncClient, arity: 0, return: {type: ollama.AsyncClient, confidence: high}, role: factory}
+  - {method: ollama.AsyncClient.<init>, arity: 0, return: {type: ollama.AsyncClient, confidence: high}, role: factory}
+attributes: []
+hierarchy:
+  ollama.Client: [builtins.object]
+  ollama.AsyncClient: [builtins.object]
+  builtins.object: []

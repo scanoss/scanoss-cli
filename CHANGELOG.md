@@ -16,15 +16,552 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in request order across chunks, `status` counts the hits of the whole query and `data_as_of`
   is the oldest date among them, as the API gives them for one request.
 - **`--include remediation`** on `scan`, `scan wfp`, `results` and `enrich` attaches each
-  component's answer as `remediation` in the raw output, raw schema 2.2. CycloneDX and SPDX skip
+  component's answer as `remediation` in the raw output, raw schema 2.3. CycloneDX and SPDX skip
   it with a notice. A component without a version comes back `INVALID_PURL`, and a scan match
   named by its repository (`pkg:github/owner/repo`) comes back `COMPONENT_NOT_FOUND`: Remediation
   Intelligence indexes Go modules by module path.
+- `vulnerabilities reach` now supports Ruby (`pkg:gem/`, resolving local gem sources from
+  `vendor/bundle`, `$GEM_HOME`, `$GEM_PATH` and `~/.gem`) and C# (`pkg:nuget/`, via server-mined
+  graphs in online mode or `$NUGET_SOURCES` offline), adopting `reach v0.79.1` with RubyGems
+  and NuGet version-range comparators and Ruby cross-component stitch fixes.
+- `binary scan` now adopts `binscan v0.2.7`, generating code signatures for ELF AArch64,
+  Windows PE x86-64 (`.pdata` plus sparse-`.pdata` gap recovery), and macOS Mach-O x86-64/arm64
+  (`LC_FUNCTION_STARTS`, including `ld64` zero-byte alignment padding handling) in addition to
+  ELF x86-64, with zero-allocation table window hashing.
+- `binary scan` now extracts exact local package metadata from Rust binaries (Cargo registry
+  paths), Java archives (`.jar`, `.war`, `.ear`, including nested JARs via Maven
+  `pom.properties`), Electron `.asar` archives (`node_modules/*/package.json`), and
+  PyInstaller executables (`dist-info`/`egg-info` metadata plus embedded native libraries).
+  Pass `--include-metadata-crypto` together with `--crypto-reachability` to opt into sending
+  exact local metadata PURLs (including Go build info) for crypto reachability lookups; by
+  default local metadata stays on the machine.
+- `binary scan` now fingerprints directory/image files in parallel and runs API identification
+  batches concurrently (up to 4 in flight) with deterministic output order.
+- `binary scan --crypto-reachability` sends confirmed component PURLs and versions to the
+  configured API and adds direct and transitive crypto findings and component-level call
+  chains to JSON. Incomplete lookups preserve the report and return exit code 1. The default
+  scan and CycloneDX output are unchanged.
+
+### Fixed
+
+- `vulnerabilities reach --offline=false --no-offline-fallback` keeps version exclusions
+  when the API returns no advisories and no graph. Replies for a different version no longer
+  supply verdicts for the requested dependency.
+- `vulnerabilities reach` now follows JavaScript method calls on instances stored
+  in fields of objects returned by local factories. Offline analysis could
+  previously report a reachable function as `unreachable`.
+- `vulnerabilities reach` warns when a call chain contradicts an npm lockfile. Table and VEX
+  no longer show such a chain as evidence. JSON retains the raw chains and identifies conflicts
+  in `npm_copy_mismatches`. Verdicts and `--fail-on` are unchanged.
+
+- `binary scan` now sends the library version from a standalone libssh2 banner
+  such as `SSH-2.0-libssh2_1.11.1` as a version hint.
+- `binary scan` now sends opaque file IDs instead of paths. Requests still include hashes and
+  candidate version tokens in plain text. The command rejects missing, duplicate or unknown
+  response IDs rather than producing a misleading report.
+- `binary scan` preserves patch letters in version hints such as `1.1.1w` and skips long
+  dotted identifiers, partial versions and conflicting hints for the same prefix.
+- `binary scan` now reads ELF strings only from data sections. Symbol names from the
+  dynamic string table no longer contribute to matches.
 
 ### Changed
 
-- `github.com/scanoss/scanoss.api-sdk` v0.31.0 → v0.45.0, which carries the Remediation
+- Hide the experimental `binary` command (`Hidden: true`) from `scanoss-cli --help` and shell
+  completion until binary scanning is generally available in production; `scanoss-cli binary scan`
+  remains directly invokable for UAT and scripts.
+- `vulnerabilities reach` now uses reach v0.77.0 locally. A missing caller graph
+  that could hide a path yields `unknown` instead of `unreachable`. npm cards can
+  check a boolean option in a direct object literal with `arg_value.property`
+  and a positional `index`.
+- `vulnerabilities reach` now says when only triggers are known to be reachable, not the
+  root cause. This note appears in the table and CycloneDX VEX detail. JSON verdicts and
+  `--fail-on` thresholds are unchanged.
+- `binary scan` keeps `version_from`, `version_strings` and `table_windows` in JSON evidence.
+  CycloneDX occurrences carry per-file results in `additionalContext` as JSON, including any
+  truncation flag. Component properties now show only shared values. `scanoss:evidence` includes
+  the two new counts and `scanoss:version_from` identifies the version rule when available.
+- `vulnerabilities reach --format cyclonedx-vex` now reports `reachable` and `unreachable` as
+  `in_triage` rather than `exploitable` and `not_affected`. Use `scanoss:reachability` for the
+  original verdict. This does not change `--fail-on`.
+- `github.com/scanoss/scanoss.api-sdk` v0.31.0 → v0.73.6, which carries the Remediation
   Intelligence types.
+
+## [0.30.0] - 2026-12-11
+
+### Changed
+
+- `vulnerabilities reach --format json`: a verdict whose card vuln_rules parked now has
+  reason `card_parked` instead of `no_sink`, and the report lists those verdicts in `parked_cards`
+  with the gate's `park_reason` (`targets_not_in_fix`, `unadjudicated_flagged`, ...) when the card
+  says it. Until now only the table told a parked card apart, so tools reading JSON (Earnie) said
+  the advisory was not callable at function level. A card with no sink that is not parked keeps
+  `no_sink`.
+
+## [0.29.0] - 2026-12-11
+
+### Added
+
+- `ai-usage` reads `scanoss-cards/4` rulesets: a `prompt_flow` finding now carries the route a
+  model's output takes across files to the sink (`flow`), with its `source`, `sink`, provider and
+  model. Rulesets without flow cards are scanned and reported as before.
+- `ai-usage` skips a rule card it cannot read with a warning naming the rule, file and reason,
+  instead of failing, and counts it in the report's `rules[].skipped_cards`; the other cards still run.
+- `ai-usage -f cyclonedx`: each `prompt_flow` finding with a route adds a `scanoss:ai:flow` property
+  after its location, from the source call to the sink.
+- `ai-usage` types calls through the Python clients of groq, together, ollama, cohere and
+  google-generativeai (`Groq().chat.completions.create(...)`), so rule cards for these SDKs match them.
+
+## [0.28.0] - 2026-12-11
+
+### Added
+
+- `vulnerabilities reach --offline=false`: a dependency the SCANOSS API answers `graph_stale` (it
+  holds a graph for it, but one mined by an older analyzer than it answers from; scanoss.api
+  `min_graph_algo`) is analyzed on this machine, like one it has no graph for. With
+  `--no-offline-fallback` its advisories stay `unknown`, reason `graph_stale`, and the table says
+  "graph outdated on server" with the stored and the minimum graph algorithm.
+
+### Changed
+
+- `vulnerabilities reach` table: the REASON column is now WHY, a sentence for every verdict (the
+  function a reachable chain ends at, why a verdict is unknown, followed by its code). A card that
+  vuln_rules parked shows "card parked (low confidence)" instead of a bare `no_sink`. Above 15
+  undecided verdicts (unknown, not_analyzed), the table counts them by reason; `--all` lists every
+  row. A legend explains the verdicts. JSON and SARIF output are unchanged.
+- `vulnerabilities reach` says which vulnerability cards it used: stderr names the release and,
+  for a cached copy, its age (`vuln-cards v0.1.54, cached 38m ago`); the JSON report's
+  `vuln_rules_version` (and the VEX property) is now also set offline. `--no-cache` downloads the
+  cards again. A cached `latest` is rechecked after an hour instead of 24 hours: a release lookup,
+  and a download only when a newer release is out. Other rulesets (`ai-usage`) keep 24 hours.
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.75.0): fewer false `unreachable` verdicts.
+  - npm: a package that defines its exports in a loop of getters (body-parser 1.0-1.11) exposes
+    each file as its own export, and a function used as a namespace (lodash `runInContext`) no
+    longer reaches every function on it (`graph-algo-node-22`).
+  - Python: the `if __name__ == "__main__":` body is an entry point of its own, and reading a
+    property calls its getter (`graph-algo-py-47`).
+  - C: a function that reads a file-scope table of function pointers references every function
+    the table names (`graph-algo-c-6`). C++: a file whose `#if` blocks split a statement is parsed
+    again (`graph-algo-cpp-10`). A C/C++ card's `file:` is a hint, not a filter.
+  - Rust: async clients reach their connection code (Future/Stream `poll`), and builder chains
+    such as `Client::builder().x().build()` are typed from the dependency's return types
+    (`graph-algo-rs-16`).
+  - Java and Python frameworks: code a framework runs once the application starts it (Spring Boot
+    embedded servers and metrics filters, aiohttp static files) is an entry point.
+  Local analysis takes these fixes right away. Graphs the server mined at the older ids are stale
+  until they are mined again.
+
+- `vulnerabilities reach --scan-results`: a header-only C++ component (cpp-httplib's `httplib.h`)
+  is read with the C++ parser. A copy with only `.h` files went to the C parser, which drops
+  namespaces, classes and inline members, so every target of its cards was unresolved. A `.h` is C++
+  when it opens a namespace or class body, declares a template or includes a C++ standard header.
+
+- `vulnerabilities reach --scan-results`: a C or C++ component vendored in a public project is now
+  found. The KB names the project's own repository as the top match of the files it vendors, so
+  sbitx (mongoose) and eml2sql (cpp-httplib) got no verdict and no message. Such a file is now
+  attributed to the later match that names the copy: the component whose layout lines up under a
+  directory of the project, or whose name is that directory's. The files under one directory form
+  one copy, at the version most of them have. A file that looks vendored but that no match
+  attributes is reported on stderr as `vendored component not attributed`.
+- `vulnerabilities reach --scan-results`: a copy's `unreachable` verdict becomes `unknown`
+  (`defined_in_project`) when the project's own code, outside the copies, defines one of the
+  advisory's target functions. sbitx compiles its top-level `mongoose.c`, which the scan attributes
+  to sbitx, while the copy the scan found is mongoose's `web/src` tree: its targets were not reached
+  only because the project calls its own definitions.
+
+- Rulesets (`vulnerabilities reach`, crypto rules): the UAT API's lease signing key (`uat-2026-11`)
+  is built in, trusted only when `--api-url` is `uat.scanoss.com`. Before, every run against UAT
+  failed with exit code 3 unless `SCANOSS_RULESET_PUBKEYS` was set. Other hosts trust only the
+  production key, as before. A lease signed by a key the CLI does not trust now says how to trust
+  it: `set SCANOSS_RULESET_PUBKEYS=<key id>:<base64 public key>`.
+
+## [0.27.5] - 2026-12-11
+
+### Fixed
+
+- `vulnerabilities reach` analyzes the dependency version the project actually builds or installs.
+  Before, versions were compared as strings and the lowest one was kept.
+  - Go: the version minimal version selection builds (`go list -m all`). Before, it was the oldest
+    version in `go mod graph`, and the built one was reported `unknown/version_conflict`, 600+ rows
+    per project. Lower versions are not built, so they are no longer reported at all.
+  - Python: the versions of the manifest the project installs (the one nearest the project root,
+    and at the same depth a lockfile before a flat manifest). Other manifests, such as a lab's `requirements.txt` in a subfolder,
+    are no longer merged in: their different versions are reported `version_conflict` with the
+    manifest named (`skipped[].manifest`, and "from <manifest>" in the table).
+  - npm: the hoisted copy, the one the project's own `require` loads. The resolved graph now marks
+    it (`hoisted` on a package-lock root, only for a package installed at several versions).
+    The nested copies stay `version_conflict`, also when they come from
+    `node_modules/.package-lock.json` without a lockfile (before, those were dropped silently).
+  - A `version_conflict` row is now produced only for advisories whose affected range holds that
+    version.
+  Verdicts are computed on this machine, so the server's graphs need no re-mine and no graph-algo
+  bump.
+
+## [0.27.4] - 2026-12-11
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.74.1): when a call chain reaches an advisory's target but the
+  card's conditions are decided not met, the verdict is now `conditional` (reason `conditions_not_met`,
+  VEX `in_triage`) instead of `unreachable`. A narrow card condition, or an argument read wrong, can
+  no longer clear an advisory. `unreachable` now means no target is reached. Verdicts are computed on
+  this machine, so the server's graphs need no re-mine.
+
+## [0.27.3] - 2026-12-11
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.73.0): an npm package whose `main` points at a built bundle
+  (`dist/`, as in axios 1.x) is analyzed from its sources (`lib/`). Before, the bundle was skipped as
+  built output and taken as the entry anyway, so `require('axios')` and `import axios from 'axios'`
+  linked nothing and axios advisories (GHSA-jqh4, GHSA-xj6q) read `unreachable`. Graphs the server
+  mined before this fix (`graph-algo-node-20`) are replaced when they are mined again (`node-21`).
+- Builds with Go 1.27.5, up from 1.27.4: fixes standard-library advisories in `net/http` and
+  `encoding/json` (GO-2026-7038), and with golang.org/x/net v0.64.0, up from v0.61.0 (GO-2026-7051).
+
+## [0.27.2] - 2026-12-10
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.72.0): a C++ function handed to a constructor is reachable from
+  where it is handed out. `new Task(read_func, arg)`, `new Task{read_func, arg}`, `Task{read_func,
+  arg}` and `Task t(read_func, arg)` gave `read_func` no caller, so a handler a thread pool runs read
+  a definite `unreachable` (ehttp 1.0.6, CVE-2023-52266). C/C++ is analyzed on this machine, so the
+  fix needs no server-side change.
+
+## [0.27.1] - 2026-12-10
+
+### Fixed
+
+- `vulnerabilities reach` (reach v0.71.0): a C or C++ call through an object-like alias macro
+  (`#define ivd_api_function isvcd_api_function`, then `ivd_api_function(...)`) now links to the
+  macro's target. Before, the call linked nothing and the target read unreachable.
+- `vulnerabilities reach` (reach v0.71.0): the conditions of a C or C++ card (`call_present`,
+  `arg_value`) find their functions by link name. Before, none of them resolved, so a conditional
+  C or C++ advisory never had its conditions decided.
+
+## [0.27.0] - 2026-12-10
+
+### Added
+
+- `binary scan` reads Windows PE (`.exe`, `.dll`) and macOS Mach-O files, universal ones included,
+  and sends their string hashes, version strings and table hashes, computed from the data
+  sections with the same rules as for ELF, so a library built for Windows or macOS is identified
+  from the strings it shares with its Linux build. Their code is not signed (code signatures stay
+  x86-64 ELF). Before, these files were skipped.
+- `vulnerabilities reach`: a C or C++ copy named after a GitHub repository's old owner takes the
+  cards of its current name (and the reverse). When the scan names `pkg:github/cyan4973/lz4`, the
+  card sits under `pkg:github/lz4/lz4`, and the scan results or the vulnerabilities API list the
+  card's advisory (or an alias) for the copy, the card is analyzed as the copy's own. Only a card
+  of the same type and name under another owner is taken, so an advisory that covers several
+  packages never lends one package's targets to another. Before, such an advisory was reported
+  `not_analyzed` (`no_card`).
+
+### Changed
+
+- `ai-usage` sends `User-Agent: scanoss.go/<version>` when it lists, resolves and downloads
+  rulesets, so the API can hold back a ruleset this version cannot read.
+
+### Fixed
+
+- `binary scan`: code in libraries built with `-fno-plt` (Alpine and other distributions) now
+  matches the mined signatures. A call through the GOT now hashes the same as a call through the PLT, so
+  these libraries are no longer missed. Code built with a PLT hashes as before.
+- `vulnerabilities reach --scan-results`: an empty scan result (`{}`) reads as an empty inventory.
+  A scan that sends no file to SCANOSS (every file cached, or the OSS scan skipped) is stored as
+  `{}`, and the command failed with "not a SCANOSS scan result", so no ecosystem was analyzed.
+
+## [0.26.0] - 2026-12-10
+
+### Added
+
+- `vulnerabilities reach --scan-results <file>`: reads a SCANOSS scan result of the project (the
+  v3 JSON, its scan envelope, or `scan --format raw`) and lists the components copied into the
+  project tree: one copy per purl, version and directory, from each file's primary match, rooted
+  where the matched path inside the component starts (e.g. `third_party/lz4`). A component seen
+  only in snippets, or without a version, is flagged instead. The copies are listed (`--verbose`
+  shows each).
+- `vulnerabilities reach` analyzes the C and C++ components `--scan-results` finds copied into the
+  project tree (`pkg:github` purls, the new native group): the project is parsed without the
+  copies' files, each copy is a component built from its matched files with the C and C++ parsers,
+  and the stitch links calls to it by symbol name, through one level of function-like macros, with
+  card targets matched against the files' upstream paths (`oss_file_path`). The copies stay on this
+  machine in online mode. An advisory the scan results (raw) or the vulnerabilities API list for a
+  copy with no card is `not_analyzed` (`no_card`); a version outside the card's classified
+  versions is `unknown` (`affected_range_unknown`) unless reached; a copy whose files are not in the
+  tree is `unknown` (`dependency_without_graph`). Other ecosystems and their output are unchanged.
+
+### Changed
+
+- reach v0.68.0: the C/C++ native link pass (symbol names, macros, address-taken functions, C++
+  usings, overloads, virtual dispatch and destructors), upstream path matching, and the Node, Go
+  and standard library precision fixes.
+- reach v0.69.0: a C++ call on a vendored class written through a `using`, a namespace, a type alias
+  or a typedef now links to the class's overrides; a receiver no name resolves reads `unknown`
+  (`ambiguous_symbol`), never unreachable. C++ graphs move to graph-algo-cpp-8.
+
+### Fixed
+
+- `binary scan`: a file with more than 500000 hashes is now truncated keeping version strings, then
+  code signatures, then strings, then tables. It used to keep tables before strings, which dropped
+  every string hash of a large binary (ffmpeg, cargo, litestream, libvlc). The truncation warning
+  now says how many code signatures, strings and tables were dropped.
+
+## [0.25.0] - 2026-12-09
+
+### Added
+
+- `vulnerabilities reach --format json`: each call-chain frame now carries the call it makes into
+  the next frame, as crypto chains do: `call_site_line`, `parameters`, `argument_expression`,
+  `resolved_value`, and the card conditions judged on that call (`conditions`: the value passed,
+  e.g. PyYAML's `Loader=yaml.FullLoader`, and its outcome). Every frame also gets `excerpt`, a
+  few lines of source around that call, read from the project and from the dependency sources
+  found on this machine (node_modules, the virtual environment, the Go module cache, the local
+  Maven repository; nothing is downloaded), for chains the SCANOSS API answered too; otherwise
+  `excerpt_unavailable` says why. Chains carry `root_kind`. All fields are additive.
+
+### Changed
+
+- Links reach v0.64.0, which includes reach v0.63.0: Go files a `//go:build` line excludes are
+  skipped, C/C++ `#if` bodies are all reached, Java inherited constants and implicit `java.lang`
+  types resolve. Local graphs are now `graph-algo-go-21`, `graph-algo-c-4`, `graph-algo-cpp-5`
+  and `graph-algo-47`.
+
+## [0.24.0] - 2026-12-09
+
+### Added
+
+- `binary scan` takes a container image reference and pulls it from its registry, so an image
+  that was never pulled locally can be scanned: `binary scan ghcr.io/owner/image:tag`,
+  `binary scan docker://nginx:latest`, `binary scan nginx@sha256:<digest>`. An existing local
+  path still wins over a reference of the same name, and only a missing argument that is plainly
+  an image (a `docker://` or `oci://` prefix, a tag or a digest) is pulled: a missing path such
+  as `build/server` or `./build/server` still fails as before, with no registry request. The pull
+  goes to the registry only, with the credentials of the Docker config and credential helpers,
+  through `--proxy` and `--ca-cert` (`--ignore-cert-errors` stays with the SCANOSS API: the
+  registry's certificate is always verified); only hashes are sent to the SCANOSS API, as before.
+- `binary scan --platform` (default `linux/amd64`) picks the image of a multi-platform
+  reference; when the index has no such platform the error lists the platforms it has.
+
+## [0.23.5] - 2026-12-09
+
+### Fixed
+
+- `vulnerabilities reach` (npm): an express app that only routes with `app.get(...)` and reads
+  `req.query` now reaches qs through express's query middleware, so qs no longer reads
+  `unreachable`. Objects named through assignment chains (`var app = exports = module.exports`),
+  `this` in functions written through a computed key (`app[method] = function`), and mixins
+  (merge-descriptors, utils-merge, setprototypeof, object-assign, `Object.assign`,
+  `Object.setPrototypeOf`) now resolve. Links reach v0.62.0. npm graphs are now
+  `graph-algo-node-19`; a stored npm graph from an earlier version is stale and is re-mined.
+
+## [0.23.4] - 2026-12-09
+
+### Fixed
+
+- `vulnerabilities reach` (npm): an app that reaches `qs.parse` through express and body-parser
+  (`express.urlencoded()`, `bodyParser.urlencoded()`, `bodyParser()`) no longer reads qs
+  `unreachable`. A local keeps a known value when another path leaves it unknown, a computed
+  getter export resolves to what its factory returns, depd / `util.deprecate` wrappers resolve
+  to the wrapped function, foreign and whole re-exports are listed as exports, and an unresolved
+  call into a dependency reads `unknown` instead of `unreachable`. Links reach v0.61.0. npm
+  graphs are now `graph-algo-node-18`; a stored npm graph from an earlier version is stale and
+  is re-mined.
+
+## [0.23.3] - 2026-12-09
+
+### Fixed
+
+- `vulnerabilities reach` (Go): three paths a program runs now have their edge, so what only they
+  reach no longer reads unreachable: a dependency package's initializers (`func init()` and
+  package variable initializers) run when the application uses the package (cosmossdk.io/math
+  GO-2024-3279); a function or method value passed to any call reaches the function
+  (gnark GO-2023-2333); a local copied from a package variable, a call on a package variable and
+  a local bound from named results are typed (fulcio GO-2026-4311). Links reach v0.60.1. Go
+  graphs are now `graph-algo-go-20`; a stored Go graph from an earlier version is stale and is
+  re-mined. On the 200-advisory oracle false negatives drop from 69 to 50, none new.
+
+## [0.23.2] - 2026-12-08
+
+### Fixed
+
+- `vulnerabilities reach --offline=false` sends the advisories the API's vulnerability service
+  lists for the pinned dependencies as `known_advisories`, so the server can answer the ones no
+  card covers `not_analyzed` / `no_card` and record them as demand for a card. Before, the field
+  was never filled and an advisory without a card (Log4Shell on log4j-core, say) was invisible
+  to the server. The lookup is one more request, to `/v3/vulnerabilities/vulnerabilities`; when
+  it fails the run warns and goes on without. The offline mode and the output are unchanged.
+
+## [0.23.1] - 2026-12-08
+
+### Fixed
+
+- `vulnerabilities reach` (JavaScript): a function handed over through an array literal, or stored
+  on an object that a host method call then triggers, now has its edge, so the axios GHSA-cph5
+  false negative reads reachable. Links reach v0.59.1. A stored npm graph from an earlier
+  version is stale and is re-mined.
+
+## [0.23.0] - 2026-12-08
+
+### Fixed
+
+- `vulnerabilities reach` downloads `vuln-cards@latest` by default, the name the API serves the
+  vulnerability ruleset under. The old default, `vulnerabilities@latest`, does not exist.
+
+### Added
+
+- `binary scan <file|dir|image.tar>`: identifies the open source components inside ELF binaries. Each
+  file (a directory is searched recursively; a container image tarball is read layer by layer)
+  is reduced on the machine to code-signature, string and constant-table hashes, which are the
+  only thing sent to the SCANOSS API (`POST /v3/binaries/identify`, in batches set by
+  `--batch-size`). Output is JSON (`--format json`, the default) with the components per file
+  plus the identity the binary states about itself (Go build info), read locally, or a
+  CycloneDX 1.6 BOM (`--format cyclonedx`) with the files as evidence occurrences; a component
+  whose version the evidence does not single out has no version and lists the candidates in the
+  `scanoss:candidate_versions` property. It also sends `version_strings` (the hash of a literal
+  and the version number printed after it, such as "OpenSSL 3.0.13"), and a file with more than
+  500000 hashes is sent truncated (code signatures, then tables, then strings) with a warning and
+  `"truncated": true` in the output.
+- `vulnerabilities reach --offline=false`: the online mode. The pinned dependencies and the call
+  sites of the project (never the source files) are posted to
+  `/v3/vulnerabilities/reachability/application` with the API URL, key, proxy and CA settings the
+  other commands use; the verdicts of every dependency the server answers are taken as they come,
+  and the ones it holds no data for are decided on the machine, building graphs only for them and
+  for the dependencies that lead to them. `--no-offline-fallback` leaves them `unknown` instead.
+  The summary counts the merged verdicts and the server's `vuln_rules_version` is recorded in the
+  JSON report and the VEX document. `--offline` stays the default until the endpoint is in
+  production.
+- `vulnerabilities reach` downloads the vulnerability ruleset the API now serves
+  (`--ruleset`, default `vulnerabilities@latest`, needs an API key) when no `--rules-dir` is given.
+  Before, the flag failed as not served.
+- Link reach v0.53.0.
+
+- `--toolchain maven`: `pom.xml` is resolved with `mvn dependency:tree`, which gives the
+  transitive dependencies a `pom.xml` only declares. Like `go` for `go.mod`, it is on by default
+  when `mvn` is on PATH, in `scan --include deps`, `dependencies --extract-local` and
+  `vulnerabilities reach`. `--toolchain none` turns every tool off.
+- `vulnerabilities reach` takes `--toolchain` and uses the same defaults. Before, it read
+  lockfiles and manifests only, so a Maven project without a lockfile analyzed its direct
+  dependencies alone: vertx-core, which vertx-web pulls in, was never looked at.
+  The Go standard library that the go toolchain declares (`go1.x`) is matched at `1.x`, the
+  version advisories name.
+- `vulnerabilities reach` takes a Python project's transitive dependencies from its virtual
+  environment when no lockfile resolves them: every installed distribution the declared ones
+  require (Requires-Dist), at its installed version. A declared range takes the installed
+  version. Before, a `requirements.txt` project analyzed only what it listed: requests'
+  urllib3, idna, certifi and charset-normalizer were never looked at.
+- `vulnerabilities reach` reads an npm project without a lockfile from
+  `node_modules/.package-lock.json`, the record npm 7 and later keep of an install: the
+  installed versions, their edges, no dev dependencies. Before, every `package.json` range was
+  listed as not analyzed.
+
+### Changed
+
+- Linked reach v0.52.0 for `vulnerabilities reach`:
+  - A card target naming an inherited method resolves to the base class that
+    defines it, such as requests' `Session.rebuild_proxies`.
+  - A dependency that no code calls into is `unreachable` with reason
+    `dependency_not_entered`, also when its card is partial.
+
+### Fixed
+
+- `vulnerabilities reach` builds each dependency's call graph with the
+  dependency as the project of its own build, as the mining service does for
+  stored graphs. Before, a Python dependency was read as a versioned dependency
+  of nothing, so its re-exports and wildcard imports were not resolved:
+  - `requests.get` did not lead to `requests.api.request`, which gave
+    `unknown/unresolved_dispatch`.
+  - `yaml.safe_load` passed no Loader to `yaml.load`, which gave `conditional`
+    instead of `unreachable/conditions_not_met`.
+- Linked reach v0.51.0:
+  - Python classes bound by a wildcard import resolve as arguments.
+  - A Go project checked out below a `testdata` directory keeps its `main`
+    entry point, so code that only uncalled functions reach is
+    `unknown/only_from_uncalled_code` again.
+
+### Changed
+
+- Linked reach v0.49.0. AWS Lambda handlers count as entry points for crypto and
+  vulnerability reachability. This covers functions that a `serverless.yml` or
+  AWS SAM template names, Java `RequestHandler`, Go `lambda.Start`, and
+  Powertools for AWS Lambda.
+
+### Added
+
+- **`vulnerabilities reach <path>` says which known vulnerabilities your code can reach.** It
+  resolves the pinned dependency closure, reads each dependency's source from this machine (npm
+  `node_modules`, Go module cache or vendor, Python venv, Cargo registry or vendor, Maven `~/.m2`
+  sources jars), and gives one verdict per dependency and advisory: `reachable`, `conditional`,
+  `unknown`, `unreachable` or `not_analyzed`, with call chains. Output as a table, JSON or
+  CycloneDX 1.6 VEX; `--fail-on` sets the exit status. Fail-closed: anything the analysis cannot
+  prove is never `unreachable`. Rulesets from the API (`--ruleset`) come with the server side.
+  Checked end to end on Go, Python and Java projects with real vulnerable dependencies
+  (`pkg/vulnreach/testdata/e2e-real/run.sh`).
+
+## [0.22.0] - 2026-12-04
+
+### Added
+
+- **`ai-usage` reports an `agent_tool` finding only when an agent tool runs it.** A shell, file or
+  HTTP call matched by an `agent_tool` rule is kept when a LangChain, MCP, OpenAI Agents or CrewAI
+  tool reaches it, with that tool as entry point; the same call elsewhere is not reported. (#189)
+
+## [0.21.1] - 2026-12-03
+
+### Fixed
+
+- **A scan of many small files no longer fails with `413 WFP too large`.** The upload cut the WFP
+  into 1 MiB blocks at any byte, and a 1 MiB block of small files held more files than
+  api.scanoss.com accepts in one request (128). Blocks are now cut where a file record starts
+  and hold at most `DefaultScanChunkFiles` (128) records; `WithChunkFiles` changes the limit.
+- **A server with a lower file limit no longer fails a scan.** When the server refuses a block
+  with `413` and names its limit (`max_files`, or `burst_capacity` for a token-bucket tenant),
+  the SDK splits that block to the limit and uploads the pieces, once. Any other `413` still
+  fails the scan with a `*StatusError`.
+
+## [0.21.0] - 2026-12-03
+
+### Added
+
+- **`ai-usage` reports where source code uses AI:** the model and provider of each AI SDK call,
+  model loads that can run code, and LLM output reaching a shell, `eval` or SQL, in Python,
+  JavaScript and TypeScript. The raw output gains an `ai_usage` section (`schema_version` 2.2).
+- **Each finding says whether it runs:** `reachable` from an `entry_point` (a framework route,
+  a `main`, top-level code), `unreachable` or `unknown`. `--reachability=false` skips the walk.
+- **`ai-usage` lists the MCP servers that MCP client configs launch,** judged `malicious`,
+  `vulnerable`, `unpinned` (no version), `clean` or `unknown` by the SCANOSS vulnerabilities API.
+  A lookup that fails with an API key ends the run with exit code 1.
+- **`-f cyclonedx` writes an AIBOM, and `--fail-on` gates a build on it:** `--fail-on high` exits
+  with code 2 when a finding has that risk or higher.
+- **`scan --include ai` adds the same `ai_usage` section to a scan;** `--reachability` is off by
+  default there.
+- **`ai-usage` types the client objects of the SDKs its rules cover,** so a model call on a
+  client is found whether the client is a local, a module-level object, a `self` field or built
+  on the same line; two different findings of one rule on one line are both reported.
+- **AI rules are downloaded with the API key and cached encrypted;** without a key, or without
+  rules for the requested languages, the run exits with code 3. `--rules-dir` uses local rules.
+- **`--max-stale-age`, `--strict` and `--no-cache` control the rules cache as in crypto-finder;**
+  `--max-stale-age 0` never uses an expired copy. An interrupted run removes the unpacked rules.
+- **`sbom` and `enrich` keep a raw document's `ai_usage`,** so a converted AIBOM matches the one
+  `ai-usage` writes.
+- **Go programs get the same report from `pkg/aiusage`:** `Scan(ctx, dir, Options)` loads the
+  rules itself, and `Render` writes the raw document or the AIBOM.
+
+## [0.20.0] - 2026-11-27
+
+### Added
+
+- **Token-aware snippet matching (WFP2), opt-in with `--enable-wfp2`.** The classic fingerprint
+  keys on raw code, so renaming identifiers, adding a prefix or suffix to them, or injecting
+  comments is enough to make a snippet stop matching. WFP2 strips comments and normalises
+  identifiers before winnowing, so detection survives those edits. The flag is available on `scan`,
+  `scan wfp` and `wfp`: `scan` generates a `wfp2=` block alongside the classic one and sends the
+  `enable_wfp2` opt-in with the request, `scan wfp` forwards the `wfp2=` blocks already in a `.wfp`,
+  and `wfp` only generates them. Off by default — without the flag the WFP and the scan request are
+  byte-for-byte unchanged, and the API capability-gates the opt-in, so an older server simply
+  ignores it (#144, roadmap #58).
 
 ## [0.19.0] - 2026-11-17
 

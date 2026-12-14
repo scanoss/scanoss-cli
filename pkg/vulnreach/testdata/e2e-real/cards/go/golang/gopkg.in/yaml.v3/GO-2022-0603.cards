@@ -1,0 +1,43 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GO-2022-0603:
+    severity: UNKNOWN
+    message: 'gopkg.in/yaml.v3: Panic in gopkg.in/yaml.v3'
+    purl: pkg:golang/gopkg.in/yaml.v3
+    affected:
+      - introduced: "0"
+        fixed: 3.0.0-20220521103104-8f96da9f5d5e
+    targets:
+      - function: gopkg.in/yaml.v3.parser.peek
+        role: root_cause
+        resolved: false
+        reason: package_not_in_graph
+      - function: gopkg.in/yaml.v3.Unmarshal
+        role: trigger
+        resolved: false
+        reason: package_not_in_graph
+      - function: gopkg.in/yaml.v3.Decoder.Decode
+        role: trigger
+        resolved: false
+        reason: package_not_in_graph
+    vuln:
+      id: GO-2022-0603
+      aliases:
+        - CVE-2022-28948
+        - GHSA-hp87-p4gw-j4gq
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2026-02-04T03:15:39Z"
+      fix_commits:
+        - go-yaml/yaml@8f96da9f5d5eff988554c1aae1784627c4bf6754
+      validated_against: pkg:golang/gopkg.in/yaml.v3@v3.0.0-20200602174320-3e3e88ca92fa
+      partial: true
+      unvalidated: false
+      confidence: medium
+      inputs:
+        - 'Informational only: the panic requires malformed/truncated YAML input (a stream where libyaml sets parser.error while yaml_parser_parse still returns true, e.g. invalid anchors/aliases, bad document structure, cut-off streams). Any such hostile/untrusted byte slice passed to Unmarshal or Decoder.Decode can trigger it; there is no configuration switch, option name or constant argument that enables or disables the vulnerable path.'
+      exploitability_summary: Calling any yaml.v3 decode API (Unmarshal / Decoder.Decode) with attacker-controlled or malformed YAML reaches parser.peek(), whose missing p.parser.error check makes the decoder operate on an invalid event and panic the process. Reachability alone is sufficient for a denial-of-service on untrusted input; there are no additional gating options or constants.
+cards: []

@@ -1,0 +1,116 @@
+# Copyright © 2026 Scan Open Source Solutions SL (SCANOSS). All Rights Reserved.
+# This rules defined in this file are proprietary and confidential. No part may be used, copied, reproduced, modified, distributed, or transmitted in any form without a valid written commercial license agreement with SCANOSS.
+# Use of this software requires such an agreement. To obtain a license, visit scanoss.com
+format: scanoss-cards/3
+rules:
+  vuln.GO-2025-3553:
+    severity: UNKNOWN
+    message: 'github.com/golang-jwt/jwt: Excessive memory allocation during header parsing in github.com/golang-jwt/jwt'
+    purl: pkg:golang/github.com/golang-jwt/jwt
+    affected:
+      - introduced: "0"
+    targets:
+      - function: github.com/golang-jwt/jwt.(*Parser).ParseUnverified
+        role: root_cause
+        as_generated: github.com/golang-jwt/jwt.Parser.ParseUnverified
+        resolution: normalized
+      - function: github.com/golang-jwt/jwt.(*Parser).ParseWithClaims
+        role: trigger
+        as_generated: github.com/golang-jwt/jwt.Parser.ParseWithClaims
+        resolution: normalized
+    vuln:
+      id: GO-2025-3553
+      aliases:
+        - CVE-2025-30204
+        - GHSA-mh63-6h87-95cp
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2026-11-23T21:12:29Z"
+      fix_commits:
+        - golang-jwt/jwt@0951d184286dece21f73c85673fd308786ffe9c3
+      validated_against: pkg:golang/github.com/golang-jwt/jwt@v3.2.2+incompatible
+      partial: false
+      unvalidated: false
+      affected_packages:
+        - purl: pkg:golang/github.com/golang-jwt/jwt
+          affected:
+            - introduced: "0"
+        - purl: pkg:golang/github.com/golang-jwt/jwt/v4
+          affected:
+            - introduced: "0"
+              fixed: 4.5.2
+        - purl: pkg:golang/github.com/golang-jwt/jwt/v5
+          affected:
+            - introduced: 5.0.0-rc.1
+              fixed: 5.2.2
+      confidence: high
+      inputs:
+        - 'The token string passed to jwt.Parser.ParseWithClaims/ParseUnverified must be attacker-controlled and contain a large number of ''.'' delimiters (far more than the expected two). This is what causes strings.Split to over-allocate; ordinary well-formed JWTs do not trigger it. Non-gating: any untrusted token input is exploitable.'
+      exploitability_summary: Any code path that parses an untrusted JWT — jwt.Parser.ParseWithClaims (and jwt.Parse) or jwt.Parser.ParseUnverified — reaches the unbounded strings.Split of the token string, so a remote attacker can force excessive memory allocation simply by sending a token with many '.' characters. No configuration, option, or special constant argument is required, so calling the parsing API with attacker-controlled input is sufficient.
+  vuln.GO-2025-3553#v4:
+    severity: UNKNOWN
+    message: 'github.com/golang-jwt/jwt: Excessive memory allocation during header parsing in github.com/golang-jwt/jwt'
+    purl: pkg:golang/github.com/golang-jwt/jwt/v4
+    affected:
+      - introduced: "0"
+        fixed: 4.5.2
+    targets:
+      - function: github.com/golang-jwt/jwt/v4.(*Parser).ParseUnverified
+        role: root_cause
+        as_generated: github.com/golang-jwt/jwt.Parser.ParseUnverified
+        resolution: normalized
+      - function: github.com/golang-jwt/jwt/v4.(*Parser).ParseWithClaims
+        role: trigger
+        as_generated: github.com/golang-jwt/jwt.Parser.ParseWithClaims
+        resolution: normalized
+    vuln:
+      id: GO-2025-3553
+      aliases:
+        - CVE-2025-30204
+        - GHSA-mh63-6h87-95cp
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2026-11-23T21:12:29Z"
+      fix_commits:
+        - golang-jwt/jwt@0951d184286dece21f73c85673fd308786ffe9c3
+      validated_against: pkg:golang/github.com/golang-jwt/jwt/v4@v4.5.1
+      partial: false
+      unvalidated: false
+      confidence: high
+      inputs:
+        - 'The token string passed to jwt.Parser.ParseWithClaims/ParseUnverified must be attacker-controlled and contain a large number of ''.'' delimiters (far more than the expected two). This is what causes strings.Split to over-allocate; ordinary well-formed JWTs do not trigger it. Non-gating: any untrusted token input is exploitable.'
+      exploitability_summary: Any code path that parses an untrusted JWT — jwt.Parser.ParseWithClaims (and jwt.Parse) or jwt.Parser.ParseUnverified — reaches the unbounded strings.Split of the token string, so a remote attacker can force excessive memory allocation simply by sending a token with many '.' characters. No configuration, option, or special constant argument is required, so calling the parsing API with attacker-controlled input is sufficient.
+  vuln.GO-2025-3553#v5:
+    severity: UNKNOWN
+    message: 'github.com/golang-jwt/jwt: Excessive memory allocation during header parsing in github.com/golang-jwt/jwt'
+    purl: pkg:golang/github.com/golang-jwt/jwt/v5
+    affected:
+      - introduced: 5.0.0-rc.1
+        fixed: 5.2.2
+    targets:
+      - function: github.com/golang-jwt/jwt/v5.(*Parser).ParseUnverified
+        role: root_cause
+        as_generated: github.com/golang-jwt/jwt.Parser.ParseUnverified
+        resolution: normalized
+      - function: github.com/golang-jwt/jwt/v5.(*Parser).ParseWithClaims
+        role: trigger
+        as_generated: github.com/golang-jwt/jwt.Parser.ParseWithClaims
+        resolution: normalized
+    vuln:
+      id: GO-2025-3553
+      aliases:
+        - CVE-2025-30204
+        - GHSA-mh63-6h87-95cp
+      generator: 0.1.0
+      model: qwen/qwen4-35b-a3b
+      advisory_modified: "2026-11-23T21:12:29Z"
+      fix_commits:
+        - golang-jwt/jwt@0951d184286dece21f73c85673fd308786ffe9c3
+      validated_against: pkg:golang/github.com/golang-jwt/jwt/v5@v5.2.1
+      partial: false
+      unvalidated: false
+      confidence: high
+      inputs:
+        - 'The token string passed to jwt.Parser.ParseWithClaims/ParseUnverified must be attacker-controlled and contain a large number of ''.'' delimiters (far more than the expected two). This is what causes strings.Split to over-allocate; ordinary well-formed JWTs do not trigger it. Non-gating: any untrusted token input is exploitable.'
+      exploitability_summary: Any code path that parses an untrusted JWT — jwt.Parser.ParseWithClaims (and jwt.Parse) or jwt.Parser.ParseUnverified — reaches the unbounded strings.Split of the token string, so a remote attacker can force excessive memory allocation simply by sending a token with many '.' characters. No configuration, option, or special constant argument is required, so calling the parsing API with attacker-controlled input is sufficient.
+cards: []

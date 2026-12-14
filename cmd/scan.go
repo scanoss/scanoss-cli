@@ -39,6 +39,7 @@ import (
 	"github.com/scanoss/scanoss.go/internal/cliconfig"
 	"github.com/scanoss/scanoss.go/internal/config"
 	"github.com/scanoss/scanoss.go/internal/output"
+	"github.com/scanoss/scanoss.go/pkg/aiusage"
 	"github.com/scanoss/scanoss.go/pkg/filter"
 	"github.com/scanoss/scanoss.go/pkg/postprocess"
 	"github.com/scanoss/scanoss.go/pkg/sbom"
@@ -203,8 +204,8 @@ func layerLabel(service string) string {
 // representable everywhere (as components / package licenses); vulnerabilities in raw + cyclonedx;
 // cryptography, geoprovenance and remediation only in raw.
 var formatLayers = map[string]map[Layer]bool{
-	config.FormatRaw:       {LayerDeps: true, LayerLicenses: true, LayerVulns: true, LayerCrypto: true, LayerGeo: true, LayerRemediation: true},
-	config.FormatCycloneDX: {LayerDeps: true, LayerLicenses: true, LayerVulns: true},
+	config.FormatRaw:       {LayerDeps: true, LayerLicenses: true, LayerVulns: true, LayerCrypto: true, LayerGeo: true, LayerRemediation: true, LayerAI: true},
+	config.FormatCycloneDX: {LayerDeps: true, LayerLicenses: true, LayerVulns: true, LayerAI: true},
 	config.FormatSPDX:      {LayerDeps: true, LayerLicenses: true},
 }
 
@@ -221,6 +222,8 @@ func layerName(l Layer) string {
 		return "remediation intelligence"
 	case LayerDeps:
 		return "dependencies"
+	case LayerAI:
+		return "AI usage"
 	default:
 		return string(l) // licenses
 	}
@@ -230,7 +233,7 @@ func layerName(l Layer) string {
 func unsupportedLayers(format string, layers Set) []Layer {
 	caps := formatLayers[format]
 	var out []Layer
-	for _, l := range []Layer{LayerDeps, LayerLicenses, LayerVulns, LayerCrypto, LayerGeo, LayerRemediation} {
+	for _, l := range []Layer{LayerDeps, LayerLicenses, LayerVulns, LayerCrypto, LayerGeo, LayerRemediation, LayerAI} {
 		if layers.Has(l) && !caps[l] {
 			out = append(out, l)
 		}
@@ -364,10 +367,18 @@ func init() {
 	scanCmd.PersistentFlags().String("settings", "", "Path to settings file (scanoss.json/settings.json)")
 	scanCmd.PersistentFlags().Int("chunk-size", scanoss.DefaultScanChunkBytes, "WFP upload chunk size in bytes")
 	scanCmd.PersistentFlags().Duration("poll-interval", scanoss.DefaultScanPollInterval, "How often to poll for scan status")
+	// Opt into token-aware (wfp2) snippet matching. Shared by `scan` and `scan wfp`: for
+	// `scan` it also emits the wfp2 fingerprints; for `scan wfp` it forwards any wfp2= blocks
+	// already in the file. Either way the scan request carries the enable_wfp2 opt-in, which
+	// the API capability-gates. Off by default — the WFP and request are then unchanged.
+	scanCmd.PersistentFlags().Bool("enable-wfp2", false, "Opt into token-aware (wfp2) snippet matching: emit wfp2 fingerprints (scan) or forward existing wfp2= blocks (scan wfp), and send the enable_wfp2 opt-in to the API")
 
 	// --include is declared per command rather than inherited: the two accept different layers, and
 	// an inherited help text would offer `wfp` a layer it cannot gather.
-	scanCmd.Flags().StringSlice("include", nil, "Output layers to gather (comma-separated): deps, vulns, licenses, crypto, geo, remediation")
+	scanCmd.Flags().StringSlice("include", nil, "Output layers to gather (comma-separated): deps, vulns, licenses, crypto, geo, remediation, ai")
+	scanCmd.Flags().String("rules-dir", "", "With --include ai, directory of AI rule card files, one subdirectory per language")
+	addAIRulesFlags(scanCmd)
+	scanCmd.Flags().Bool("reachability", false, "With --include ai, decide for each finding whether it runs from an entry point")
 	scanCmd.Flags().StringSlice("toolchain", nil, toolchainFlagHelp)
 	scanWFPCmd.Flags().StringSlice("include", nil, "Output layers to gather (comma-separated): vulns, licenses, crypto, geo, remediation")
 
@@ -431,6 +442,21 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if _, err := os.Stat(targetPath); err != nil {
 		return fmt.Errorf("error accessing path: %w", err)
 	}
+	ctx, cancel := createCancellableContext()
+	defer cancel()
+
+	// AI usage is found before the scan, so a run without AI rules fails before uploading.
+	var ai *sbom.AIUsage
+	if layers.Has(LayerAI) {
+		opts, err := aiRulesOptions(cmd)
+		if err != nil {
+			return err
+		}
+		opts.Reachability, _ = cmd.Flags().GetBool("reachability")
+		if ai, err = aiusage.Scan(ctx, targetPath, opts); err != nil {
+			return aiScanError(err)
+		}
+	}
 
 	threads, _ := cmd.Flags().GetInt("threads")
 	if threads < 1 {
@@ -447,6 +473,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	allFolders, _ := cmd.Flags().GetBool("all-folders")
 	applyGitignore, _ := cmd.Flags().GetBool("gitignore")
 	allHidden, _ := cmd.Flags().GetBool("all-hidden")
+	enableWFP2, _ := cmd.Flags().GetBool("enable-wfp2")
 	classify, err := resolveClassifyFlags(cmd)
 	if err != nil {
 		return err
@@ -469,9 +496,6 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-
-	ctx, cancel := createCancellableContext()
-	defer cancel()
 
 	// The profile says which rules apply; the flags say what the user asked for. The
 	// two stages get their own, built from the same flags: the manifest stage is not the
@@ -511,6 +535,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 		DependencyFilters:    depOpts,
 		ScanOptions:          scanTuning(cmd, scanSettings, prog, components),
 		WFPOptions:           fingerprintOptions(skipHeaders, skipHeadersLimit),
+		WFP2:                 enableWFP2,
 		WFPWriter:            wfpWriterOrNil(wfpOut),
 		OnProgress:           prog.layer,
 		ClassifySnippets:     classify.enabled,
@@ -534,7 +559,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if err := emitInventory(cmd, result.Inventory, targetPath); err != nil {
+	if err := emitInventory(cmd, result.Inventory, ai, targetPath); err != nil {
 		return err
 	}
 	printErrorSummary(result.ProcessErrors)
@@ -693,6 +718,11 @@ func runScanWFP(cmd *cobra.Command, args []string) error {
 
 	var bom bomReport
 	scanOpts := append(scanTuning(cmd, scanSettings, prog, components), scanoss.WithScanReporter(rep), bom.option())
+	// The WFP is already assembled, so this command generates nothing; the opt-in only tells
+	// the API to forward any wfp2= blocks the file already carries instead of stripping them.
+	if enableWFP2, _ := cmd.Flags().GetBool("enable-wfp2"); enableWFP2 {
+		scanOpts = append(scanOpts, scanoss.WithWFP2())
+	}
 	res, err := client.Scan.WFP(ctx, wfp, scanOpts...)
 	if err != nil {
 		return renderAPIError(fmt.Errorf("scan failed: %w", err))
@@ -708,7 +738,7 @@ func runScanWFP(cmd *cobra.Command, args []string) error {
 	if enrichErr != nil {
 		warnf("Enrichment incomplete: %v", enrichErr)
 	}
-	return emitInventory(cmd, inv, wfpPath)
+	return emitInventory(cmd, inv, nil, wfpPath)
 }
 
 // buildScanClient constructs the SDK client from the shared scan flags. Nothing per-call is
@@ -778,9 +808,9 @@ func fingerprintOptions(skipHeaders bool, limit int) []wfp.Option {
 	return []wfp.Option{wfp.WithSkipHeaders(limit)}
 }
 
-// emitInventory renders inv in the --format and writes it to the --output target. scanPath names
-// the SBOM project.
-func emitInventory(cmd *cobra.Command, inv sbom.Inventory, scanPath string) error {
+// emitInventory renders inv, and the AI usage when there is one, in the --format and writes it to
+// the --output target. scanPath names the SBOM project.
+func emitInventory(cmd *cobra.Command, inv sbom.Inventory, ai *sbom.AIUsage, scanPath string) error {
 	outputFile, _ := cmd.Flags().GetString("output")
 	outputFormat, _ := cmd.Flags().GetString("format")
 
@@ -794,7 +824,7 @@ func emitInventory(cmd *cobra.Command, inv sbom.Inventory, scanPath string) erro
 	if projectName == "." || projectName == "/" {
 		projectName = "" // let the sbom module apply its default
 	}
-	out, err := renderInventory(inv, outputFormat, projectName)
+	out, err := renderInventory(inv, ai, outputFormat, projectName)
 	if err != nil {
 		return err
 	}
@@ -820,18 +850,19 @@ func scanLayers(cmd *cobra.Command) (Set, error) {
 // renderInventory renders a gathered inventory in the requested format. raw wraps the inventory
 // in the versioned envelope (sbom.RawDocument) as JSON; cyclonedx/spdx project it to an SBOM,
 // dropping what they cannot represent.
-func renderInventory(inv sbom.Inventory, format, projectName string) (string, error) {
+func renderInventory(inv sbom.Inventory, ai *sbom.AIUsage, format, projectName string) (string, error) {
 	if format == config.FormatRaw {
 		doc := sbom.NewRawDocument(inv, sbom.RawMetadata{
 			Tool: config.AppName, ToolVersion: config.AppVersion, Project: projectName,
 		})
+		doc.AIUsage = ai
 		raw, err := doc.Marshal()
 		if err != nil {
 			return "", fmt.Errorf("error encoding results: %w", err)
 		}
 		return raw, nil
 	}
-	out, err := sbom.Generate(inv, sbom.Format(format), sbom.WithProjectName(projectName))
+	out, err := sbom.Generate(inv, sbom.Format(format), sbom.WithProjectName(projectName), sbom.WithAIUsage(ai))
 	if err != nil {
 		return "", fmt.Errorf("error generating %s output: %w", format, err)
 	}

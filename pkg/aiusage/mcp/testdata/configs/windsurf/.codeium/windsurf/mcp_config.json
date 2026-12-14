@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tickets": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "acme/mcp-tickets@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]
+    },
+    "metrics": { "serverUrl": "https://metrics.example.com/sse" }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  // Workspace MCP servers.
+  "inputs": [{ "type": "promptString", "id": "token", "password": true }],
+  "servers": {
+    "browser": {
+      "type": "stdio",
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "-e", "ACME_TOKEN", "ghcr.io/acme/mcp-browser:1.4.2"],
+    },
+    /* remote */
+    "search": { "type": "http", "url": "https://search.example.com/mcp", },
+  },
+}

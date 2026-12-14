@@ -1,0 +1,23 @@
+schema_version: "2"
+ecosystem: python
+library:
+  name: cohere
+  coordinates: [cohere]
+  version_range: ">=5.0,<8.0"
+  description: The client objects of the Cohere SDK, read from cohere 5.0.0 and 7.3.2 source (chat is a method of the client).
+contracts:
+  - {method: cohere.Client, arity: 0, return: {type: cohere.Client, confidence: high}, role: factory}
+  - {method: cohere.Client.<init>, arity: 0, return: {type: cohere.Client, confidence: high}, role: factory}
+  - {method: cohere.AsyncClient, arity: 0, return: {type: cohere.AsyncClient, confidence: high}, role: factory}
+  - {method: cohere.AsyncClient.<init>, arity: 0, return: {type: cohere.AsyncClient, confidence: high}, role: factory}
+  - {method: cohere.ClientV2, arity: 0, return: {type: cohere.ClientV2, confidence: high}, role: factory}
+  - {method: cohere.ClientV2.<init>, arity: 0, return: {type: cohere.ClientV2, confidence: high}, role: factory}
+  - {method: cohere.AsyncClientV2, arity: 0, return: {type: cohere.AsyncClientV2, confidence: high}, role: factory}
+  - {method: cohere.AsyncClientV2.<init>, arity: 0, return: {type: cohere.AsyncClientV2, confidence: high}, role: factory}
+attributes: []
+hierarchy:
+  cohere.Client: [builtins.object]
+  cohere.AsyncClient: [builtins.object]
+  cohere.ClientV2: [builtins.object]
+  cohere.AsyncClientV2: [builtins.object]
+  builtins.object: []

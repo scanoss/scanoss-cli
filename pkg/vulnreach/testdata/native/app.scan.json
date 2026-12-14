@@ -1,0 +1,29 @@
+{
+  "schema_version": "2.2",
+  "metadata": {},
+  "components": [
+    {
+      "purl": "pkg:github/lz4/lz4",
+      "name": "lz4",
+      "version": "1.9.3",
+      "evidence": [
+        {"path": "third_party/lz4/lib/lz4.c", "match_type": "file", "oss_file_path": "lib/lz4.c", "match_index": 0},
+        {"path": "third_party/lz4/lib/lz4.h", "match_type": "file", "oss_file_path": "lib/lz4.h", "match_index": 0},
+        {"path": "third_party/lz4/lib/lz4hc.c", "match_type": "snippet", "oss_file_path": "lib/lz4hc.c", "match_index": 0},
+        {"path": "third_party/lz4/programs/lz4cli.c", "match_type": "file", "oss_file_path": "programs/lz4cli.c", "match_index": 0}
+      ]
+    },
+    {
+      "purl": "pkg:github/madler/zlib",
+      "name": "zlib",
+      "version": "1.2.11",
+      "evidence": [
+        {"path": "third_party/zlib/inflate.c", "match_type": "file", "oss_file_path": "inflate.c", "match_index": 0}
+      ]
+    }
+  ],
+  "vulnerabilities": [
+    {"id": "CVE-2021-3520", "severity": "critical", "purls": ["pkg:github/lz4/lz4@1.9.3"]},
+    {"id": "CVE-2022-37434", "severity": "critical", "purls": ["pkg:github/madler/zlib@1.2.11"]}
+  ]
+}

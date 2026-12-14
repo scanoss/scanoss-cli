@@ -1,0 +1,13 @@
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-go-render:
+    severity: MEDIUM
+    message: "example.com/vuln < 1.3.0: Render does not escape"
+    purl: pkg:golang/example.com/vuln
+    affected: [{introduced: "1.0.0", fixed: "1.3.0"}]
+    targets:
+      - {function: "example.com/vuln/codec.renderUnsafe", role: root_cause}
+      - {function: "example.com/vuln/codec.Render", role: trigger}
+    vuln:
+      id: GHSA-test-go-render
+cards: []

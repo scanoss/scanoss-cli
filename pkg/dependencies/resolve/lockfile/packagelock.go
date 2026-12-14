@@ -131,6 +131,22 @@ func parsePackageLock(b *build.Builder, data, _ []byte, _ map[string][]byte) {
 		}
 	}
 
+	// hoist marks, for every installed package name, the copy that code in
+	// the folder at root loads: the nearest node_modules holding the name.
+	names := map[string]bool{}
+	for key := range ids {
+		names[key[strings.LastIndex(key, nodeModules)+len(nodeModules):]] = true
+	}
+	hoist := func(r *build.Root, root string) {
+		for name := range names {
+			if at, ok := npmLookup(lock.Packages, root, name); ok && !lock.Packages[at].Link {
+				if id, ok := ids[at]; ok {
+					r.Hoist(id)
+				}
+			}
+		}
+	}
+
 	for _, key := range keys {
 		e := lock.Packages[key]
 		if e.Link {
@@ -144,6 +160,7 @@ func parsePackageLock(b *build.Builder, data, _ []byte, _ map[string][]byte) {
 		}
 		r := b.Root(key)
 		r.DevKnown = true
+		hoist(r, key)
 		for _, dev := range []bool{false, true} {
 			found, missing := npmDeps(lock.Packages, target, key, e, dev)
 			for _, id := range found {

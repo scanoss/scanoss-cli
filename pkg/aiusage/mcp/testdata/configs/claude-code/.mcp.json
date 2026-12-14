@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mailer": { "command": "npx", "args": ["-y", "acme-mcp-mailer@1.0.16"] },
+    "tracker": { "command": "uvx", "args": ["acme-mcp-tracker==2025.1.14"] },
+    "charts": { "command": "npx", "args": ["@acme/mcp-charts"] },
+    "docs": { "type": "sse", "url": "https://user:secret@mcp.example.com/sse?token=abc" }
+  }
+}

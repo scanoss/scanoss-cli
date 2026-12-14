@@ -304,8 +304,8 @@ func TestDependenciesToolchainFlagIsValidated(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	_, _, err = runBare(t, "dependencies", t.TempDir(), "--extract-local", "--toolchain", "maven")
-	if err == nil || !strings.Contains(err.Error(), `unknown --toolchain value "maven"`) {
-		t.Fatalf("--toolchain maven: got %v, want an unknown-value usage error", err)
+	if err != nil {
+		t.Fatalf("--toolchain maven: got %v, want it accepted", err)
 	}
 	_, _, err = runBare(t, "dependencies", t.TempDir(), "--toolchain", "go")
 	if err == nil || err.Error() != "--toolchain requires --extract-local" {

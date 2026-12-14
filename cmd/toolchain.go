@@ -34,13 +34,16 @@ import (
 	"github.com/scanoss/scanoss.go/pkg/sbom/depsource"
 )
 
-const toolchainFlagHelp = "ecosystem tools used to resolve transitive dependencies (comma-separated): go, or none. " +
-	"Defaults to go when a go is on PATH: go.mod is then resolved with go list and go mod graph, which reach the module " +
-	"proxy with your environment and need a go at least as new as the module's go directive. " +
-	"none reads go.mod only, with no network access"
+const toolchainFlagHelp = "ecosystem tools used to resolve transitive dependencies (comma-separated): go, maven, or none. " +
+	"Defaults to every tool on PATH: go.mod is then resolved with go list and go mod graph, which reach the module " +
+	"proxy with your environment and need a go at least as new as the module's go directive, and pom.xml with " +
+	"mvn dependency:tree, which reaches your Maven repositories. none reads the manifests only, with no network access"
 
 // toolchainManifests maps each --toolchain value to the manifest it resolves.
-var toolchainManifests = map[string]string{"go": "go.mod"}
+var toolchainManifests = map[string]string{"go": "go.mod", "maven": "pom.xml"}
+
+// toolchainBinaries maps each --toolchain value to the program it runs.
+var toolchainBinaries = map[string]string{"go": "go", "maven": "mvn"}
 
 // lookPath finds a tool on PATH; tests replace it.
 var lookPath = exec.LookPath
@@ -53,14 +56,22 @@ func depsourceOptions(cmd *cobra.Command) (depsource.Options, error) {
 }
 
 // toolchainSet turns the --toolchain values into the manifests resolved with tools. Without the
-// flag, go.mod is resolved with go when a go is on PATH: without one the resolver would only fall
-// back with a warning on every run. "none" turns tools off and stands alone.
+// flag, each manifest is resolved with its tool when that tool is on PATH: without one the
+// resolver would only fall back with a warning on every run. "none" turns tools off and stands
+// alone.
 func toolchainSet(values []string, changed bool) (map[string]bool, error) {
 	if !changed {
-		if _, err := lookPath("go"); err != nil {
-			return nil, nil
+		var set map[string]bool
+		for name, manifest := range toolchainManifests {
+			if _, err := lookPath(toolchainBinaries[name]); err != nil {
+				continue
+			}
+			if set == nil {
+				set = map[string]bool{}
+			}
+			set[manifest] = true
 		}
-		return map[string]bool{"go.mod": true}, nil
+		return set, nil
 	}
 	set := map[string]bool{}
 	none := false

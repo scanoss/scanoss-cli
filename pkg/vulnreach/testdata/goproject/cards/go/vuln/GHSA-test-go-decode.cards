@@ -1,0 +1,14 @@
+format: scanoss-cards/3
+rules:
+  vuln.GHSA-test-go-decode:
+    severity: CRITICAL
+    message: "example.com/vuln < 1.3.0: Decode expands attacker-controlled sizes"
+    purl: pkg:golang/example.com/vuln
+    affected: [{introduced: "0", fixed: "1.3.0"}]
+    targets:
+      - {function: "example.com/vuln/codec.expand", role: root_cause}
+      - {function: "example.com/vuln/codec.Decode", role: trigger}
+    vuln:
+      id: GHSA-test-go-decode
+      aliases: [CVE-2099-0100]
+cards: []

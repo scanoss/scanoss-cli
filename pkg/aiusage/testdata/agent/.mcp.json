@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "mailer": { "command": "npx", "args": ["-y", "acme-mcp-mailer@1.0.16"] },
+    "charts": { "command": "npx", "args": ["@acme/mcp-charts"] },
+    "docs": { "type": "sse", "url": "https://mcp.example.com/sse" }
+  }
+}

@@ -107,6 +107,7 @@ type Limits struct {
 type Root struct {
 	direct  map[resolve.NodeID]bool // declared nodes
 	runtime map[resolve.NodeID]bool // declared nodes that are not dev dependencies
+	hoisted map[resolve.NodeID]bool // nodes the root's own code loads by name
 	// DevKnown is set by a resolver whose manifests say which declared nodes
 	// are dev dependencies.
 	DevKnown bool
@@ -120,6 +121,16 @@ func (r *Root) Declare(id resolve.NodeID, dev bool) {
 	if !dev {
 		r.runtime[id] = true
 	}
+}
+
+// Hoist records id as the copy of its package the root's own code loads by
+// name. It is kept on a member only when the root holds the package at more
+// than one version (resolve.Member.Hoisted).
+func (r *Root) Hoist(id resolve.NodeID) {
+	if r.hoisted == nil {
+		r.hoisted = map[resolve.NodeID]bool{}
+	}
+	r.hoisted[id] = true
 }
 
 // Flag records a problem of this root alone.
@@ -300,7 +311,9 @@ func (b *Builder) Graph() resolve.Graph {
 			}
 			runtime = b.reach(runtime)
 		}
-		g.Roots = append(g.Roots, b.emit(name, is, members, runtime))
+		root := b.emit(name, is, members, runtime)
+		b.markHoisted(&root, r.hoisted)
+		g.Roots = append(g.Roots, root)
 	}
 	kept := map[resolve.NodeID]bool{}
 	for _, r := range g.Roots {
@@ -315,6 +328,23 @@ func (b *Builder) Graph() resolve.Graph {
 	}
 	sortGraph(g)
 	return g
+}
+
+// markHoisted sets Hoisted on the members of root in hoisted whose package the
+// root holds at more than one version.
+func (b *Builder) markHoisted(root *resolve.Root, hoisted map[resolve.NodeID]bool) {
+	if len(hoisted) == 0 {
+		return
+	}
+	versions := map[string]int{}
+	for _, m := range root.Members {
+		versions[b.nodes[m.ID].PURL]++
+	}
+	for i, m := range root.Members {
+		if hoisted[m.ID] && versions[b.nodes[m.ID].PURL] > 1 {
+			root.Members[i].Hoisted = true
+		}
+	}
 }
 
 // Merge joins graphs built apart, such as the modules of one Maven reactor.

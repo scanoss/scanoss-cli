@@ -127,6 +127,10 @@ func (cfg Config) requestHeader() (http.Header, error) {
 	return header, nil
 }
 
+// UserAgent returns the User-Agent the SDK sends: product, when given, then "scanoss.go/<version>".
+// It is for packages that call API endpoints outside the Client, such as pkg/vulnreach.
+func UserAgent(product string) string { return userAgent(product) }
+
 func userAgent(product string) string {
 	sdk := "scanoss.go/" + strings.TrimPrefix(version.Version(), "v")
 	if product = strings.TrimSpace(product); product != "" {
@@ -154,6 +158,17 @@ func (cfg Config) httpClient() (*http.Client, error) {
 		Insecure:   cfg.InsecureTLS,
 		Timeout:    cfg.Timeout,
 	})
+}
+
+// NewHTTPClient returns the *http.Client a Client built from cfg sends with: its proxy,
+// TLS and timeout settings, and the API key headers dropped on a cross-host redirect.
+// It is for packages that call API endpoints outside the Client, such as pkg/rulesets.
+func NewHTTPClient(cfg Config) (*http.Client, error) {
+	client, err := cfg.httpClient()
+	if err != nil {
+		return nil, err
+	}
+	return dropOnHostChange(client, []string{"X-Api-Key", "X-Session"}), nil
 }
 
 // net/http strips only its built-in auth and cookie headers on a cross-host redirect and

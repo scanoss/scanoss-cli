@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "notes": {
+      "command": "npx",
+      "args": ["-y", "@acme/mcp-notes@2.1.0"],
+      "env": { "NOTES_TOKEN": "not-a-real-token" }
+    },
+    "files": {
+      "command": "/usr/local/bin/uvx",
+      "args": ["acme-mcp-files"]
+    }
+  }
+}
