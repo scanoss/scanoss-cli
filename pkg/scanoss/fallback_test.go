@@ -111,33 +111,20 @@ func TestAlternativeFromNil(t *testing.T) {
 	}
 }
 
-// RemediationAlternative takes the version from the message's purl when it has one, else from the
-// entry, which is the version served.
-func TestRemediationAlternative(t *testing.T) {
-	fallback := scanossapi.ComponentRemediationInfo{
-		Purl:        "pkg:github/psf/requests@v2.31.0",
-		Version:     ptr("2.31.0"),
-		InfoCode:    ptr(scanossapi.InfoCodeWARNING),
-		InfoMessage: ptr("Showing results for pkg:pypi/requests, published from this source repository"),
+// A remediation fallback message names the package without a version: the caller takes it from
+// the entry, which is the version served. A message whose purl has a version keeps it.
+func TestAlternativeFromRemediationVersion(t *testing.T) {
+	warning := scanossapi.InfoCodeWARNING
+	got, ok := AlternativeFrom(&warning, ptr("Showing results for pkg:pypi/requests, published from this source repository"))
+	if !ok || got != (Alternative{Purl: "pkg:pypi/requests"}) {
+		t.Errorf("no version in the message = %+v, %v; want pkg:pypi/requests and no version", got, ok)
 	}
-	got, ok := RemediationAlternative(fallback)
-	if !ok || got != (Alternative{Purl: "pkg:pypi/requests", Version: "2.31.0"}) {
-		t.Errorf("fallback = %+v, %v; want pkg:pypi/requests 2.31.0", got, ok)
-	}
-
-	fallback.InfoMessage = ptr("Showing results for pkg:pypi/requests@2.31.1, published from this source repository")
-	if got, _ := RemediationAlternative(fallback); got.Version != "2.31.1" {
+	got, _ = AlternativeFrom(&warning, ptr("Showing results for pkg:pypi/requests@2.31.1, published from this source repository"))
+	if got.Version != "2.31.1" {
 		t.Errorf("version = %q, want the purl's 2.31.1", got.Version)
 	}
-
-	hit := scanossapi.ComponentRemediationInfo{Purl: "pkg:pypi/requests@2.31.0", Version: ptr("2.31.0")}
-	if _, ok := RemediationAlternative(hit); ok {
-		t.Error("a plain hit is not an alternative")
-	}
-	miss := scanossapi.ComponentRemediationInfo{
-		Purl: "pkg:github/acme/none@v1.0.0", InfoCode: ptr(scanossapi.InfoCodeCOMPONENTNOTFOUND), InfoMessage: ptr("Component not found"),
-	}
-	if _, ok := RemediationAlternative(miss); ok {
+	notFound := scanossapi.InfoCodeCOMPONENTNOTFOUND
+	if _, ok := AlternativeFrom(&notFound, ptr("Component not found")); ok {
 		t.Error("a miss is not an alternative")
 	}
 }

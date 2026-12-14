@@ -200,7 +200,7 @@ func isDecorationLayer(name string) bool {
 func (pr *PipelineResult) setLayer(name string, res *result) error {
 	if name == ServiceRemediation.Name {
 		// Its chunks do not merge generically: see remediationFrom.
-		resp, err := remediationFrom(res.responses)
+		resp, err := remediationFrom(res.responses, unansweredIn(res.failed))
 		if err != nil {
 			return err
 		}

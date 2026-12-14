@@ -27,6 +27,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -254,7 +255,10 @@ func runPurlServiceTyped[T any](cmd *cobra.Command, call typedDecorateFunc[T]) e
 		return err
 	}
 	v, err := call(client, cmd.Context(), components, reportProgress)
-	if err != nil {
+	// A partial answer (some chunks failed) is still written, then reported: the exit status says
+	// the output is incomplete, stderr says which components it lacks.
+	var partial *scanoss.PartialError
+	if err != nil && !errors.As(err, &partial) {
 		return renderAPIError(err)
 	}
 	finish()
@@ -263,7 +267,13 @@ func runPurlServiceTyped[T any](cmd *cobra.Command, call typedDecorateFunc[T]) e
 		return err
 	}
 	outputFile, _ := cmd.Flags().GetString("output")
-	return writeOutput(string(out), outputFile)
+	if err := writeOutput(string(out), outputFile); err != nil {
+		return err
+	}
+	if partial != nil {
+		return renderAPIError(partial)
+	}
+	return nil
 }
 
 // writeOutput writes content to stdout or a file. Shared by every

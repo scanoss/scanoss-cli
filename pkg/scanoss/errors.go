@@ -23,7 +23,10 @@
 
 package scanoss
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // StatusError is returned by the transport when the API responds with a non-success
 // status (anything outside the 2xx range). It exposes the status code so callers can
@@ -35,4 +38,39 @@ type StatusError struct {
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("API returned status %d: %s", e.StatusCode, e.Body)
+}
+
+// PartialError is returned, together with the answer, by a batch query that split into chunks
+// when some chunks failed and at least one did not: the answer covers every component except the
+// ones in Failed. Check for it with errors.As and keep the answer; any other error means there is
+// no answer.
+type PartialError struct {
+	// Failed are the chunks that got no answer, each with the components it held.
+	Failed []ChunkError
+}
+
+func (e *PartialError) Error() string {
+	n := 0
+	for _, f := range e.Failed {
+		n += len(f.Purls)
+	}
+	return fmt.Sprintf("%d component(s) in %d chunk(s) got no answer: %v", n, len(e.Failed), errors.Join(e.Unwrap()...))
+}
+
+// Unwrap exposes each chunk's error, so errors.As and errors.Is reach, say, a *StatusError.
+func (e *PartialError) Unwrap() []error {
+	errs := make([]error, len(e.Failed))
+	for i, f := range e.Failed {
+		errs[i] = f
+	}
+	return errs
+}
+
+// Purls lists every component left without an answer.
+func (e *PartialError) Purls() []string {
+	var out []string
+	for _, f := range e.Failed {
+		out = append(out, f.Purls...)
+	}
+	return out
 }

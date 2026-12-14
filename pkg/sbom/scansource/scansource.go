@@ -244,7 +244,7 @@ func Geoprovenance(resp *scanossapi.GeoOriginResponse) map[string][]sbom.GeoLoca
 // info_code and info_message so a reader can tell "not in the corpus" from "not asked".
 //
 // A source fallback (the API answered a repository purl with the package published from it, see
-// scanoss.RemediationAlternative) also gets `alternative_purl`, and `alternative_version` when
+// scanoss.AlternativeFrom) also gets `alternative_purl`, and `alternative_version` when
 // known, so a reader sees whose assessment it is without parsing info_message.
 func Remediation(resp *scanossapi.RemediationResponse) map[string]json.RawMessage {
 	if resp == nil {
@@ -265,7 +265,10 @@ func Remediation(resp *scanossapi.RemediationResponse) map[string]json.RawMessag
 		}
 		delete(fields, "purl")
 		delete(fields, "requirement")
-		if alt, ok := scanoss.RemediationAlternative(ci); ok {
+		if alt, ok := scanoss.AlternativeFrom(ci.InfoCode, ci.InfoMessage); ok {
+			if alt.Version == "" && ci.Version != nil {
+				alt.Version = *ci.Version // the remediation message names the package, not the version
+			}
 			if fields["alternative_purl"], err = json.Marshal(alt.Purl); err != nil {
 				continue
 			}

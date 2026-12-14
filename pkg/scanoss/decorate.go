@@ -44,6 +44,9 @@ type ChunkError struct {
 	Err error
 }
 
+// Unwrap exposes the underlying error, so errors.As reaches, say, a *StatusError.
+func (e ChunkError) Unwrap() error { return e.Err }
+
 // Error names the components, not just how many. Most callers only ever see this string — logged,
 // or wrapped with %w — and a bare count is exactly what the batch index already told them.
 //

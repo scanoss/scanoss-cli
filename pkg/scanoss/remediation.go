@@ -44,7 +44,7 @@ var (
 // Remediation Intelligence answers for exact versions only: a component needs a version in its
 // PURL (pkg:npm/left-pad@1.3.0) or an exact Requirement. A range comes back VERSION_NOT_FOUND.
 // A repository purl it has no assessment for is answered with the package published from it,
-// info_code WARNING: see RemediationAlternative.
+// info_code WARNING: see AlternativeFrom.
 //
 // It calls the Client's APIURL with its APIKey. To ask a different endpoint or with a different
 // key than the rest of the run, build a second Client for it with scanoss.New and use its
@@ -60,16 +60,23 @@ type remediationService struct{ c *Client }
 var _ RemediationAPI = remediationService{}
 
 // Components returns the Remediation Intelligence answer for the given components (batch).
+//
+// The components go out in chunks. When some chunks fail and others do not, it returns the answer
+// for the ones that did together with a *PartialError naming the components left out, and the
+// status counts those as unresolved; when every chunk fails it returns only the error.
 func (s remediationService) Components(ctx context.Context, comps []Component, opts ...DecorateOption) (*scanossapi.RemediationResponse, error) {
 	res, err := s.c.decorate(ctx, ServiceRemediation, comps, opts...)
 	if err != nil {
 		return nil, err
 	}
-	out, err := remediationFrom(res.responses)
+	out, err := remediationFrom(res.responses, unansweredIn(res.failed))
 	if err != nil {
 		return nil, err
 	}
 	out.Components = inRequestOrder(comps, out.Components)
+	if len(res.failed) > 0 {
+		return out, &PartialError{Failed: res.failed}
+	}
 	return out, nil
 }
 
@@ -79,13 +86,14 @@ func (s remediationService) Component(ctx context.Context, comp Component, opts 
 	if err != nil {
 		return nil, err
 	}
-	return remediationFrom(res.responses)
+	return remediationFrom(res.responses, 0)
 }
 
 // remediationFrom combines the chunk responses of one query. The generic merge keeps the last
 // chunk's scalars, which is wrong here twice over: data_as_of is the oldest of each date over the
-// hits, and the status counts the hits of the whole query, not of one chunk.
-func remediationFrom(responses []json.RawMessage) (*scanossapi.RemediationResponse, error) {
+// hits, and the status counts the hits of the whole query, not of one chunk. unanswered is how many
+// components were in chunks that failed: they count as unresolved.
+func remediationFrom(responses []json.RawMessage, unanswered int) (*scanossapi.RemediationResponse, error) {
 	out := &scanossapi.RemediationResponse{Components: []scanossapi.ComponentRemediationInfo{}}
 	for _, raw := range responses {
 		var r scanossapi.RemediationResponse
@@ -94,34 +102,45 @@ func remediationFrom(responses []json.RawMessage) (*scanossapi.RemediationRespon
 		}
 		out.Components = append(out.Components, r.Components...)
 		out.DataAsOf = oldestDataAsOf(out.DataAsOf, r.DataAsOf)
-		if len(responses) == 1 {
+		if len(responses) == 1 && unanswered == 0 {
 			out.Status = r.Status
 		}
 	}
-	if len(responses) > 1 {
-		out.Status = remediationStatus(out.Components)
+	if len(responses) > 1 || unanswered > 0 {
+		out.Status = remediationStatus(out.Components, unanswered)
 	}
 	return out, nil
+}
+
+// unansweredIn counts the components in the chunks that failed.
+func unansweredIn(failed []ChunkError) int {
+	n := 0
+	for _, f := range failed {
+		n += len(f.Purls)
+	}
+	return n
 }
 
 // remediationStatus is the batch status the API gives one request, over every chunk, counted the
 // way the API counts it (scanoss.api common.IsSuccessfulInfoCode): an entry is resolved when it has
 // no info_code, or one that still carries an answer: WARNING (a source fallback, see
-// RemediationAlternative) or REQUIREMENT_NOT_MET.
-func remediationStatus(comps []scanossapi.ComponentRemediationInfo) scanossapi.BatchStatus {
+// AlternativeFrom) or REQUIREMENT_NOT_MET. unanswered components (in chunks that failed) count
+// as unresolved.
+func remediationStatus(comps []scanossapi.ComponentRemediationInfo, unanswered int) scanossapi.BatchStatus {
 	hits := 0
 	for _, c := range comps {
 		if remediationResolved(c) {
 			hits++
 		}
 	}
-	st := scanossapi.BatchStatus{Message: fmt.Sprintf("Resolved %d of %d purls", hits, len(comps))}
+	total := len(comps) + unanswered
+	st := scanossapi.BatchStatus{Message: fmt.Sprintf("Resolved %d of %d purls", hits, total)}
 	switch {
-	case hits == len(comps):
+	case hits == total:
 		st.Status = scanossapi.BatchStatusStatusSUCCESS
 	case hits == 0:
 		st.Status = scanossapi.BatchStatusStatusERROR
-		st.Message = fmt.Sprintf("Failed to resolve all %d purls", len(comps))
+		st.Message = fmt.Sprintf("Failed to resolve all %d purls", total)
 	default:
 		st.Status = scanossapi.BatchStatusStatusPARTIALSUCCESS
 	}
@@ -138,23 +157,6 @@ func remediationResolved(c scanossapi.ComponentRemediationInfo) bool {
 		return true
 	}
 	return false
-}
-
-// RemediationAlternative reports whether a Remediation Intelligence entry is a source fallback:
-// the API had no assessment for the purl asked (a repository, pkg:github/psf/requests@v2.31.0)
-// and answered with the package published from it (pkg:pypi/requests). The entry still echoes
-// the purl asked, so callers keep mapping it by that; the Alternative names the package whose
-// assessment it carries. Its Version is the one in the message's purl, else the entry's version,
-// which is the version served.
-func RemediationAlternative(c scanossapi.ComponentRemediationInfo) (Alternative, bool) {
-	alt, ok := AlternativeFrom(c.InfoCode, c.InfoMessage)
-	if !ok {
-		return Alternative{}, false
-	}
-	if alt.Version == "" && c.Version != nil {
-		alt.Version = *c.Version
-	}
-	return alt, true
 }
 
 // oldestDataAsOf keeps the oldest of each date. A nil side is a chunk with no hits, which says

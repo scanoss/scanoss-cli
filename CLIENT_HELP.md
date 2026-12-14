@@ -1182,8 +1182,20 @@ remediation`, the raw output names the package in `alternative_purl` (and the ve
 A repository that publishes no package with that version, or more than one, stays
 `COMPONENT_NOT_FOUND`. Other `WARNING` messages (a different version of the same component, a
 generic attribution file) name no other purl and get no `alternative_purl`. In the SDK,
-`scanoss.RemediationAlternative(entry)` returns the same, and `scanoss.AlternativeFrom(info_code,
-info_message)` reads the source fallback of any endpoint.
+`scanoss.AlternativeFrom(info_code, info_message)` reads the source fallback of any endpoint; the
+remediation message names the package without a version, so take it from the entry's `version`:
+
+```go
+alt, ok := scanoss.AlternativeFrom(entry.InfoCode, entry.InfoMessage)
+if ok && alt.Version == "" && entry.Version != nil {
+	alt.Version = *entry.Version
+}
+```
+
+If some chunks of a batch fail while others answer, the command writes what it got, names the
+components left out on stderr and exits non-zero; in the SDK, `client.Remediation.Components`
+returns that answer with a `*scanoss.PartialError` (`errors.As`), whose `Purls()` are the ones
+left out.
 
 ### `copyright` — `evidence` (default), `holders`
 

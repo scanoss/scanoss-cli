@@ -23,8 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `info_code` `WARNING`. The raw output names that package in `remediation.alternative_purl` and
   `remediation.alternative_version`, and the merged `status` counts the answer as resolved, as the
   API does. In the SDK, `scanoss.AlternativeFrom(info_code, info_message)` tells such an answer
-  (from any endpoint) from the other WARNINGs, and `scanoss.RemediationAlternative` reads it off a
-  remediation entry.
+  (from any endpoint) from the other WARNINGs; the remediation message names the package without
+  a version, which is the entry's `version`.
+- **Partial batches are reported.** When some chunks of a `client.Remediation.Components` query
+  fail and others answer, the answer comes back with a `*scanoss.PartialError` naming the
+  components left out (check it with `errors.As`), and `status` counts them as unresolved. The
+  `remediation` command writes that answer and exits non-zero, naming them on stderr.
 - `vulnerabilities reach` now supports Ruby (`pkg:gem/`, resolving local gem sources from
   `vendor/bundle`, `$GEM_HOME`, `$GEM_PATH` and `~/.gem`) and C# (`pkg:nuget/`, via server-mined
   graphs in online mode or `$NUGET_SOURCES` offline), adopting `reach v0.79.1` with RubyGems

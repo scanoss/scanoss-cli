@@ -26,6 +26,7 @@ package scanoss
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -57,6 +58,12 @@ func remediationStub(t *testing.T) *httptest.Server {
 				return
 			}
 			comps = req.Components
+		}
+		for _, c := range comps {
+			if strings.Contains(c.Purl, "broken") {
+				http.Error(w, "bad chunk", http.StatusBadRequest)
+				return
+			}
 		}
 		var entries []string
 		hits := 0
@@ -187,9 +194,12 @@ func TestRemediationComponentsSourceFallback(t *testing.T) {
 	if fb.Purl != "pkg:github/psf/requests@v2.31.0" {
 		t.Fatalf("entry 0 purl = %q, want the purl asked", fb.Purl)
 	}
-	alt, ok := RemediationAlternative(fb)
-	if !ok || alt != (Alternative{Purl: "pkg:pypi/requests", Version: "2.31.0"}) {
-		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests 2.31.0", alt, ok)
+	alt, ok := AlternativeFrom(fb.InfoCode, fb.InfoMessage)
+	if !ok || alt.Purl != "pkg:pypi/requests" {
+		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests", alt, ok)
+	}
+	if fb.Version == nil || *fb.Version != "2.31.0" {
+		t.Errorf("served version = %v, want 2.31.0", fb.Version)
 	}
 
 	all, err := client.Remediation.Components(context.Background(), Components("pkg:github/psf/requests@v2.31.0", "pkg:npm/a@1"))
@@ -211,8 +221,46 @@ func TestRemediationStatusCountsLikeTheAPI(t *testing.T) {
 		{Purl: "e", InfoCode: code(scanossapi.InfoCodeVERSIONNOTFOUND)},
 		{Purl: "f", InfoCode: code(scanossapi.InfoCodeINVALIDPURL)},
 	}
-	if st := remediationStatus(comps); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 3 of 6 purls" {
+	if st := remediationStatus(comps, 0); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 3 of 6 purls" {
 		t.Errorf("status = %+v, want PARTIAL_SUCCESS \"Resolved 3 of 6 purls\"", st)
+	}
+	if st := remediationStatus(comps[:1], 2); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 1 of 3 purls" {
+		t.Errorf("with 2 unanswered: status = %+v, want PARTIAL_SUCCESS \"Resolved 1 of 3 purls\"", st)
+	}
+}
+
+// A chunk that fails while others answer is not dropped silently: the answer comes back with a
+// *PartialError naming the components left out, and the status counts them as unresolved.
+func TestRemediationComponentsPartialChunkFailure(t *testing.T) {
+	srv := remediationStub(t)
+	defer srv.Close()
+	client := mustNew(t, Config{APIURL: srv.URL, ChunkSize: 1})
+
+	comps := Components("pkg:npm/a@1", "pkg:npm/broken-b@1", "pkg:npm/c@1")
+	got, err := client.Remediation.Components(context.Background(), comps)
+	var partial *PartialError
+	if !errors.As(err, &partial) {
+		t.Fatalf("err = %v, want a *PartialError", err)
+	}
+	if p := partial.Purls(); len(p) != 1 || p[0] != "pkg:npm/broken-b@1" {
+		t.Errorf("unanswered = %v, want [pkg:npm/broken-b@1]", p)
+	}
+	var se *StatusError
+	if !errors.As(err, &se) || se.StatusCode != http.StatusBadRequest {
+		t.Errorf("the chunk's *StatusError is not reachable through the PartialError: %v", err)
+	}
+	if got == nil || len(got.Components) != 2 {
+		t.Fatalf("answer = %+v, want the 2 components that were answered", got)
+	}
+	if got.Components[0].Purl != "pkg:npm/a@1" || got.Components[1].Purl != "pkg:npm/c@1" {
+		t.Errorf("order = %s, %s; want a, c", got.Components[0].Purl, got.Components[1].Purl)
+	}
+	if got.Status.Status != "PARTIAL_SUCCESS" || got.Status.Message != "Resolved 2 of 3 purls" {
+		t.Errorf("status = %+v, want PARTIAL_SUCCESS \"Resolved 2 of 3 purls\"", got.Status)
+	}
+
+	if _, err := client.Remediation.Components(context.Background(), Components("pkg:npm/broken-x@1")); err == nil || errors.As(err, &partial) {
+		t.Errorf("every chunk failed: err = %v, want a plain error, not a *PartialError", err)
 	}
 }
 
