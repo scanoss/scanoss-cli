@@ -135,10 +135,10 @@ func remediationStatus(comps []scanossapi.ComponentRemediationInfo, unanswered i
 	}
 	total := len(comps) + unanswered
 	st := scanossapi.BatchStatus{Message: fmt.Sprintf("Resolved %d of %d purls", hits, total)}
-	switch {
-	case hits == total:
+	switch hits {
+	case total:
 		st.Status = scanossapi.BatchStatusStatusSUCCESS
-	case hits == 0:
+	case 0:
 		st.Status = scanossapi.BatchStatusStatusERROR
 		st.Message = fmt.Sprintf("Failed to resolve all %d purls", total)
 	default:
