@@ -189,7 +189,8 @@ supporting `mine-graph -ecosystem ... -workspace ... -output ...`. First prepare
 locked npm sources with `(cd projects/npm-transitive-reach && npm ci --ignore-scripts --no-audit --no-fund)`.
 The replay itself does not fetch packages or contact a service.
 
-The worker and the CLI must both use reach v0.80.0. A worker on an older reach writes
+The replay expects a worker built with reach v0.80.0. The CLI uses v0.80.1,
+which changes card loading and keeps the same graph algorithms. A worker on v0.79.0 writes
 Ruby and C# graphs with older algorithm ids (`graph-algo-rb-10`, `graph-algo-cs-3`) and
 is rejected.
 
