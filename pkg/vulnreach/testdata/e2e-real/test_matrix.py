@@ -47,7 +47,7 @@ class OnlineTests(unittest.TestCase):
     def setUp(self):
         self.target = {"purl": "pkg:gem/example", "version": "1", "advisory": "test"}
         self.stats = {"server_dependencies": 1, "local_dependencies": 0}
-        self.row = dict(self.target, verdict="unknown", reason="only_from_uncalled_code")
+        self.row = dict(self.target, verdict="unknown", reason="only_from_uncalled_code", direct=True)
         self.report = {"vuln_rules_version": "v1", "online": self.stats, "verdicts": [self.row]}
 
     def verify(self, report, want="unknown", reason="only_from_uncalled_code"):
@@ -94,10 +94,36 @@ class OnlineTests(unittest.TestCase):
         self.assertFalse(self.verify(fake, "fixed", "-"))
 
     def test_chain_consistency(self):
-        row = dict(self.target, verdict="reachable")
+        row = dict(self.target, verdict="reachable", direct=True)
         self.report["verdicts"] = [row]
         self.assertFalse(self.verify(self.report, "reachable", "-"))
-        row["call_chains"] = [{"frames": [{"component": "pkg:gem/example@1"}]}]
+        frames = [{"component": "pkg:generic/project"}, {"component": "pkg:gem/example@1"}]
+        row["call_chains"] = [{"frames": frames}]
         self.assertTrue(self.verify(self.report, "reachable", "-"))
         row["verdict"] = "unreachable"
         self.assertFalse(self.verify(self.report, "unreachable", "-"))
+
+    def test_chain_route(self):
+        target = "pkg:gem/loofah@2.18.0"
+        via = "pkg:gem/rails-html-sanitizer@1.4.2"
+
+        def passes(names, project="ruby-transitive-reach", direct=False):
+            frames = [{"component": name} for name in names]
+            row = {"purl": "pkg:gem/loofah", "version": "2.18.0", "advisory": "test",
+                   "verdict": "reachable", "direct": direct, "call_chains": [{"frames": frames}]}
+            report = {"vuln_rules_version": "v1", "online": self.stats, "verdicts": [row]}
+            with tempfile.TemporaryDirectory() as work, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                (Path(work) / f"online-nofallback-{project}.json").write_text(json.dumps(report))
+                return check_online.check({project: [(target, "test", "reachable", "-")]}, Path(work), "v1")
+
+        app = check_online.APPLICATION
+        self.assertTrue(passes([app, app, via, via, target]))
+        self.assertTrue(passes([app, target], project="ruby-direct-reach", direct=True))
+        # A verdict alone is not enough: the chain must cross the intermediary, in order, from the application.
+        for names in ([app, target], [app, "pkg:gem/other@1", target], [via, target],
+                      [app, via], [app, target, via], [app, via, target, via]):
+            with self.subTest(names=names):
+                self.assertFalse(passes(names))
+        self.assertFalse(passes([app, via, target], direct=True))
+        self.assertFalse(passes([app, via, target], project="ruby-direct-reach", direct=True))
+        self.assertFalse(passes([app, target], project="ruby-direct-reach", direct=False))

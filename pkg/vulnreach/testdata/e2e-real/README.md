@@ -55,8 +55,11 @@ are per report, so any incomplete coverage conservatively fails the whole projec
 Unrelated advisories are allowed; each expected target must occur exactly once with the
 expected verdict and reason. For example, the server also reports GHSA-228g-948r-83gx for
 Loofah 2.18.0, which is not in the baseline. A fixed version needs an explicit
-`not_affected_version` row. The check does not compare call chain components, so it does
-not confirm that a transitive chain passes through the expected intermediary.
+`not_affected_version` row. Each verdict must carry the expected direct or transitive flag,
+and a positive one needs a chain whose components run from the application through the
+expected intermediaries to the target, in order: Express or body-parser for qs,
+rails-html-sanitizer for Loofah, FluentAssertions.Json for Newtonsoft.Json, and reqwest then
+hyper for h2. The functions inside each component are not compared.
 A changed ruleset or missing graph can cause drift; investigate it rather than changing
 the baseline automatically.
 
