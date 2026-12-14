@@ -335,3 +335,58 @@ func TestStampRulesVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestVulnReachTimings(t *testing.T) {
+	project := filepath.Join(vulnReachFixtures, "pyproject")
+	out := filepath.Join(t.TempDir(), "report")
+	args := []string{"vulnerabilities", "reach", project, "--rules-dir", filepath.Join(project, "cards"),
+		"--format", "json", "--output", out, "--api-key", "private-value", "--offline"}
+	const prefix = "EARNIE_REACH_TIMINGS "
+	t.Setenv("EARNIE_REACH_TIMINGS", "")
+	_, stderr, err := runBare(t, args...)
+	if err != nil || strings.Contains(stderr, prefix) {
+		t.Fatalf("unexpected default timing output or error: %v", err)
+	}
+	before, err := os.ReadFile(out)
+	if err != nil || !json.Valid(before) {
+		t.Fatalf("missing JSON report: %v", err)
+	}
+	t.Setenv("EARNIE_REACH_TIMINGS", "1")
+	checkTiming := func(stderr string) map[string]int64 {
+		t.Helper()
+		if strings.Count(stderr, prefix) != 1 {
+			t.Fatalf("expected one timing record")
+		}
+		_, rest, _ := strings.Cut(stderr, prefix)
+		line, _, _ := strings.Cut(rest, "\n")
+		var times map[string]int64
+		if err := json.Unmarshal([]byte(line), &times); err != nil || len(times) != 6 {
+			t.Fatal("invalid timing record")
+		}
+		for _, k := range []string{"fetch_ms", "parse_ms", "resolve_ms", "analyze_ms", "render_ms", "total_ms"} {
+			if ms, ok := times[k]; !ok || ms < 0 || ms > times["total_ms"] {
+				t.Fatalf("missing or invalid %s", k)
+			}
+		}
+		return times
+	}
+	_, stderr, err = runBare(t, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checkTiming(stderr)["fetch_ms"] != 0 {
+		t.Fatal("local cards should not require a fetch")
+	}
+	if after, err := os.ReadFile(out); err != nil || string(before) != string(after) {
+		t.Fatalf("enabling timings changed the report: %v", err)
+	}
+	args[4] = t.TempDir()
+	_, stderr, err = runBare(t, args...)
+	if exitCodeOf(err) != 3 {
+		t.Fatalf("empty cards exit: %v", err)
+	}
+	times := checkTiming(stderr)
+	if times["resolve_ms"]+times["analyze_ms"]+times["render_ms"] != 0 {
+		t.Fatal("unexpected work after a rules error")
+	}
+}

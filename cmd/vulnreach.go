@@ -135,6 +135,17 @@ func init() {
 }
 
 func runVulnReach(cmd *cobra.Command, args []string) error {
+	var loading vulnreach.CardLoadTimings
+	var resolve, analyze, render time.Duration
+	if os.Getenv("EARNIE_REACH_TIMINGS") == "1" {
+		started := time.Now()
+		defer func() {
+			// Keep the worker protocol numeric. Paths, grants and errors must never appear here.
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), `EARNIE_REACH_TIMINGS {"fetch_ms":%d,"parse_ms":%d,"resolve_ms":%d,"analyze_ms":%d,"render_ms":%d,"total_ms":%d}`+"\n",
+				loading.Fetch.Milliseconds(), loading.Parse.Milliseconds(), resolve.Milliseconds(), analyze.Milliseconds(), render.Milliseconds(), time.Since(started).Milliseconds())
+		}()
+	}
+
 	formatFlag, _ := cmd.Flags().GetString("format")
 	format, err := vulnreach.ParseFormat(formatFlag)
 	if err != nil {
@@ -198,7 +209,7 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 		}
 	}
 	noCache, _ := cmd.Flags().GetBool("no-cache")
-	cards, origin, release, err := vulnreach.LoadCards(cmd.Context(), vulnreach.Rules{Dir: rulesDir, Ruleset: ruleset, API: api, NoCache: noCache})
+	cards, origin, release, err := vulnreach.LoadCardsTimed(cmd.Context(), vulnreach.Rules{Dir: rulesDir, Ruleset: ruleset, API: api, NoCache: noCache}, &loading)
 	if err != nil {
 		if vulnreach.IsRulesUnavailable(err) {
 			return &exitError{code: rulesets.ExitCode, err: err}
@@ -208,13 +219,16 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	defer release()
 	infof("Vulnerability cards: %d (%s)", len(cards.Cards), origin)
 
+	started := time.Now()
 	closure, err := resolveClosure(cmd, root)
 	if err != nil {
+		resolve = time.Since(started)
 		return err
 	}
 	sources := vulnreach.SourceOptions{PythonDirs: pythonDirs}
 	closure = vulnreach.CompleteFromInstalled(root, closure, sources)
 	closure, sources.Instances = vulnreach.WithInstances(closure, scan.Instances)
+	resolve = time.Since(started)
 	infof("Dependencies resolved: %d (not analyzed: %d)", len(closure.Dependencies), len(closure.Skipped))
 	if len(sources.Instances) > 0 {
 		infof("C and C++ components copied into the tree, analyzed on this machine: %d", len(sources.Instances))
@@ -224,11 +238,13 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	defer cancel()
 	analysis := vulnreach.Options{Cards: cards, MaxChains: maxChains, IncludeTests: includeTests, Sources: sources, KnownAdvisories: scan.Advisories}
 	var report *vulnreach.Report
+	started = time.Now()
 	if offline {
 		report, err = vulnreach.Analyze(ctx, root, closure, analysis)
 	} else {
 		report, err = vulnreach.AnalyzeOnline(ctx, root, closure, analysis, vulnreach.OnlineOptions{Client: client, NoOfflineFallback: noFallback})
 	}
+	analyze = time.Since(started)
 	if err != nil {
 		return err
 	}
@@ -237,7 +253,9 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 		infof("Dependencies answered by the API: %d, on this machine: %d, without data: %d", st.ServerDependencies, st.LocalDependencies, st.WithoutData)
 	}
 	report.ListAll, _ = cmd.Flags().GetBool("all")
+	started = time.Now()
 	out, err := vulnreach.Render(report, format, filepath.Base(root))
+	render = time.Since(started)
 	if err != nil {
 		return err
 	}

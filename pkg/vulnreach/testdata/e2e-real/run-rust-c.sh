@@ -33,4 +33,4 @@ done
 export CARGO_NET_OFFLINE=true
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 cargo fetch --locked --offline --manifest-path "$work/rust-transitive-reach/Cargo.toml"
-HOME="$work" python3 "$here/check-source.py" rust-c "$work" "$cli"
+HOME="$work" python3 -B "$here/check-source.py" rust-c "$work" "$cli"

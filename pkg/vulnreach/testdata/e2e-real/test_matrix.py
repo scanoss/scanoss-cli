@@ -20,6 +20,20 @@ class MatrixTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(SystemExit):
                 matrix.checked_rows(rows, count)
 
+    def test_timing_records(self):
+        prefix = b"EARNIE_REACH_TIMINGS "
+        times = dict.fromkeys(matrix.TIMING_FIELDS, 1)
+        times["total_ms"] = 5
+        line = prefix + json.dumps(times).encode()
+        self.assertEqual(matrix.timing_values(b"noise\n" + line + b"\n"), [1, 1, 1, 1, 1, 5])
+        for bad in (b"", line + b"\n" + line, prefix + b"invalid", prefix + b"{}"):
+            with self.assertRaises(SystemExit):
+                matrix.timing_values(bad)
+        for change in (dict(fetch_ms=-1), dict(parse_ms=True), dict(total_ms=4),
+                       dict(analyze_ms=0.5), dict(token="secret")):
+            with self.assertRaises(SystemExit):
+                matrix.timing_values(prefix + json.dumps(dict(times, **change)).encode())
+
     def test_unsafe_source_archive(self):
         for name, kind in [("lib/../escape.rb", tarfile.REGTYPE), ("lib/link.rb", tarfile.SYMTYPE),
                            ("lib/hardlink.rb", tarfile.LNKTYPE)]:

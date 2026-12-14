@@ -14,4 +14,4 @@ fi
 # Do not silently use the developer's locally installed gems or CLI settings.
 export HOME="$work" GEM_HOME="$sources/gems" GEM_PATH=""
 export NUGET_SOURCES="$sources/nuget-sources"
-python3 "$here/check-source.py" ruby-csharp "$here/projects" "$cli"
+python3 -B "$here/check-source.py" ruby-csharp "$here/projects" "$cli"

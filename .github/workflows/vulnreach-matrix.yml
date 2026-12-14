@@ -32,6 +32,8 @@ jobs:
 
       - name: Prepare dependencies and check source verdicts
         shell: bash
+        env:
+          EARNIE_REACH_TIMINGS: "1"
         run: |
           set -euo pipefail
           unset CMS_WORKER
@@ -88,9 +90,27 @@ jobs:
                      for line in Path("go.mod").read_text().splitlines()):
               sys.exit("Built CLI reach version differs from go.mod")
 
+          # Accept only project names from the pinned TSV and bounded numeric fields.
+          projects = {key[0].decode("ascii") for key in keys}
+          timings = {}
+          for line in log:
+              if not line.startswith("reach_timing\t"):
+                  continue
+              _, project, *values = line.split("\t")
+              if (project not in projects or project in timings or len(values) != 6
+                      or not all(re.fullmatch(r"[0-9]{1,8}", value) for value in values)):
+                  sys.exit("Unexpected reach timing record")
+              timings[project] = "\t".join([project, *values])
+          if set(timings) != projects:
+              sys.exit("Missing reach timing records")
+
           evidence = temp / "vulnreach"
           evidence.mkdir()
           (evidence / "results.tsv").write_bytes(results)
+          (evidence / "timings.tsv").write_text(
+              "project\tfetch_ms\tparse_ms\tresolve_ms\tanalyze_ms\trender_ms\ttotal_ms\n"
+              + "".join(timings[p] + "\n" for p in sorted(projects))
+          )
           (evidence / "provenance.txt").write_text(
               f"revision={revision}\ncli_sha256={cli}\nreach={reach}\nresults_sha256={digest}\n"
           )
@@ -102,6 +122,7 @@ jobs:
           name: vulnreach-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/vulnreach/results.tsv
+            ${{ runner.temp }}/vulnreach/timings.tsv
             ${{ runner.temp }}/vulnreach/provenance.txt
           if-no-files-found: error
           retention-days: 30
@@ -111,7 +132,7 @@ jobs:
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           ### 33/33 source expectations matched across eight ecosystems
-          The artifact contains sorted TSV results and build provenance. This checks
+          The artifact contains sorted TSV results, per-project CLI timings and build provenance. This checks
           for drift, not accuracy: PyYAML safe_load over-reports and REXML text is unknown.
           No CMS replay, live service checks or exploitability claims.
           SUMMARY
