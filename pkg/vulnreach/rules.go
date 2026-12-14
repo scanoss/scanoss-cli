@@ -113,16 +113,39 @@ func shortDuration(d time.Duration) string {
 // key), where they came from, and a function that releases what was downloaded. A directory that holds no valid card is an error: a run
 // with nothing to match would read as clean.
 func LoadCards(ctx context.Context, r Rules) (*engine.CardSet, CardsOrigin, func(), error) {
+	return LoadCardsTimed(ctx, r, nil)
+}
+
+// CardLoadTimings separates ruleset acquisition (including cache access and
+// extraction) from reading, parsing and indexing the card files.
+type CardLoadTimings struct {
+	Fetch time.Duration
+	Parse time.Duration
+}
+
+// LoadCardsTimed behaves as LoadCards and records elapsed time even on failure.
+func LoadCardsTimed(ctx context.Context, r Rules, timings *CardLoadTimings) (*engine.CardSet, CardsOrigin, func(), error) {
+	if timings != nil {
+		*timings = CardLoadTimings{}
+	}
 	dir, release, origin := r.Dir, func() {}, CardsOrigin{Dir: r.Dir}
 	if dir == "" {
+		started := time.Now()
 		rs, err := fetchRuleset(ctx, r)
+		if timings != nil {
+			timings.Fetch = time.Since(started)
+		}
 		if err != nil {
 			return nil, origin, nil, err
 		}
 		dir, release = rs.Dir, func() { _ = rs.Close() }
 		origin = CardsOrigin{Name: rs.Name, Version: rs.Version, Source: rs.Source, FetchedAt: rs.FetchedAt}
 	}
+	started := time.Now()
 	set, err := loadCardDir(dir)
+	if timings != nil {
+		timings.Parse = time.Since(started)
+	}
 	if err != nil {
 		release()
 		return nil, origin, nil, err

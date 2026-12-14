@@ -91,13 +91,13 @@ expectations** matched, not that the results are all correct: PyYAML
 This is not a CMS, UAT or Earnie test.
 
 Successful runs retain `vulnreach-<run-id>-<attempt>` for 30 days: sorted
-`results.tsv` and `provenance.txt` (tested SHA, mode, CLI and results SHA-256,
+`results.tsv`, per-project `timings.tsv` and `provenance.txt` (tested SHA, mode, CLI and results SHA-256,
 reach version). For PRs the SHA identifies the tested merge, not just the head.
 To investigate, download the last good artifact to a separate directory and
 reproduce from the repo root at the failed revision:
 
 ```bash
-pkg/vulnreach/testdata/e2e-real/run-matrix.sh > actual.tsv 2> run.log
+SCANOSS_REACH_TIMINGS=1 pkg/vulnreach/testdata/e2e-real/run-matrix.sh > actual.tsv 2> run.log
 # Only after a zero exit:
 LC_ALL=C sort actual.tsv > actual.sorted.tsv
 diff -u /path/to/last-good/results.tsv actual.sorted.tsv

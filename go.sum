@@ -89,8 +89,8 @@ github.com/sagikazarmark/locafero v0.11.0 h1:1iurJgmM9G3PA/I+wWYIOw/5SyBtxapeHDc
 github.com/sagikazarmark/locafero v0.11.0/go.mod h1:nVIGvgyzw595SUSUE6tvCp3YYTeHs15MvlmU87WwIik=
 github.com/scanoss/binscan v0.2.7 h1:nJYzr7bNC567/I7yuxHxmCA7DohBX5AB4ZNSh6+uhNA=
 github.com/scanoss/binscan v0.2.7/go.mod h1:BA+/QeYsODaby8zoyYBp/rfEjhYgvNcGhVcSs51mnW8=
-github.com/scanoss/reach v0.80.0 h1:sEV1tyFgzkKqpP2kfjUfkkhzz7ucHTmvffnDu80VQUo=
-github.com/scanoss/reach v0.80.0/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
+github.com/scanoss/reach v0.80.1 h1:Vrzu1dfdg7PqN08uQPlP3tdUBOD/AKxJu5N/AKY59Rs=
+github.com/scanoss/reach v0.80.1/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
 github.com/scanoss/scanoss.api-sdk v0.73.6 h1:A34U2KDc5dItJwq/2vSRrY6InrQqYpAZQFesIAm9f1U=
 github.com/scanoss/scanoss.api-sdk v0.73.6/go.mod h1:+NvJCBBPVCd1gMgMfNYEigYG0uxr/GKosF+uaxzLtR4=
 github.com/scanoss/snippets-classifier v0.2.0 h1:GU0dMPWZ7ilGOYBCKsTlNPP3T7DVc0eq9Qf9cFUbvxo=

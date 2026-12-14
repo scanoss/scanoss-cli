@@ -1,9 +1,9 @@
 """Exact, offline source regression checks called by the two suite scripts."""
 from itertools import groupby
-import json
 from pathlib import Path
-import subprocess
 import sys
+
+from matrix import source_report
 
 here = Path(__file__).resolve().parent
 suite = sys.argv[1]
@@ -13,8 +13,7 @@ command = [cli.resolve(), "vulnerabilities", "reach", ".", "--offline",
 
 
 def check(project, target, advisory, want, reason=None, via=(), extra_graphs=(), flags=()):
-    raw = subprocess.check_output([*command, *flags], cwd=projects / project)
-    report = json.loads(raw)
+    report = source_report([*command, *flags], projects / project)
     verdicts = report["verdicts"] or []
     if want == "fixed" and verdicts:
         sys.exit(f"{project}: expected only not_affected_version, got a verdict")

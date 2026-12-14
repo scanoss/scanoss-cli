@@ -151,6 +151,37 @@ def prepare(work, offline):
     return root, suite
 
 
+TIMING_FIELDS = ("fetch_ms", "parse_ms", "resolve_ms", "analyze_ms", "render_ms", "total_ms")
+
+
+def timing_values(stderr):
+    prefix = b"SCANOSS_REACH_TIMINGS "
+    records = [line[len(prefix):] for line in stderr.splitlines() if line.startswith(prefix)]
+    if len(records) != 1:
+        sys.exit("expected one reach timing record")
+    try:
+        values = json.loads(records[0])
+    except (ValueError, UnicodeError):
+        sys.exit("invalid reach timing record")
+    if (not isinstance(values, dict) or set(values) != set(TIMING_FIELDS)
+            or any(type(ms) is not int or ms < 0 for ms in values.values())
+            or sum(values[k] for k in TIMING_FIELDS[:-1]) > values["total_ms"]):
+        sys.exit("invalid reach timings")
+    return [values[k] for k in TIMING_FIELDS]
+
+
+def source_report(command, cwd, env=None):
+    if os.environ.get("SCANOSS_REACH_TIMINGS") != "1":
+        return json.loads(subprocess.check_output(command, cwd=cwd, env=env))
+    run = subprocess.run(command, cwd=cwd, env=env, capture_output=True)
+    if run.returncode:
+        sys.stderr.buffer.write(run.stderr)
+        run.check_returncode()
+    report = json.loads(run.stdout)
+    print("reach_timing", cwd.name, *timing_values(run.stderr), sep="\t", file=sys.stderr)
+    return report
+
+
 def legacy(cli, suite, python):
     expected = []
     for line in (HERE / "expected.txt").read_text().splitlines():
@@ -170,7 +201,7 @@ def legacy(cli, suite, python):
         if project.startswith("py-"):
             command.extend(["--python-packages", python])
             fixed = [("pkg:pypi/pyyaml", "5.3.1", "GHSA-6757-jp84-gxfx")]
-        result = json.loads(subprocess.check_output(command, cwd=suite / "projects" / project, env=env))
+        result = source_report(command, suite / "projects" / project, env)
         if [(e["purl"], e["version"], e["advisory"])
                 for e in result.get("not_affected_version") or []] != fixed:
             sys.exit(f"{project}: unexpected fixed-version inventory")

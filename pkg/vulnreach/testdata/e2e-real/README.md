@@ -35,6 +35,25 @@ over-report and REXML text alone is `unknown`, not `unreachable`. Review drift r
 automatically replacing expected results. Run `python3 -B -m unittest test_matrix.py` for
 quick input and result guard tests.
 
+## Measure CLI stages
+
+Set `SCANOSS_REACH_TIMINGS=1` to collect elapsed milliseconds. The source matrix
+writes one tab-separated line per successful CLI invocation to stderr. The fields
+are `reach_timing`, project, fetch, parse, resolve, analyze, render and total.
+Only accept timings after a successful matrix run. The scheduled job retains
+these values in `timings.tsv` separately from the pinned verdicts. Compare
+multiple runs on similar machines. The matrix uses small local card sets,
+so it does not measure lease downloads or loading the full release.
+
+On a standalone `vulnerabilities reach` command the same opt-in writes one
+`SCANOSS_REACH_TIMINGS ` JSON line to stderr, including on command errors.
+Check the exit code before using it. Fetch includes lease, cache and extraction
+work. Parse includes reading and indexing rules. Analyze includes API calls
+when online. Total also covers setup, writing output and cleanup. Milliseconds
+are truncated, so zero may mean either an unattempted stage or sub-ms work.
+No source paths, arguments or credentials appear in the timing record.
+The ordinary stderr diagnostics remain separate and may name local files.
+
 ## Check saved online reports without contacting the server
 
 Use the sorted 33-row `results.tsv` from the source workflow artifact (not a CMS run).
@@ -170,7 +189,8 @@ supporting `mine-graph -ecosystem ... -workspace ... -output ...`. First prepare
 locked npm sources with `(cd projects/npm-transitive-reach && npm ci --ignore-scripts --no-audit --no-fund)`.
 The replay itself does not fetch packages or contact a service.
 
-The worker and the CLI must both use reach v0.80.0. A worker on an older reach writes
+The replay expects a worker built with reach v0.80.0. The CLI uses v0.80.1,
+which changes card loading and keeps the same graph algorithms. A worker on v0.79.0 writes
 Ruby and C# graphs with older algorithm ids (`graph-algo-rb-10`, `graph-algo-cs-3`) and
 is rejected.
 

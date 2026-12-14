@@ -78,3 +78,19 @@ func TestCardsOriginString(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadCardsTimed(t *testing.T) {
+	var elapsed CardLoadTimings
+	_, _, _, err := LoadCardsTimed(context.Background(), Rules{}, &elapsed)
+	if !IsRulesUnavailable(err) || elapsed.Parse != 0 || elapsed.Fetch <= 0 {
+		t.Fatalf("failed fetch: %+v, %v", elapsed, err)
+	}
+	_, _, release, err := LoadCardsTimed(context.Background(), Rules{Dir: "testdata/pyproject/cards"}, &elapsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if elapsed.Fetch != 0 || elapsed.Parse <= 0 {
+		t.Fatalf("local parse: %+v", elapsed)
+	}
+}
