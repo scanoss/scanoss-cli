@@ -34,7 +34,8 @@ import (
 //
 // 2.1 added the `dependencies` roots, `local` on a component and the `transitive` match type.
 // 2.2 added the optional `ai_usage` section.
-const RawSchemaVersion = "2.2"
+// 2.3 added `remediation` on a component.
+const RawSchemaVersion = "2.3"
 
 // RawDocument is the raw output format: an Inventory wrapped in a versioned envelope. The embedded
 // Inventory promotes its `components`/`vulnerabilities` keys to the top level, so the JSON is

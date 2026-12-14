@@ -14,7 +14,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/rs/zerolog v1.34.0
 	github.com/scanoss/binscan v0.2.7
-	github.com/scanoss/scanoss.api-sdk v0.31.0
+	github.com/scanoss/scanoss.api-sdk v0.73.6
 	github.com/scanoss/snippets-classifier v0.2.0
 	github.com/spdx/tools-golang v0.5.7
 	github.com/spf13/cobra v1.10.2

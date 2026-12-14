@@ -28,12 +28,14 @@
 package scansource
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 
 	scanossapi "github.com/scanoss/scanoss.api-sdk"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
+	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
 // InventoryOption tunes how a scan result is adapted.
@@ -234,6 +236,55 @@ func Geoprovenance(resp *scanossapi.GeoOriginResponse) map[string][]sbom.GeoLoca
 		}
 	}
 	return byPurl
+}
+
+// Remediation maps a Remediation Intelligence response into each entry's answer keyed by
+// Key(purl, requirement), the echo of what was asked. The answer is kept as the API returns it,
+// without the echo: the payload is opaque to the API and so to this SDK, and a miss keeps its
+// info_code and info_message so a reader can tell "not in the corpus" from "not asked".
+//
+// A source fallback (the API answered a repository purl with the package published from it, see
+// scanoss.AlternativeFrom) also gets `alternative_purl`, and `alternative_version` when
+// known, so a reader sees whose assessment it is without parsing info_message.
+func Remediation(resp *scanossapi.RemediationResponse) map[string]json.RawMessage {
+	if resp == nil {
+		return nil
+	}
+	byKey := make(map[string]json.RawMessage, len(resp.Components))
+	for _, ci := range resp.Components {
+		if ci.Purl == "" {
+			continue
+		}
+		raw, err := json.Marshal(ci)
+		if err != nil {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			continue
+		}
+		delete(fields, "purl")
+		delete(fields, "requirement")
+		if alt, ok := scanoss.AlternativeFrom(ci.InfoCode, ci.InfoMessage); ok {
+			if alt.Version == "" && ci.Version != nil {
+				alt.Version = *ci.Version // the remediation message names the package, not the version
+			}
+			if fields["alternative_purl"], err = json.Marshal(alt.Purl); err != nil {
+				continue
+			}
+			if alt.Version != "" {
+				if fields["alternative_version"], err = json.Marshal(alt.Version); err != nil {
+					continue
+				}
+			}
+		}
+		answer, err := json.Marshal(fields)
+		if err != nil {
+			continue
+		}
+		byKey[Key(ci.Purl, strVal(ci.Requirement))] = answer
+	}
+	return byKey
 }
 
 // Vulnerabilities maps a vulnerabilities decoration response into neutral
