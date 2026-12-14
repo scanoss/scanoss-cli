@@ -19,6 +19,10 @@ GEMS = {
 }
 NET = "nuget-sources/Newtonsoft.Json@12.0.3"
 JSON_TAG = "https://github.com/JamesNK/Newtonsoft.Json/archive/refs/tags/12.0.3.tar.gz"
+# The commit tagged 6.0.0.
+FLUENT_COMMIT = "33c9a0dbd06590b0fb5d02109c5a259b350c0fb0"
+FLUENT = "nuget-sources/FluentAssertions.Json@6.0.0"
+FLUENT_ARCHIVE = f"https://github.com/fluentassertions/fluentassertions.json/archive/{FLUENT_COMMIT}.tar.gz"
 C_TAG = "https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.10.tar.gz"
 YAML = ("https://files.pythonhosted.org/packages/64/c2/"
         "b80047c7ac2478f9501676c988a5411ed5572f35d1beff9cae07d321512c/PyYAML-5.3.1.tar.gz")
@@ -70,6 +74,8 @@ def download(root, site):
                 sys.exit(f"invalid gem payload: {gem}")
             unpack(package.extractfile(data), root / "gems" / gem, ".", [".rb"])
     unpack(fetch(JSON_TAG), root / NET, "Newtonsoft.Json-12.0.3/Src/Newtonsoft.Json", [".cs", ".csproj"])
+    unpack(fetch(FLUENT_ARCHIVE), root / FLUENT, f"fluentassertions.json-{FLUENT_COMMIT}/Src/FluentAssertions.Json",
+           [".cs", ".csproj"])
     unpack(fetch(C_TAG), root / "c-src/cJSON-1.7.10", "cJSON-1.7.10", [".c", ".h"])
 
     # No setup.py, installations, imports or native extensions from the example packages.
@@ -101,6 +107,7 @@ def check_sources(root, site, python):
     for gem, digest in GEMS.items():
         verify(root / "gems" / gem, ".rb", digest)
     verify(root / NET, ".cs", "8d280fbb22aee432f389b662f3b4a890fd4416ade2ad5c7b9e2d82bbcd52e747")
+    verify(root / FLUENT, ".cs", "8ae80f757365f248643a56a296ee0b049b8c0c1dfb25f64a630c77446cefbebd")
     # Use only the verified pure Python sources and regenerate a minimal static inventory.
     for module, dist, digest in [
         ("yaml", "pyyaml-5.3.1", "d3163b340126fac3b00d1445474a3f09ab57177113d607882c12e850495d96e8"),
@@ -213,7 +220,7 @@ def main(work, offline):
         if script == "run-cms.sh":
             command.append(suite)
         output = subprocess.check_output(command, text=True)
-        rows.extend(checked_rows([line.split() + ["-"] for line in output.splitlines()], count))
+        rows.extend(checked_rows([line.split() for line in output.splitlines()], count))
     for row in checked_rows(rows, 39 if "CMS_WORKER" in os.environ else 33):
         print(*row, sep="\t")
 

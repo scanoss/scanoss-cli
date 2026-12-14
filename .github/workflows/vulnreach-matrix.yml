@@ -68,7 +68,7 @@ jobs:
           # See workflows/README.md before changing this digest.
           results = b"".join(sorted(rows))
           digest = hashlib.sha256(results).hexdigest()
-          if digest != "65481d586eab802464e836e22d5d521a5b94934bff3b64581a6d3c526ed43739":
+          if digest != "e2fa20a60da59f013ee25acc284531ceb146a731f9746605b0fae3738424706c":
               sys.exit("Unexpected matrix rows; compare with the last successful artifact")
 
           log = (temp / "matrix.log").read_text(errors="replace").splitlines()
@@ -112,7 +112,7 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           ### 33/33 source expectations matched across eight ecosystems
           The artifact contains sorted TSV results and build provenance. This checks
-          for drift, not accuracy: PyYAML safe_load and REXML text still over-report.
+          for drift, not accuracy: PyYAML safe_load over-reports and REXML text is unknown.
           No CMS replay, live service checks or exploitability claims.
           SUMMARY
 
