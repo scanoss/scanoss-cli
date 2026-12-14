@@ -42,6 +42,14 @@ jobs:
             # Keep raw package-manager and scanner output out of the public record.
             if grep -Eq 'checksum mismatch|unsafe archive|unexpected source link' "$log"; then
               echo 'Source integrity check failed; verify the upstream inputs.'
+            elif grep -Eq '^(expected one reach timing record|invalid reach timing record|invalid reach timings)$' "$log"; then
+              echo 'Missing or invalid CLI timing record.'
+            elif grep -Eq '^(urllib[.]error[.]|http[.]client[.]|TimeoutError:|ConnectionError:)' "$log"; then
+              echo 'Source download failed.'
+            elif grep -Eq "CalledProcessError: Command .*'(go|mvn|npm|cargo)'" "$log"; then
+              echo 'Dependency preparation command failed.'
+            elif ! grep -q '^cli_sha256=' "$log"; then
+              echo 'CLI build or setup failed before fixture preparation.'
             elif grep -Eq 'verdicts differ|^[-a-z0-9]+: (expected|unexpected|missing|no |incorrect)' "$log"; then
               echo 'A graph or verdict expectation failed; compare the affected fixtures locally.'
             else
