@@ -11,7 +11,12 @@ work=$(cd "$work" && pwd)
 trap 'rm -rf "$work"' EXIT
 export GOWORK=off
 unset VIRTUAL_ENV PYTHONHOME PYTHONPATH
-for name in "${!SCANOSS_@}"; do unset "$name"; done
+for name in "${!SCANOSS_@}"; do
+    if [[ $name == SCANOSS_REACH_TIMINGS && ${!name} == 1 ]]; then
+        continue
+    fi
+    unset "$name"
+done
 if [[ $# != 0 ]]; then
     export GOPROXY=off GOTOOLCHAIN=local CARGO_NET_OFFLINE=true
 fi

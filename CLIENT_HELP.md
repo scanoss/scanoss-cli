@@ -992,6 +992,14 @@ Two modes:
   run warns and goes on without it.
   The endpoint is not in production yet, so the default stays `--offline`.
 
+Set `SCANOSS_REACH_TIMINGS=1` to print a diagnostic line on stderr. The prefix
+`SCANOSS_REACH_TIMINGS ` precedes a JSON object with elapsed milliseconds for
+`fetch_ms`, `parse_ms`, `resolve_ms`, `analyze_ms`, `render_ms` and `total_ms`.
+The command can emit this line even on failure, so check the exit code first.
+Zero can mean a skipped stage or less than one millisecond. The timing record
+contains no paths or credentials. Other diagnostics may include file paths.
+The setting leaves the report unchanged.
+
 ```bash
 scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards
 scanoss-cli vulnerabilities reach ./my-project --rules-dir ./vuln-cards \

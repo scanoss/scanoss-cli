@@ -137,11 +137,11 @@ func init() {
 func runVulnReach(cmd *cobra.Command, args []string) error {
 	var loading vulnreach.CardLoadTimings
 	var resolve, analyze, render time.Duration
-	if os.Getenv("EARNIE_REACH_TIMINGS") == "1" {
+	if os.Getenv("SCANOSS_REACH_TIMINGS") == "1" {
 		started := time.Now()
 		defer func() {
 			// Keep the worker protocol numeric. Paths, grants and errors must never appear here.
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), `EARNIE_REACH_TIMINGS {"fetch_ms":%d,"parse_ms":%d,"resolve_ms":%d,"analyze_ms":%d,"render_ms":%d,"total_ms":%d}`+"\n",
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), `SCANOSS_REACH_TIMINGS {"fetch_ms":%d,"parse_ms":%d,"resolve_ms":%d,"analyze_ms":%d,"render_ms":%d,"total_ms":%d}`+"\n",
 				loading.Fetch.Milliseconds(), loading.Parse.Milliseconds(), resolve.Milliseconds(), analyze.Milliseconds(), render.Milliseconds(), time.Since(started).Milliseconds())
 		}()
 	}

@@ -33,7 +33,7 @@ jobs:
       - name: Prepare dependencies and check source verdicts
         shell: bash
         env:
-          EARNIE_REACH_TIMINGS: "1"
+          SCANOSS_REACH_TIMINGS: "1"
         run: |
           set -euo pipefail
           unset CMS_WORKER

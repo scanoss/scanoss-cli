@@ -155,7 +155,7 @@ TIMING_FIELDS = ("fetch_ms", "parse_ms", "resolve_ms", "analyze_ms", "render_ms"
 
 
 def timing_values(stderr):
-    prefix = b"EARNIE_REACH_TIMINGS "
+    prefix = b"SCANOSS_REACH_TIMINGS "
     records = [line[len(prefix):] for line in stderr.splitlines() if line.startswith(prefix)]
     if len(records) != 1:
         sys.exit("expected one reach timing record")
@@ -171,7 +171,7 @@ def timing_values(stderr):
 
 
 def source_report(command, cwd, env=None):
-    if os.environ.get("EARNIE_REACH_TIMINGS") != "1":
+    if os.environ.get("SCANOSS_REACH_TIMINGS") != "1":
         return json.loads(subprocess.check_output(command, cwd=cwd, env=env))
     run = subprocess.run(command, cwd=cwd, env=env, capture_output=True)
     if run.returncode:

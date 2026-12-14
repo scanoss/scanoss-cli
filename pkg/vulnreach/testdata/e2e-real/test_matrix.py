@@ -21,7 +21,7 @@ class MatrixTests(unittest.TestCase):
                 matrix.checked_rows(rows, count)
 
     def test_timing_records(self):
-        prefix = b"EARNIE_REACH_TIMINGS "
+        prefix = b"SCANOSS_REACH_TIMINGS "
         times = dict.fromkeys(matrix.TIMING_FIELDS, 1)
         times["total_ms"] = 5
         line = prefix + json.dumps(times).encode()

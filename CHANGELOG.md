@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `vulnerabilities reach` loads independent YAML rules in parallel with
   reach v0.80.1. Rule order and error reporting stay the same.
-- Set `EARNIE_REACH_TIMINGS=1` to report stage durations in milliseconds
+- Set `SCANOSS_REACH_TIMINGS=1` to report stage durations in milliseconds
   on stderr. The JSON report stays unchanged.
 
 ## [0.31.0] - 2026-12-14

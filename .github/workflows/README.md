@@ -97,7 +97,7 @@ To investigate, download the last good artifact to a separate directory and
 reproduce from the repo root at the failed revision:
 
 ```bash
-EARNIE_REACH_TIMINGS=1 pkg/vulnreach/testdata/e2e-real/run-matrix.sh > actual.tsv 2> run.log
+SCANOSS_REACH_TIMINGS=1 pkg/vulnreach/testdata/e2e-real/run-matrix.sh > actual.tsv 2> run.log
 # Only after a zero exit:
 LC_ALL=C sort actual.tsv > actual.sorted.tsv
 diff -u /path/to/last-good/results.tsv actual.sorted.tsv

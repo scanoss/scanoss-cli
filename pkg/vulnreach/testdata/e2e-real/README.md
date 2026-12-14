@@ -37,7 +37,7 @@ quick input and result guard tests.
 
 ## Measure CLI stages
 
-Set `EARNIE_REACH_TIMINGS=1` to collect elapsed milliseconds. The source matrix
+Set `SCANOSS_REACH_TIMINGS=1` to collect elapsed milliseconds. The source matrix
 writes one tab-separated line per successful CLI invocation to stderr. The fields
 are `reach_timing`, project, fetch, parse, resolve, analyze, render and total.
 Only accept timings after a successful matrix run. The scheduled job retains
@@ -46,7 +46,7 @@ multiple runs on similar machines. The matrix uses small local card sets,
 so it does not measure lease downloads or loading the full release.
 
 On a standalone `vulnerabilities reach` command the same opt-in writes one
-`EARNIE_REACH_TIMINGS ` JSON line to stderr, including on command errors.
+`SCANOSS_REACH_TIMINGS ` JSON line to stderr, including on command errors.
 Check the exit code before using it. Fetch includes lease, cache and extraction
 work. Parse includes reading and indexing rules. Analyze includes API calls
 when online. Total also covers setup, writing output and cleanup. Milliseconds

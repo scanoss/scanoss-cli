@@ -341,8 +341,8 @@ func TestVulnReachTimings(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "report")
 	args := []string{"vulnerabilities", "reach", project, "--rules-dir", filepath.Join(project, "cards"),
 		"--format", "json", "--output", out, "--api-key", "private-value", "--offline"}
-	const prefix = "EARNIE_REACH_TIMINGS "
-	t.Setenv("EARNIE_REACH_TIMINGS", "")
+	const prefix = "SCANOSS_REACH_TIMINGS "
+	t.Setenv("SCANOSS_REACH_TIMINGS", "")
 	_, stderr, err := runBare(t, args...)
 	if err != nil || strings.Contains(stderr, prefix) {
 		t.Fatalf("unexpected default timing output or error: %v", err)
@@ -351,7 +351,7 @@ func TestVulnReachTimings(t *testing.T) {
 	if err != nil || !json.Valid(before) {
 		t.Fatalf("missing JSON report: %v", err)
 	}
-	t.Setenv("EARNIE_REACH_TIMINGS", "1")
+	t.Setenv("SCANOSS_REACH_TIMINGS", "1")
 	checkTiming := func(stderr string) map[string]int64 {
 		t.Helper()
 		if strings.Count(stderr, prefix) != 1 {
