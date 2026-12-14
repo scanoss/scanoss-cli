@@ -60,6 +60,15 @@ This checks saved reports, not the identity or freshness of the server, the comm
 used to collect them, or parity with another client. Record those separately.
 Keep the reviewed digest in `check_online.py` in sync with the source workflow.
 
+For Go, record whether the pinned module sources were available to the client.
+The server graph alone does not type every call. From the repository root, run
+`go test -count=1 ./pkg/vulnreach -run '^TestAnalyzeOnlineGoSourceEvidence$'`
+to replay both JWT v5 examples with synthetic declarations and a fixed graph on
+a local test server. An exact module cache or vendor match yields `reachable`;
+an empty cache with no matching vendor version yields `unknown/unresolved_dispatch`,
+not evidence that the call is absent. This control does not replace the real
+dependency matrix or count as a successful online benchmark.
+
 ## Original four-ecosystem suite
 
 Small projects with real, vulnerable dependencies, each in two forms: one that calls the vulnerable

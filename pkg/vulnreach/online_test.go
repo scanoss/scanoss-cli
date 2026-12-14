@@ -30,11 +30,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/scanoss/reach/appreach"
+	"github.com/scanoss/reach/fragbuild"
 	engine "github.com/scanoss/reach/vulnreach"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom/depsource"
@@ -613,5 +616,86 @@ func TestOnlineNPMCopyMismatch(t *testing.T) {
 	table, _, _ := strings.Cut(renderTable(report), "\n\n")
 	if !strings.Contains(table, triggerOnlyNote) || !strings.Contains(table, v.Reason) || strings.Contains(table, "a chain reaches") {
 		t.Errorf("unexpected explanation: %s", table)
+	}
+}
+
+// Hold the server graph and card constant. Only the client's access to the
+// pinned Go types changes, before its call sites cross the JSON boundary.
+func TestAnalyzeOnlineGoSourceEvidence(t *testing.T) {
+	const module = "github.com/golang-jwt/jwt/v5"
+	const version = "v5.2.1"
+	const declarations = `package jwt
+type Parser struct{}
+type MapClaims map[string]any
+func NewParser() *Parser { return &Parser{} }
+func (*Parser) ParseUnverified(string, MapClaims) (any, []string, error) { return nil, nil, nil }
+func (*Parser) ParseWithClaims(string, MapClaims, any) (any, error) { return nil, nil }
+`
+	key := engine.ComponentKey{Purl: "pkg:golang/" + module, Version: version}
+	closure := Closure{Dependencies: []appreach.Dependency{{Purl: key.Purl, Version: version, Direct: true}}}
+	fixtures := filepath.Join("testdata", "e2e-real")
+	cards, err := engine.LoadDir(filepath.Join(fixtures, "cards", "go", "golang", "github.com", "golang-jwt", "jwt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := Located{Dir: t.TempDir(), ImportPath: module, Version: version}
+	put(t, filepath.Join(server.Dir, "parser.go"), declarations)
+	fragment, err := dependencyFragment(fragbuild.EcosystemGo, key, server, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+		report, err := engine.Analyze(t.Context(), engine.Input{
+			Dependencies: req.Dependencies, CallSites: req.CallSites, Cards: cards,
+			Fragments: map[engine.ComponentKey]engine.Fragment{key: fragment},
+		})
+		if err != nil {
+			t.Errorf("analyze client request: %v", err)
+			return engine.Response{}
+		}
+		return envelope(engine.InfoReady, readyDependency(req, key.Purl, report.Verdicts...))
+	})
+	api.vulns = map[string][]fakeVuln{key.Purl: {{ID: "GO-2025-3553"}}}
+	online := OnlineOptions{Client: api.client(t), NoOfflineFallback: true}
+
+	for _, project := range []string{"go-jwt5", "go-jwt5-chained"} {
+		for _, tc := range []struct {
+			name, vendor string
+			cache        bool
+			want         engine.Verdict
+			reason       string
+		}{
+			{"empty", "", false, engine.Unknown, appreach.ReasonUnresolvedDispatch},
+			{"stale-vendor", "v5.2.0", false, engine.Unknown, appreach.ReasonUnresolvedDispatch},
+			{"vendor", version, false, engine.Reachable, ""},
+			{"cache", "", true, engine.Reachable, ""},
+		} {
+			t.Run(project+"/"+tc.name, func(t *testing.T) {
+				root, cache := t.TempDir(), t.TempDir()
+				for _, name := range []string{"main.go", "go.mod"} {
+					data, err := os.ReadFile(filepath.Join(fixtures, "projects", project, name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					put(t, filepath.Join(root, name), string(data))
+				}
+				if tc.cache {
+					put(t, filepath.Join(cache, module+"@"+version, "parser.go"), declarations)
+				}
+				if tc.vendor != "" {
+					put(t, filepath.Join(root, "vendor", "modules.txt"), "# "+module+" "+tc.vendor+"\n")
+					put(t, filepath.Join(root, "vendor", module, "parser.go"), declarations)
+				}
+				opts := Options{Cards: cards, Sources: SourceOptions{GoModCache: cache}}
+				report, err := AnalyzeOnline(t.Context(), root, closure, opts, online)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := verdictOf(t, report, "GO-2025-3553")
+				if got.Verdict != tc.want || got.Reason != tc.reason {
+					t.Fatalf("got %s/%s, want %s/%s", got.Verdict, got.Reason, tc.want, tc.reason)
+				}
+			})
+		}
 	}
 }
