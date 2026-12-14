@@ -342,7 +342,7 @@ layers, gathered over both detected and declared components:
 | `licenses` | Declared/concluded licenses per component. |
 | `crypto` | Cryptographic algorithms. |
 | `geo` | Contributor geographic provenance. |
-| `remediation` | Remediation Intelligence per component version (risk band, what limits it, ranked actions), as the API returns it, in `components[].remediation` (raw `schema_version` `2.3`). Exact versions only: a component without one comes back `INVALID_PURL`. |
+| `remediation` | Remediation Intelligence per component version (risk band, what limits it, ranked actions), as the API returns it, in `components[].remediation` (raw `schema_version` `2.3`). Exact versions only: a component without one comes back `INVALID_PURL`. A repository match the API answers with the package published from it also carries `alternative_purl` and `alternative_version` (see [`remediation`](#remediation)). |
 | `ai` | The AI usage in the source tree, as [`ai-usage`](#ai-usage-ai-usage) reports it (same flags for the rules; `--reachability` is off by default here). Needs a source tree: `scan wfp`, `results` and `enrich` refuse it. |
 
 ```bash
@@ -1156,9 +1156,34 @@ scanoss-cli remediation --purl 'pkg:golang/github.com/gorilla/mux@v1.8.1' --api-
 scanoss-cli remediation --purl 'pkg:npm/left-pad' --requirement '1.3.0' --api-key "$SCANOSS_API_KEY"
 ```
 
-A version range is not resolved (`VERSION_NOT_FOUND`). Go modules are indexed by module path
-(`pkg:golang/github.com/owner/repo`), so a scan match reported as `pkg:github/owner/repo` comes
-back `COMPONENT_NOT_FOUND`.
+A version range is not resolved (`VERSION_NOT_FOUND`).
+
+**Source-repository fallback.** Remediation Intelligence indexes published packages
+(`pkg:pypi/requests`, Go modules by module path `pkg:golang/github.com/owner/repo`), while a scan
+match is often named by its repository (`pkg:github/psf/requests`). When a repository purl has no
+assessment of its own and exactly one package published from it has the requested version, the API
+answers with that package's assessment: `info_code` `WARNING`, `info_message` `Showing results for
+pkg:pypi/requests, published from this source repository`, and `version` the version served. The
+entry still echoes the `purl` that was asked, and `status` counts it as resolved. With `--include
+remediation`, the raw output names the package in `alternative_purl` (and the version in
+`alternative_version`), so a reader does not have to parse the message:
+
+```json
+"remediation": {
+  "alternative_purl": "pkg:pypi/requests",
+  "alternative_version": "2.31.0",
+  "info_code": "WARNING",
+  "info_message": "Showing results for pkg:pypi/requests, published from this source repository",
+  "risk": { "band": "watch", "...": "..." },
+  "version": "2.31.0"
+}
+```
+
+A repository that publishes no package with that version, or more than one, stays
+`COMPONENT_NOT_FOUND`. Other `WARNING` messages (a different version of the same component, a
+generic attribution file) name no other purl and get no `alternative_purl`. In the SDK,
+`scanoss.RemediationAlternative(entry)` returns the same, and `scanoss.AlternativeFrom(info_code,
+info_message)` reads the source fallback of any endpoint.
 
 ### `copyright` — `evidence` (default), `holders`
 

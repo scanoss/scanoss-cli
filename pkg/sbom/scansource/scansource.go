@@ -35,6 +35,7 @@ import (
 	scanossapi "github.com/scanoss/scanoss.api-sdk"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
+	"github.com/scanoss/scanoss.go/pkg/scanoss"
 )
 
 // InventoryOption tunes how a scan result is adapted.
@@ -241,6 +242,10 @@ func Geoprovenance(resp *scanossapi.GeoOriginResponse) map[string][]sbom.GeoLoca
 // Key(purl, requirement), the echo of what was asked. The answer is kept as the API returns it,
 // without the echo: the payload is opaque to the API and so to this SDK, and a miss keeps its
 // info_code and info_message so a reader can tell "not in the corpus" from "not asked".
+//
+// A source fallback (the API answered a repository purl with the package published from it, see
+// scanoss.RemediationAlternative) also gets `alternative_purl`, and `alternative_version` when
+// known, so a reader sees whose assessment it is without parsing info_message.
 func Remediation(resp *scanossapi.RemediationResponse) map[string]json.RawMessage {
 	if resp == nil {
 		return nil
@@ -260,6 +265,16 @@ func Remediation(resp *scanossapi.RemediationResponse) map[string]json.RawMessag
 		}
 		delete(fields, "purl")
 		delete(fields, "requirement")
+		if alt, ok := scanoss.RemediationAlternative(ci); ok {
+			if fields["alternative_purl"], err = json.Marshal(alt.Purl); err != nil {
+				continue
+			}
+			if alt.Version != "" {
+				if fields["alternative_version"], err = json.Marshal(alt.Version); err != nil {
+					continue
+				}
+			}
+		}
 		answer, err := json.Marshal(fields)
 		if err != nil {
 			continue

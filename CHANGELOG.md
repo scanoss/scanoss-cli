@@ -17,9 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is the oldest date among them, as the API gives them for one request.
 - **`--include remediation`** on `scan`, `scan wfp`, `results` and `enrich` attaches each
   component's answer as `remediation` in the raw output, raw schema 2.3. CycloneDX and SPDX skip
-  it with a notice. A component without a version comes back `INVALID_PURL`, and a scan match
-  named by its repository (`pkg:github/owner/repo`) comes back `COMPONENT_NOT_FOUND`: Remediation
-  Intelligence indexes Go modules by module path.
+  it with a notice. A component without a version comes back `INVALID_PURL`.
+- **Source-repository fallback.** A repository purl with no assessment of its own
+  (`pkg:github/psf/requests@v2.31.0`) is answered by the API with the package published from it,
+  `info_code` `WARNING`. The raw output names that package in `remediation.alternative_purl` and
+  `remediation.alternative_version`, and the merged `status` counts the answer as resolved, as the
+  API does. In the SDK, `scanoss.AlternativeFrom(info_code, info_message)` tells such an answer
+  (from any endpoint) from the other WARNINGs, and `scanoss.RemediationAlternative` reads it off a
+  remediation entry.
 - `vulnerabilities reach` now supports Ruby (`pkg:gem/`, resolving local gem sources from
   `vendor/bundle`, `$GEM_HOME`, `$GEM_PATH` and `~/.gem`) and C# (`pkg:nuget/`, via server-mined
   graphs in online mode or `$NUGET_SOURCES` offline), adopting `reach v0.79.1` with RubyGems

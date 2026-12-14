@@ -45,8 +45,10 @@ upgrade, replace or remove actions.
 
 Remediation Intelligence answers for exact versions only. Give the version in the purl
 (pkg:npm/left-pad@1.3.0) or as an exact --requirement; a range comes back VERSION_NOT_FOUND.
-A component it has no record for comes back COMPONENT_NOT_FOUND. Go modules are indexed by
-module path (pkg:golang/github.com/gorilla/mux), not by repository (pkg:github/gorilla/mux).
+A component it has no record for comes back COMPONENT_NOT_FOUND. A repository purl
+(pkg:github/psf/requests@v2.31.0) with no record of its own is answered with the package
+published from it, info_code WARNING and info_message "Showing results for pkg:pypi/requests,
+published from this source repository"; the entry keeps the purl asked and counts as resolved.
 
 The input is a list of PURLs, split into chunks and sent concurrently by a pool of workers
 (at most 500 per chunk). The combined status counts every chunk, and data_as_of is the oldest

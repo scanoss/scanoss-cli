@@ -30,8 +30,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	scanossapi "github.com/scanoss/scanoss.api-sdk"
 )
 
 // remediationStub answers each request like the API does: a hit for every purl except those
@@ -65,6 +68,14 @@ func remediationStub(t *testing.T) *httptest.Server {
 			}
 			if strings.Contains(c.Purl, "missing") {
 				entries = append(entries, `{`+echo+`,"info_code":"COMPONENT_NOT_FOUND","info_message":"not found"}`)
+				continue
+			}
+			if strings.HasPrefix(c.Purl, "pkg:github/psf/requests") {
+				// The source fallback: the repository answered with the package published from it.
+				hits++
+				entries = append(entries, `{`+echo+`,"version":"2.31.0","info_code":"WARNING",`+
+					`"info_message":"Showing results for pkg:pypi/requests, published from this source repository",`+
+					`"risk":{"band":"watch"}}`)
 				continue
 			}
 			hits++
@@ -152,6 +163,57 @@ func TestRemediationComponentsStatusAllOrNone(t *testing.T) {
 	if none.Status.Status != "ERROR" || none.DataAsOf != nil {
 		t.Errorf("no hits: status = %q, data_as_of = %+v, want ERROR and none", none.Status.Status, none.DataAsOf)
 	}
+	if none.Status.Message != "Failed to resolve all 2 purls" {
+		t.Errorf("no hits: message = %q, want the API's \"Failed to resolve all 2 purls\"", none.Status.Message)
+	}
+}
+
+// A source fallback (WARNING with an assessment) is resolved, as the API counts it, and the
+// merged batch keeps it under the purl that was asked, naming the package served.
+func TestRemediationComponentsSourceFallback(t *testing.T) {
+	srv := remediationStub(t)
+	defer srv.Close()
+	client := mustNew(t, Config{APIURL: srv.URL, ChunkSize: 1})
+
+	comps := Components("pkg:github/psf/requests@v2.31.0", "pkg:npm/a@1", "pkg:npm/missing-b@1")
+	got, err := client.Remediation.Components(context.Background(), comps)
+	if err != nil {
+		t.Fatalf("Components: %v", err)
+	}
+	if got.Status.Status != "PARTIAL_SUCCESS" || got.Status.Message != "Resolved 2 of 3 purls" {
+		t.Errorf("status = %+v, want PARTIAL_SUCCESS \"Resolved 2 of 3 purls\"", got.Status)
+	}
+	fb := got.Components[0]
+	if fb.Purl != "pkg:github/psf/requests@v2.31.0" {
+		t.Fatalf("entry 0 purl = %q, want the purl asked", fb.Purl)
+	}
+	alt, ok := RemediationAlternative(fb)
+	if !ok || alt != (Alternative{Purl: "pkg:pypi/requests", Version: "2.31.0"}) {
+		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests 2.31.0", alt, ok)
+	}
+
+	all, err := client.Remediation.Components(context.Background(), Components("pkg:github/psf/requests@v2.31.0", "pkg:npm/a@1"))
+	if err != nil {
+		t.Fatalf("Components: %v", err)
+	}
+	if all.Status.Status != "SUCCESS" {
+		t.Errorf("hit + fallback: status = %+v, want SUCCESS", all.Status)
+	}
+}
+
+func TestRemediationStatusCountsLikeTheAPI(t *testing.T) {
+	code := func(c scanossapi.InfoCode) *scanossapi.InfoCode { return &c }
+	comps := []scanossapi.ComponentRemediationInfo{
+		{Purl: "a"},
+		{Purl: "b", InfoCode: code(scanossapi.InfoCodeWARNING)},
+		{Purl: "c", InfoCode: code(scanossapi.InfoCodeREQUIREMENTNOTMET)},
+		{Purl: "d", InfoCode: code(scanossapi.InfoCodeCOMPONENTNOTFOUND)},
+		{Purl: "e", InfoCode: code(scanossapi.InfoCodeVERSIONNOTFOUND)},
+		{Purl: "f", InfoCode: code(scanossapi.InfoCodeINVALIDPURL)},
+	}
+	if st := remediationStatus(comps); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 3 of 6 purls" {
+		t.Errorf("status = %+v, want PARTIAL_SUCCESS \"Resolved 3 of 6 purls\"", st)
+	}
 }
 
 func TestRemediationComponentSingle(t *testing.T) {
@@ -190,5 +252,35 @@ func TestPipelineRemediationLayer(t *testing.T) {
 	}
 	if !strings.Contains(res.String(), `"remediation"`) {
 		t.Error("keyed JSON has no remediation entry")
+	}
+}
+
+// A caller that asks Remediation Intelligence on another endpoint, with another key, than the rest
+// of its run (Earnie) builds a second Client for it: each sends to its own APIURL with its own key.
+func TestRemediationOwnEndpointAndKey(t *testing.T) {
+	ri := remediationStub(t)
+	defer ri.Close()
+	var riKey atomic.Value
+	keyed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		riKey.Store(r.Header.Get("x-api-key"))
+		ri.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer keyed.Close()
+	var scanHits atomic.Int32
+	scan := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scanHits.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer scan.Close()
+
+	_ = mustNew(t, Config{APIURL: scan.URL, APIKey: "scan-key"})
+	riClient := mustNew(t, Config{APIURL: keyed.URL, APIKey: "ri-key"})
+
+	got, err := riClient.Remediation.Components(context.Background(), Components("pkg:npm/a@1"))
+	if err != nil {
+		t.Fatalf("Components: %v", err)
+	}
+	if key, _ := riKey.Load().(string); len(got.Components) != 1 || key != "ri-key" || scanHits.Load() != 0 {
+		t.Errorf("entries %d, key sent %q, scan endpoint hits %d; want 1, ri-key, 0", len(got.Components), key, scanHits.Load())
 	}
 }

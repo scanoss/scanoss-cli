@@ -628,3 +628,37 @@ func TestRemediation(t *testing.T) {
 		t.Error("nil response should map to nil")
 	}
 }
+
+// A source fallback keeps the API's answer and adds the package it describes, so a raw reader does
+// not have to parse info_message; any other WARNING gets nothing added.
+func TestRemediationSourceFallback(t *testing.T) {
+	var resp scanossapi.RemediationResponse
+	if err := json.Unmarshal([]byte(`{"components":[
+		{"purl":"pkg:github/psf/requests@v2.31.0","version":"2.31.0","info_code":"WARNING",
+		 "info_message":"Showing results for pkg:pypi/requests, published from this source repository","risk":{"band":"watch"}},
+		{"purl":"pkg:github/acme/lib@v1.0.0","version":"1.0.0","info_code":"WARNING",
+		 "info_message":"Showing results from version 1.0.0","risk":{"band":"watch"}}],
+		"status":{"status":"SUCCESS","message":"Resolved 2 of 2 purls"}}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	got := Remediation(&resp)
+
+	var fb map[string]any
+	if err := json.Unmarshal(got[Key("pkg:github/psf/requests@v2.31.0", "")], &fb); err != nil {
+		t.Fatalf("fallback answer is not an object: %v", err)
+	}
+	if fb["alternative_purl"] != "pkg:pypi/requests" || fb["alternative_version"] != "2.31.0" {
+		t.Errorf("fallback answer = %v, want alternative_purl pkg:pypi/requests and alternative_version 2.31.0", fb)
+	}
+	if fb["info_code"] != "WARNING" || fb["risk"] == nil || fb["version"] != "2.31.0" {
+		t.Errorf("fallback answer lost what the API said: %v", fb)
+	}
+	if _, ok := fb["purl"]; ok {
+		t.Errorf("fallback answer repeats the purl echo: %v", fb)
+	}
+
+	other := string(got[Key("pkg:github/acme/lib@v1.0.0", "")])
+	if strings.Contains(other, "alternative_") {
+		t.Errorf("a WARNING that names no other purl got an alternative: %s", other)
+	}
+}
