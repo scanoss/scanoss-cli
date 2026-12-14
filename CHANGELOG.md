@@ -31,8 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `remediation` command writes that answer and exits non-zero, naming them on stderr.
 - `vulnerabilities reach` now supports Ruby (`pkg:gem/`, resolving local gem sources from
   `vendor/bundle`, `$GEM_HOME`, `$GEM_PATH` and `~/.gem`) and C# (`pkg:nuget/`, via server-mined
-  graphs in online mode or `$NUGET_SOURCES` offline), adopting `reach v0.79.1` with RubyGems
-  and NuGet version-range comparators and Ruby cross-component stitch fixes.
+  graphs in online mode or `$NUGET_SOURCES` offline), adopting `reach v0.80.0` with RubyGems
+  and NuGet version-range comparators and Ruby cross-component stitch fixes. A Ruby path that
+  depends on a call resolving to several methods is `unknown` (`ambiguous_dispatch`), not
+  `reachable`.
 - `binary scan` now adopts `binscan v0.2.7`, generating code signatures for ELF AArch64,
   Windows PE x86-64 (`.pdata` plus sparse-`.pdata` gap recovery), and macOS Mach-O x86-64/arm64
   (`LC_FUNCTION_STARTS`, including `ld64` zero-byte alignment padding handling) in addition to

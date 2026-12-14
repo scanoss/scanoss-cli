@@ -2,10 +2,12 @@
   "version": 1,
   "dependencies": {
     "net8.0": {
-      "Benchmark.JsonBridge": {
+      "FluentAssertions.Json": {
         "type": "Direct",
-        "resolved": "1.0.0",
-        "dependencies": { "Newtonsoft.Json": "12.0.3" }
+        "resolved": "6.0.0",
+        "dependencies": {
+          "Newtonsoft.Json": "12.0.3"
+        }
       },
       "Newtonsoft.Json": {
         "type": "Transitive",

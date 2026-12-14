@@ -15,7 +15,7 @@ func TestFragmentContract(t *testing.T) {
         "schema_version": "graph-fragment-1.42",
         "scan_metadata": {
             "ecosystem": "node", "tool_name": "reach-miner",
-            "root_module": "express", "tool_version": "reach-v0.79.0",
+            "root_module": "express", "tool_version": "reach-v0.80.0",
             "graph_algo_version": "graph-algo-node-23", "function_count": 1
         },
         "functions": [{"key":"express.example"}]
@@ -27,7 +27,7 @@ func TestFragmentContract(t *testing.T) {
 	}
 	for _, tc := range []struct{ old, bad string }{
 		{"node-23", "node-22"},
-		{"reach-v0.79.0", "reach-v0.78.0"},
+		{"reach-v0.80.0", "reach-v0.79.0"},
 		{"graph-fragment-1.42", "unknown"},
 		{"express", "qs"},
 		{`"function_count": 1`, `"function_count": 2`},
