@@ -976,7 +976,11 @@ Two modes:
   (`graph_stale`: mined by an older analyzer than the server answers from). With
   `--no-offline-fallback` they stay `unknown` instead, with reason `dependency_without_graph`, or
   `graph_stale` for an outdated server graph, which the table reports as "graph outdated on
-  server". The summary counts the merged verdicts, and the rules version
+  server". A missing graph does not prevent a version check. With this flag, JSON keeps
+  `not_affected_version` entries for the exact package and version even when the API returns
+  no verdicts. If a verdict (including `unknown`) conflicts with an exclusion for the same
+  advisory or alias, the verdict takes precedence. Version exclusions do not count as graph
+  coverage. The summary counts the merged verdicts, and the rules version
   the server used is recorded as `vuln_rules_version` in the JSON report and as the
   `scanoss:vuln_rules_version` property of the VEX document. A refused request (`INVALID_REQUEST`,
   `UNSUPPORTED_SCHEMA`), an HTTP error or a network failure ends the run with exit code 1.

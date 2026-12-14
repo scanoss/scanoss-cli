@@ -310,9 +310,11 @@ func TestAnalyzeOnlineLookupFailureIsNotFatal(t *testing.T) {
 func TestAnalyzeOnlineNoInfoAnsweredLocally(t *testing.T) {
 	root, closure, opts := onlineFixture(t, "pyproject")
 	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+		dto := noInfoDependency(req, pyyamlPurl)
+		dto.NotAffectedVersion = []engine.NotAffectedVersion{{Purl: dto.Purl, Version: dto.Version, Advisory: "server-only"}}
 		return envelope(engine.InfoReady,
 			readyDependency(req, markupsafePurl, engine.AdvisoryVerdict{Purl: markupsafePurl, Version: "2.0.0", Advisory: "GHSA-test-markupsafe", Verdict: engine.Unreachable}),
-			noInfoDependency(req, pyyamlPurl))
+			dto)
 	})
 	report, err := AnalyzeOnline(context.Background(), root, closure, opts, OnlineOptions{Client: api.client(t)})
 	if err != nil {
@@ -331,7 +333,7 @@ func TestAnalyzeOnlineNoInfoAnsweredLocally(t *testing.T) {
 	if report.Summary[engine.Reachable] != 1 || report.Summary[engine.Unreachable] != 2 || report.Summary[engine.Unknown] != 0 {
 		t.Errorf("summary = %v", report.Summary)
 	}
-	if len(report.NotAffectedVersion) != 1 {
+	if len(report.NotAffectedVersion) != 1 || report.NotAffectedVersion[0].Advisory != "GHSA-test-fixed" {
 		t.Errorf("not affected by version = %+v", report.NotAffectedVersion)
 	}
 	// Graphs were built for the dependency answered here only.
@@ -395,6 +397,96 @@ func TestAnalyzeOnlineNoOfflineFallback(t *testing.T) {
 	}
 	if *report.Online != (OnlineStats{ServerDependencies: 1, WithoutData: 1}) {
 		t.Errorf("stats = %+v", report.Online)
+	}
+}
+
+// A missing graph does not erase the server's version evidence. It also must
+// not let a conflicting exclusion suppress an unknown for an applicable card.
+func TestAnalyzeOnlineNoInfoExclusions(t *testing.T) {
+	fixed := engine.NotAffectedVersion{Purl: pyyamlPurl, Version: "5.3.1", Advisory: "GHSA-test-fixed"}
+	unknown := engine.AdvisoryVerdict{Purl: pyyamlPurl, Version: "5.3.1", Advisory: "GHSA-test-load",
+		Aliases: []string{"CVE-2099-0001"}, Verdict: engine.Unknown, Reason: ReasonNoServerData}
+	for _, tc := range []struct {
+		name      string
+		mutate    func(*engine.DependencyDTO)
+		wantFixed bool
+		wantIDs   []string
+	}{
+		{"fixed-only", nil, true, []string{"GHSA-test-load", "GHSA-test-dump"}},
+		{"wrong-pin", func(d *engine.DependencyDTO) {
+			d.Version = "5.4"
+			d.Advisories = []engine.AdvisoryVerdict{{Purl: d.Purl, Version: d.Version, Advisory: "foreign", Verdict: engine.Reachable}}
+		}, false, []string{"GHSA-test-load", "GHSA-test-dump"}},
+		{"foreign-and-conflicting", func(d *engine.DependencyDTO) {
+			d.NotAffectedVersion = append(d.NotAffectedVersion,
+				engine.NotAffectedVersion{Purl: markupsafePurl, Version: d.Version, Advisory: "foreign"},
+				engine.NotAffectedVersion{Purl: d.Purl, Version: "5.4", Advisory: "foreign"},
+				engine.NotAffectedVersion{Purl: d.Purl, Version: d.Version, Advisory: "GHSA-test-load"},
+				engine.NotAffectedVersion{Purl: d.Purl, Version: d.Version, Advisory: "other", Aliases: []string{"CVE-2099-0002"}})
+		}, true, []string{"GHSA-test-load", "GHSA-test-dump"}},
+		{"mixed", func(d *engine.DependencyDTO) {
+			d.Advisories = []engine.AdvisoryVerdict{unknown}
+			d.NotAffectedVersion = append(d.NotAffectedVersion,
+				engine.NotAffectedVersion{Purl: d.Purl, Version: d.Version, Advisory: "CVE-2099-0001"})
+		}, true, []string{"GHSA-test-load"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, closure, opts := onlineFixture(t, "pyproject")
+			api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+				dto := noInfoDependency(req, pyyamlPurl)
+				dto.NotAffectedVersion = []engine.NotAffectedVersion{fixed}
+				if tc.mutate != nil {
+					tc.mutate(&dto)
+				}
+				other := readyDependency(req, markupsafePurl)
+				other.NotAffectedVersion = []engine.NotAffectedVersion{fixed} // foreign to this READY row
+				return envelope(engine.InfoReady, dto, other)
+			})
+			report, err := AnalyzeOnline(t.Context(), root, closure, opts, OnlineOptions{Client: api.client(t), NoOfflineFallback: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []engine.NotAffectedVersion
+			if tc.wantFixed {
+				want = []engine.NotAffectedVersion{fixed}
+			}
+			if !reflect.DeepEqual(report.NotAffectedVersion, want) {
+				t.Errorf("version exclusions = %+v, want %+v", report.NotAffectedVersion, want)
+			}
+			if len(report.Verdicts) != len(tc.wantIDs) || report.Summary[engine.Unknown] != len(tc.wantIDs) {
+				t.Errorf("unexpected verdicts: %+v", report.Verdicts)
+			}
+			for _, id := range tc.wantIDs {
+				v := verdictOf(t, report, id)
+				if v.Verdict != engine.Unknown || v.Reason != ReasonNoServerData || v.Version != fixed.Version {
+					t.Errorf("unexpected %s verdict: %+v", id, v)
+				}
+			}
+			if *report.Online != (OnlineStats{ServerDependencies: 1, WithoutData: 1}) ||
+				len(report.Graphs) != 1 || report.Graphs[0].Graph || report.Graphs[0].Version != fixed.Version {
+				t.Errorf("stats %+v, graphs %+v", report.Online, report.Graphs)
+			}
+		})
+	}
+}
+
+// The API can exclude a version even when no dependency has a usable graph.
+func TestAnalyzeOnlineOnlyVersionEvidence(t *testing.T) {
+	root, closure, opts := onlineFixture(t, "pyproject")
+	opts.Cards = nil
+	fixed := engine.NotAffectedVersion{Purl: pyyamlPurl, Version: "5.3.1", Advisory: "GHSA-test-fixed"}
+	api := newFakeAPI(t, http.StatusOK, func(req engine.Request) engine.Response {
+		dto := noInfoDependency(req, pyyamlPurl)
+		dto.NotAffectedVersion = []engine.NotAffectedVersion{fixed}
+		return envelope(engine.InfoNoInfo, dto, noInfoDependency(req, markupsafePurl))
+	})
+	report, err := AnalyzeOnline(t.Context(), root, closure, opts, OnlineOptions{Client: api.client(t), NoOfflineFallback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(report.NotAffectedVersion, []engine.NotAffectedVersion{fixed}) ||
+		len(report.Verdicts) != 0 || *report.Online != (OnlineStats{WithoutData: 2}) {
+		t.Errorf("version evidence %+v, verdicts %+v, stats %+v", report.NotAffectedVersion, report.Verdicts, report.Online)
 	}
 }
 

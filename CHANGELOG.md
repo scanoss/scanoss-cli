@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vulnerabilities reach --offline=false --no-offline-fallback` keeps version exclusions
+  when the API returns no advisories and no graph. Replies for a different version no longer
+  supply verdicts for the requested dependency.
 - `vulnerabilities reach` now follows JavaScript method calls on instances stored
   in fields of objects returned by local factories. Offline analysis could
   previously report a reachable function as `unreachable`.
