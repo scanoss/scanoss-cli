@@ -30,9 +30,10 @@ Only a zero exit status confirms the full run. Stdout has 33 tab-separated rows 
 a header (18 legacy, 11 Ruby/C#, 4 Rust/C), or 39 with the optional six CMS cases:
 project, versioned purl, advisory, verdict, reason (`-` when absent). `fixed` records an
 explicit version exclusion. Stderr includes Git revision, binary hashes and reach version.
-These are regression expectations, **not an accuracy score**: PyYAML safe_load and REXML
-text are known over-reports. Review drift rather than automatically replacing expected
-results. Run `python3 -B -m unittest test_matrix.py` for quick input and result guard tests.
+These are regression expectations, **not an accuracy score**: PyYAML safe_load is a known
+over-report and REXML text alone is `unknown`, not `unreachable`. Review drift rather than
+automatically replacing expected results. Run `python3 -B -m unittest test_matrix.py` for
+quick input and result guard tests.
 
 ## Check saved online reports without contacting the server
 
@@ -52,9 +53,12 @@ even without fallback and do not count as server evidence. Each report must show
 positive server count, no local dependencies and none without server data. These counts
 are per report, so any incomplete coverage conservatively fails the whole project.
 Unrelated advisories are allowed; each expected target must occur exactly once with the
-expected verdict and reason. A fixed version needs an explicit `not_affected_version` row.
-A changed ruleset, missing graph or unavailable synthetic dependency can cause drift;
-investigate it rather than changing the baseline automatically.
+expected verdict and reason. For example, the server also reports GHSA-228g-948r-83gx for
+Loofah 2.18.0, which is not in the baseline. A fixed version needs an explicit
+`not_affected_version` row. The check does not compare call chain components, so it does
+not confirm that a transitive chain passes through the expected intermediary.
+A changed ruleset or missing graph can cause drift; investigate it rather than changing
+the baseline automatically.
 
 This checks saved reports, not the identity or freshness of the server, the command
 used to collect them, or parity with another client. Record those separately.
@@ -108,19 +112,26 @@ sources first, without changing their directory layout:
 - `SOURCE_ROOT/gems/{rexml-3.2.5,rails-html-sanitizer-1.4.2,loofah-2.18.0}/lib/` from the gems.
 - `SOURCE_ROOT/nuget-sources/Newtonsoft.Json@12.0.3/` containing `JsonConvert.cs` and peers
   from `Src/Newtonsoft.Json` in the JamesNK/Newtonsoft.Json 12.0.3 tag (not a binary NuGet package).
+- `SOURCE_ROOT/nuget-sources/FluentAssertions.Json@6.0.0/` containing `JTokenAssertions.cs` and
+  peers from `Src/FluentAssertions.Json` in the fluentassertions/fluentassertions.json 6.0.0 tag
+  (commit `33c9a0dbd06590b0fb5d02109c5a259b350c0fb0`).
 
 The eleven projects are static-analysis fixtures with reduced lockfiles, not apps to install.
 They pair reachable and unreachable calls for REXML, Rails HTML sanitizer → Loofah,
-Newtonsoft.Json, and **synthetic** Benchmark.JsonBridge → real Newtonsoft.Json. The bridge
-under `nuget-sources/` tests stitching without claiming a particular third-party package
-permits this dependency version. The runner checks the actual components in each positive
-chain and requires graphs even for negatives. For REXML 3.3.2 and Newtonsoft.Json 13.0.3,
+Newtonsoft.Json, and FluentAssertions.Json → Newtonsoft.Json. FluentAssertions.Json 6.0.0
+accepts Newtonsoft.Json 10.0.3 or later, so the lockfiles resolve 12.0.3. Its
+`JTokenAssertions.BeEquivalentTo(string, ...)` parses the string with `JToken.Parse`;
+`HaveCount` does not. The direct negative calls `JsonConvert.ToString(bool)`, which does not
+serialize objects. The runner checks the actual components in each positive chain and
+requires graphs even for negatives. For REXML 3.3.2 and Newtonsoft.Json 13.0.3,
 it requires an explicit `not_affected_version` entry; these cases need no sources.
 
 The selectors in `ruby-csharp-cards/` are test probes, not production assessments.
-`ruby-direct-unreach-sec` is the true REXML negative. `ruby-direct-unreach` tracks a **known
-false positive**: using `rexml/text` alone currently reaches Document via a conservative
-`clone` edge. Review any change in this result rather than treating it as a true positive.
+`ruby-direct-unreach-sec` is the true REXML negative. `ruby-direct-unreach` uses `rexml/text`
+alone, so the ideal verdict is `unreachable`. Its path to Document depends on a call that
+resolves to several methods, so it is `unknown` with reason `ambiguous_dispatch` and no
+call chain: an honest unknown, not a positive. Review any change in this result rather
+than accepting it.
 
 ## Rust and C (local sources)
 
@@ -156,20 +167,19 @@ supporting `mine-graph -ecosystem ... -workspace ... -output ...`. First prepare
 locked npm sources with `(cd projects/npm-transitive-reach && npm ci --ignore-scripts --no-audit --no-fund)`.
 The replay itself does not fetch packages or contact a service.
 
-The version difference is intentional: the worker produces graphs with `reach-v0.79.0`
-and the CLI reads them with `reach v0.79.1`. The Ruby fix in v0.79.1 changes how the
-reader connects calls across packages, not the stored graphs. A worker built with
-v0.79.1 is rejected because it would no longer test the older producer.
+The worker and the CLI must both use reach v0.80.0. A worker on an older reach writes
+Ruby and C# graphs with older algorithm ids (`graph-algo-rb-10`, `graph-algo-cs-3`) and
+is rejected.
 
 The worker mines seven fresh fragments in a private temporary directory. Before analyzing
 any app, the runner checks npm package names and versions, graph counts, schema 1.42,
-producer `reach-v0.79.0`, and algorithms `graph-algo-node-23`, `graph-algo-rb-10`,
-`graph-algo-cs-3`. It prints producer evidence to stderr and six verdict rows to stdout.
+producer `reach-v0.80.0`, and algorithms `graph-algo-node-23`, `graph-algo-rb-11`,
+`graph-algo-cs-4`. It prints producer evidence to stderr and six verdict rows to stdout.
 Fragments are removed on exit. To test the fragment checks without the worker or any
 fixtures installed, run `go test -count=1 ./cms-replay` from this directory.
 
 The replay uses the Go engine pinned by the CLI with explicit dependency edges, not
 manifest discovery or an HTTP API. The positive paths must include body-parser → qs
-(Express re-exports the middleware), Rails HTML sanitizer → Loofah, or the synthetic
-Benchmark.JsonBridge → Newtonsoft.Json. The negatives must resolve the same targets
+(Express re-exports the middleware), Rails HTML sanitizer → Loofah, or
+FluentAssertions.Json → Newtonsoft.Json. The negatives must resolve the same targets
 but have no chains. This checks producer/consumer compatibility, not a UAT deployment.

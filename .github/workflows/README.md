@@ -87,7 +87,8 @@ the fast replay and input guard tests in CI. The full job prepares public
 dependencies on Linux and runs the CLI offline. Only public downloads are
 needed; no secrets or private worker. A green run means the **33 source
 expectations** matched, not that the results are all correct: PyYAML
-`safe_load` and REXML text are known over-reports. This is not a CMS, UAT or Earnie test.
+`safe_load` is a known over-report and REXML text alone is `unknown`, not `unreachable`.
+This is not a CMS, UAT or Earnie test.
 
 Successful runs retain `vulnreach-<run-id>-<attempt>` for 30 days: sorted
 `results.tsv` and `provenance.txt` (tested SHA, mode, CLI and results SHA-256,

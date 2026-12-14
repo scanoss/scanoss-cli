@@ -30,6 +30,6 @@ cli_hash=$(sha256sum < "$cli" | cut -d' ' -f1)
     if [[ -v CMS_WORKER ]]; then
         echo "worker_sha256=$worker_hash"
     fi
-    echo 'Expectations include known PyYAML and REXML over-reports, not accuracy estimates.'
+    echo 'Expectations include a known PyYAML over-report and a REXML unknown, not accuracy estimates.'
 } >&2
 python3 -I "$here/matrix.py" "$work" "$@"

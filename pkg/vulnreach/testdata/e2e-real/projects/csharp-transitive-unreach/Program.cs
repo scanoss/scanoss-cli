@@ -1,8 +1,8 @@
-using Benchmark.JsonBridge;
+using FluentAssertions.Json;
 namespace MyApp {
-  public class Program {
-    public static string Describe() {
-      return Reader.Name();
-    }
+ public class Program {
+  public static void Check(JTokenAssertions token, string text) {
+   token.HaveCount(1, "");
   }
+ }
 }

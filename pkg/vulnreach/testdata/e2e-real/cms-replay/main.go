@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	producer          = "reach-v0.79.0"
+	producer          = "reach-v0.80.0"
 	expectedFragments = 7
 )
 
@@ -47,8 +47,8 @@ var fixtures = []fixture{
 		},
 	},
 	{
-		project: "ruby", ecosystem: fragbuild.EcosystemRuby, algorithm: "graph-algo-rb-10",
-		cards: "ruby-csharp-cards", advisory: "GHSA-486f-rjc8-qp9w",
+		project: "ruby", ecosystem: fragbuild.EcosystemRuby, algorithm: "graph-algo-rb-11",
+		cards: "ruby-csharp-cards", advisory: "GHSA-m3x9-938q-5767",
 		function: "lib::loofah::html5.(Loofah::HTML5::Scrub).scrub_css#1",
 		deps: []appreach.Dependency{
 			{Purl: "pkg:gem/rails-html-sanitizer", Version: "1.4.2", Direct: true, Requires: []string{"pkg:gem/loofah"}},
@@ -56,11 +56,11 @@ var fixtures = []fixture{
 		},
 	},
 	{
-		project: "csharp", ecosystem: fragbuild.EcosystemCSharp, algorithm: "graph-algo-cs-3",
+		project: "csharp", ecosystem: fragbuild.EcosystemCSharp, algorithm: "graph-algo-cs-4",
 		cards: "ruby-csharp-cards", advisory: "GHSA-5crp-9r3c-p9vr",
 		function: "Newtonsoft.Json.Linq.(JToken).Parse#1",
 		deps: []appreach.Dependency{
-			{Purl: "pkg:nuget/Benchmark.JsonBridge", Version: "1.0.0", Direct: true, Requires: []string{"pkg:nuget/Newtonsoft.Json"}},
+			{Purl: "pkg:nuget/FluentAssertions.Json", Version: "6.0.0", Direct: true, Requires: []string{"pkg:nuget/Newtonsoft.Json"}},
 			{Purl: "pkg:nuget/Newtonsoft.Json", Version: "12.0.3"},
 		},
 	},
@@ -129,7 +129,7 @@ func run(root, sources, worker, work string) error {
 			if err := f.check(report, variant.want); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
-			fmt.Printf("cms-%s %s %s %s\n", name, component(f.deps[len(f.deps)-1]), f.advisory, variant.want)
+			fmt.Printf("cms-%s %s %s %s -\n", name, component(f.deps[len(f.deps)-1]), f.advisory, variant.want)
 		}
 	}
 	return nil
@@ -159,9 +159,6 @@ func sourceDir(root, sources string, key vr.ComponentKey) (string, error) {
 	case "pkg:gem":
 		return filepath.Join(sources, "gems", name+"-"+key.Version), nil
 	case "pkg:nuget":
-		if name == "Benchmark.JsonBridge" {
-			sources = root
-		}
 		return filepath.Join(sources, "nuget-sources", name+"@"+key.Version), nil
 	}
 	return "", fmt.Errorf("unknown package type %q", kind)
