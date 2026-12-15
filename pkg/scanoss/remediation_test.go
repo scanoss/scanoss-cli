@@ -227,6 +227,74 @@ func TestRemediationStatusCountsLikeTheAPI(t *testing.T) {
 	if st := remediationStatus(comps[:1], 2); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 1 of 3 purls" {
 		t.Errorf("with 2 unanswered: status = %+v, want PARTIAL_SUCCESS \"Resolved 1 of 3 purls\"", st)
 	}
+
+	// With a per-item status, its code counts, not info_code.
+	ok := &scanossapi.ItemStatus{Code: scanossapi.ItemStatusCodeOK}
+	failed := &scanossapi.ItemStatus{Code: scanossapi.ItemStatusCodeERROR}
+	withStatus := []scanossapi.ComponentRemediationInfo{
+		{Purl: "a", Status: ok},
+		{Purl: "b", InfoCode: code(scanossapi.InfoCodeCOMPONENTNOTFOUND), Status: ok},
+		{Purl: "c", InfoCode: code(scanossapi.InfoCodeWARNING), Status: failed},
+		{Purl: "d", InfoCode: code(scanossapi.InfoCodeCOMPONENTNOTFOUND), Status: failed},
+	}
+	if st := remediationStatus(withStatus, 0); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 2 of 4 purls" {
+		t.Errorf("with status: %+v, want PARTIAL_SUCCESS \"Resolved 2 of 4 purls\"", st)
+	}
+}
+
+// A server that sends the per-item status, read over several chunks: the merged batch status counts
+// the status codes, and the source fallback is named by its SOURCE_FALLBACK detail.
+func TestRemediationComponentsItemStatus(t *testing.T) {
+	answers := map[string]string{
+		"pkg:npm/a@1": `{"purl":"pkg:npm/a@1","version":"1","status":{"code":"OK"},"risk":{"band":"watch"}}`,
+		"pkg:github/psf/requests@v2.31.0": `{"purl":"pkg:github/psf/requests@v2.31.0","version":"2.31.0",` +
+			`"info_code":"WARNING","info_message":"Showing results for pkg:pypi/requests, published from this source repository",` +
+			`"status":{"code":"OK","details":[{"severity":"info","code":"SOURCE_FALLBACK",` +
+			`"message":"Showing results for pkg:pypi/requests, published from this source repository",` +
+			`"data":{"served_purl":"pkg:pypi/requests"}},{"severity":"warning","code":"SOMETHING_NEW","message":"m"}]},` +
+			`"risk":{"band":"watch"}}`,
+		"pkg:npm/nolib@1": `{"purl":"pkg:npm/nolib@1","info_code":"COMPONENT_NOT_FOUND","info_message":"Component not found",` +
+			`"status":{"code":"ERROR","details":[{"severity":"error","code":"COMPONENT_NOT_FOUND","message":"Component not found"}]}}`,
+		// Disagreeing on purpose: the status says there is no data.
+		"pkg:npm/odd@1": `{"purl":"pkg:npm/odd@1","info_code":"WARNING","info_message":"Showing results from version 1",` +
+			`"status":{"code":"ERROR","details":[{"severity":"error","code":"VERSION_NOT_FOUND","message":"m"}]}}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req componentsRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var entries []string
+		for _, c := range req.Components {
+			entries = append(entries, answers[c.Purl])
+		}
+		fmt.Fprintf(w, `{"components":[%s],"status":{"status":"SUCCESS","message":"chunk"}}`, strings.Join(entries, ","))
+	}))
+	defer srv.Close()
+	client := mustNew(t, Config{APIURL: srv.URL, ChunkSize: 1})
+
+	comps := Components("pkg:npm/a@1", "pkg:github/psf/requests@v2.31.0", "pkg:npm/nolib@1", "pkg:npm/odd@1")
+	got, err := client.Remediation.Components(context.Background(), comps)
+	if err != nil {
+		t.Fatalf("Components: %v", err)
+	}
+	if got.Status.Status != "PARTIAL_SUCCESS" || got.Status.Message != "Resolved 2 of 4 purls" {
+		t.Errorf("status = %+v, want PARTIAL_SUCCESS \"Resolved 2 of 4 purls\"", got.Status)
+	}
+	fb := got.Components[1]
+	if fb.Status == nil || fb.Status.Code != scanossapi.ItemStatusCodeOK {
+		t.Fatalf("fallback status = %+v, want OK", fb.Status)
+	}
+	if alt, ok := ItemAlternative(fb.Status, fb.InfoCode, fb.InfoMessage); !ok || alt.Purl != "pkg:pypi/requests" {
+		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests", alt, ok)
+	}
+	for _, i := range []int{0, 2, 3} {
+		c := got.Components[i]
+		if alt, ok := ItemAlternative(c.Status, c.InfoCode, c.InfoMessage); ok {
+			t.Errorf("%s: alternative %+v, want none", c.Purl, alt)
+		}
+	}
 }
 
 // A chunk that fails while others answer is not dropped silently: the answer comes back with a
