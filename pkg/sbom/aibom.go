@@ -24,6 +24,9 @@
 package sbom
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,7 +50,12 @@ func appendAIUsage(bom *cdx.BOM, u *AIUsage, projectRef string) {
 	services := map[string]*cdx.Service{}
 	models := map[string]*cdx.Component{}
 	vulns := map[string]*cdx.Vulnerability{}
-	servers := mcpServers{refs: map[string]string{}}
+	servers := mcpServers{variants: map[string]map[string]bool{}}
+	for _, f := range u.Findings {
+		if f.Category == mcpCategory {
+			servers.note(f, f.Metadata.AI)
+		}
+	}
 	for _, f := range u.Findings {
 		meta := f.Metadata.AI
 		if f.Category == mcpCategory {
@@ -204,32 +212,30 @@ func sortedKeys[V any](m map[string]V) []string {
 
 const mcpCategory = "mcp_server"
 
-// mcpServers gives each MCP server one bom-ref, mcp:<name>; a server of the same name that runs
-// something else gets a numbered one.
+// mcpServers gives each MCP server its component. Identity rule:
+//
+//   - A server is identified by its name (the config key, or the name the code gives it) and
+//     its launch data: the package, the URL, the launcher when it has neither, and the source
+//     text of what the code passes as an expression. Findings that agree on both are one
+//     component, which keeps every occurrence.
+//   - A server with no name is identified by where it is written, file:line, and is never
+//     merged with another one.
+//   - The bom-ref is mcp:<name> or mcp:<file>:<line>. When servers of one name differ in launch
+//     data, each takes mcp:<name>@<hash of its launch data>, so a ref never depends on the order
+//     of the findings.
+//   - The component's name is its package's when it has one (as its purl says), else the
+//     server's name, else the URL's host, else "<api> (<file>:<line>)". The server's own name
+//     is always the scanoss:ai:mcp:name property, and only that.
+//
+// A server that runs locally is an application component with its occurrences as evidence; a
+// remote one is a service, which has no evidence field, so its occurrences are
+// scanoss:ai:location properties. Both carry the same scanoss:ai:mcp:* properties.
 type mcpServers struct {
-	refs map[string]string // name + package or url -> bom-ref
-	used map[string]bool
+	variants map[string]map[string]bool // identity base -> the launch data seen with it
 }
 
-func (m *mcpServers) ref(name, identity string) (string, bool) {
-	if ref, ok := m.refs[name+"\x00"+identity]; ok {
-		return ref, false
-	}
-	if m.used == nil {
-		m.used = map[string]bool{}
-	}
-	ref := "mcp:" + name
-	for n := 2; m.used[ref]; n++ {
-		ref = "mcp:" + name + "-" + strconv.Itoa(n)
-	}
-	m.used[ref] = true
-	m.refs[name+"\x00"+identity] = ref
-	return ref, true
-}
-
-// add renders one MCP server finding: a component when it runs locally, a service when remote,
-// and its advisories as vulnerabilities.
-func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx.Component, services map[string]*cdx.Service, vulns map[string]*cdx.Vulnerability) {
+// mcpServerOf reads the server and verdict of an MCP finding.
+func mcpServerOf(meta AIDetails) (AIMCPServer, AIMCPVerdict) {
 	server, verdict := AIMCPServer{}, AIMCPVerdict{}
 	if meta.MCP != nil {
 		server = *meta.MCP
@@ -237,32 +243,93 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 	if meta.Verdict != nil {
 		verdict = *meta.Verdict
 	}
-	name, pkg, url := server.Name, server.Package, server.URL
-	// A finding that names no server is still a named component: by its api, else its file.
-	if name == "" {
-		if name = meta.API; name == "" {
-			name = f.File
+	return server, verdict
+}
+
+// mcpExpressions are the *_expr fields of a finding: what the code passes as an expression.
+func mcpExpressions(meta AIDetails) []cdx.Property {
+	var out []cdx.Property
+	for _, k := range sortedKeys(meta.Extra) {
+		if v, ok := meta.Extra[k].(string); ok && v != "" && strings.HasSuffix(k, "_expr") {
+			out = append(out, cdx.Property{Name: aiPropPrefix + "mcp:" + k, Value: v})
 		}
-		server.Name = name
 	}
-	role, _ := meta.Extra["role"].(string)
-	ref, isNew := m.ref(name, pkg+url)
+	return out
+}
+
+// mcpIdentity is the base of a server's identity (its name, else where it is written) and its
+// launch data.
+func mcpIdentity(f AIUsageFinding, meta AIDetails) (base, data string) {
+	server, _ := mcpServerOf(meta)
+	if base = server.Name; base == "" {
+		base = f.File + ":" + strconv.Itoa(f.Line)
+	}
+	parts := []string{server.Package, server.URL}
+	if server.Package == "" && server.URL == "" {
+		parts = append(parts, server.Launcher)
+	}
+	for _, p := range mcpExpressions(meta) {
+		parts = append(parts, p.Name+"="+p.Value)
+	}
+	return base, strings.Join(parts, "\x00")
+}
+
+// note records a finding's identity before any is rendered.
+func (m *mcpServers) note(f AIUsageFinding, meta AIDetails) {
+	base, data := mcpIdentity(f, meta)
+	if m.variants[base] == nil {
+		m.variants[base] = map[string]bool{}
+	}
+	m.variants[base][data] = true
+}
+
+func (m *mcpServers) ref(f AIUsageFinding, meta AIDetails) string {
+	base, data := mcpIdentity(f, meta)
+	if len(m.variants[base]) < 2 {
+		return "mcp:" + base
+	}
+	sum := sha256.Sum256([]byte(data))
+	return "mcp:" + base + "@" + hex.EncodeToString(sum[:4])
+}
+
+// mcpDisplayName names a server with no package: its own name, else its URL's host, else the
+// api that makes it and where.
+func mcpDisplayName(f AIUsageFinding, meta AIDetails, server AIMCPServer) string {
+	if server.Name != "" {
+		return server.Name
+	}
+	if u, err := url.Parse(server.URL); err == nil && u.Host != "" {
+		return u.Host
+	}
+	at := f.File + ":" + strconv.Itoa(f.Line)
+	if meta.API == "" {
+		return at
+	}
+	return meta.API + " (" + at + ")"
+}
+
+// add renders one MCP server finding: a component when it runs locally, a service when remote,
+// and its advisories as vulnerabilities.
+func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx.Component, services map[string]*cdx.Service, vulns map[string]*cdx.Vulnerability) {
+	server, verdict := mcpServerOf(meta)
+	name, pkg := mcpDisplayName(f, meta, server), server.Package
+	ref := m.ref(f, meta)
 	line := f.Line
-	if server.Transport == "stdio" || url == "" {
+	if server.Transport == "stdio" || server.URL == "" {
 		c := comps[ref]
-		if isNew {
+		if c == nil {
 			c = &cdx.Component{BOMRef: ref, Type: cdx.ComponentTypeApplication, Name: name, Evidence: &cdx.Evidence{Occurrences: &[]cdx.EvidenceOccurrence{}}}
 			if p, err := packageurl.FromString(pkg); err == nil && pkg != "" {
 				c.Group, c.Name, c.Version, c.PackageURL = p.Namespace, p.Name, p.Version, pkg
 			}
-			c.Properties = mcpProperties(server, verdict, role)
+			c.Properties = mcpProperties(server, verdict, meta)
 			comps[ref] = c
 		}
 		*c.Evidence.Occurrences = append(*c.Evidence.Occurrences, cdx.EvidenceOccurrence{Location: f.File, Line: &line})
 	} else {
 		svc := services[ref]
-		if isNew {
-			svc = &cdx.Service{BOMRef: ref, Name: name, Endpoints: &[]string{url}, Properties: mcpProperties(server, verdict, role)}
+		if svc == nil {
+			svc = &cdx.Service{BOMRef: ref, Name: name, Endpoints: &[]string{server.URL}, Properties: mcpProperties(server, verdict, meta)}
 			services[ref] = svc
 		}
 		// A service has no evidence field; where it is declared travels as a property.
@@ -322,15 +389,20 @@ func raiseRating(v *cdx.Vulnerability, severity cdx.Severity) {
 	}
 }
 
-func mcpProperties(server AIMCPServer, verdict AIMCPVerdict, role string) *[]cdx.Property {
+// mcpProperties are the properties every MCP server carries, in one order: what it is, how it
+// is reached, its verdict, and what the code passes as an expression.
+func mcpProperties(server AIMCPServer, verdict AIMCPVerdict, meta AIDetails) *[]cdx.Property {
+	role, _ := meta.Extra["role"].(string)
 	props := []cdx.Property{{Name: aiPropPrefix + "type", Value: mcpCategory}}
 	for _, p := range []struct{ key, value string }{
 		{"mcp:name", server.Name},
+		{"mcp:api", meta.API},
 		{"mcp:transport", server.Transport},
 		{"mcp:role", role},
 		{"mcp:launcher", server.Launcher},
 		{"mcp:url", server.URL},
 		{"mcp:verdict", verdict.Status},
+		{"mcp:verdict_ids", strings.Join(verdict.IDs, ",")},
 	} {
 		if p.value != "" {
 			props = append(props, cdx.Property{Name: aiPropPrefix + p.key, Value: p.value})
@@ -342,5 +414,6 @@ func mcpProperties(server AIMCPServer, verdict AIMCPVerdict, role string) *[]cdx
 	if server.Placeholder {
 		props = append(props, cdx.Property{Name: aiPropPrefix + "mcp:placeholder", Value: "true"})
 	}
+	props = append(props, mcpExpressions(meta)...)
 	return &props
 }
