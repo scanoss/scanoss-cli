@@ -60,6 +60,8 @@ type Server struct {
 	Pinned bool
 	// URL is a remote server's endpoint, without credentials or query.
 	URL string
+	// Placeholder marks an endpoint on a reserved domain (.invalid, .test, ...), left out of URL.
+	Placeholder bool
 
 	pkg launch
 }
