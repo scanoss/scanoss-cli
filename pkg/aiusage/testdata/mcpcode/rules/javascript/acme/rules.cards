@@ -18,7 +18,7 @@ cards:
         ...
     - pattern: new Pool($CONFIG, ...)
   each: {in: [CONFIG.servers, CONFIG], key: NAME, value: S}
-  let: {COMMAND: S.command, ARGS: S.args, URL: S.url, TRANSPORT: S.transport}
+  let: {COMMAND: S.command, ARGS: S.args, URL: [S.url.0, S.url], TRANSPORT: S.transport}
 - rule: ai.test.acme-js-hosted
   javascript:
     patterns:

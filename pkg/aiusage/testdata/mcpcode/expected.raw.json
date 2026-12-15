@@ -443,6 +443,53 @@
     }
   },
   {
+    "rule_id": "ai.test.acme-launch",
+    "file": "app.py",
+    "line": 81,
+    "ai": {
+      "api": "acme_mcp.Launch",
+      "command": "npx",
+      "mcp": {
+        "launcher": "npx",
+        "name": "@acme/mcp-files",
+        "package": "pkg:npm/%40acme/mcp-files@1.2.3",
+        "pinned": true,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "role": "client",
+      "transport": "stdio",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.test.acme-launch",
+    "file": "app.py",
+    "line": 87,
+    "ai": {
+      "api": "acme_mcp.Launch",
+      "command": "npx",
+      "mcp": {
+        "launcher": "npx",
+        "name": "acme_mcp.Launch",
+        "pinned": false,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "role": "client",
+      "transport": "stdio",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
     "rule_id": "ai.test.acme-js-pool",
     "file": "app.ts",
     "line": 4,

@@ -31,13 +31,15 @@ import (
 
 // Fields of the ai block of a rule that reports an MCP server in code. A rule fills them from
 // the call, whatever its framework names them: name, command, args (a list), full_command (a
-// whole command line), package (what the rule's own command runs), url, transport and role.
+// whole command line), package (what the rule's own command runs), script (a server's source
+// file, run by its language's interpreter), url, transport and role.
 const (
 	fieldName        = "name"
 	fieldCommand     = "command"
 	fieldArgs        = "args"
 	fieldFullCommand = "full_command"
 	fieldPackage     = "package"
+	fieldScript      = "script"
 	fieldURL         = "url"
 	fieldTransport   = "transport"
 	fieldAPI         = "api"
@@ -61,6 +63,9 @@ func FromFields(file string, line int, f map[string]any) Server {
 	}
 	if pkg := text(f, fieldPackage); pkg != "" && len(args) == 0 {
 		args = []string{pkg}
+	}
+	if script := text(f, fieldScript); command == "" && script != "" {
+		command, args = scriptRunner(script), []string{script}
 	}
 	declared := transportOf(text(f, fieldTransport))
 	switch endpoint := safeURL(text(f, fieldURL)); {
@@ -136,6 +141,14 @@ func transportOf(declared string) string {
 	return t
 }
 
+// scriptRunner is the interpreter a client starts a server's source file with.
+func scriptRunner(script string) string {
+	if strings.HasSuffix(script, ".py") {
+		return "python"
+	}
+	return "node"
+}
+
 func ssePath(endpoint string) bool {
 	u, err := url.Parse(endpoint)
 	return err == nil && strings.HasSuffix(strings.TrimSuffix(u.Path, "/"), "/sse")
@@ -172,15 +185,17 @@ func text(f map[string]any, k string) string {
 	return strings.TrimSpace(s)
 }
 
-// stringsOf are the strings of a list; an element that is not one (an expression) is left out,
-// as a config's non-string arguments are.
+// stringsOf are the leading strings of a list: it stops at the first element that is not one
+// (an expression), since what follows it can no longer be placed.
 func stringsOf(v any) []string {
 	list, _ := v.([]any)
 	out := make([]string, 0, len(list))
 	for _, e := range list {
-		if s, ok := e.(string); ok {
-			out = append(out, s)
+		s, ok := e.(string)
+		if !ok {
+			break
 		}
+		out = append(out, s)
 	}
 	return out
 }

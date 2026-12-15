@@ -1,6 +1,52 @@
 {
   "components": [
     {
+      "bom-ref": "mcp:@acme/mcp-files",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 81,
+            "location": "app.py"
+          }
+        ]
+      },
+      "group": "@acme",
+      "name": "mcp-files",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:name",
+          "value": "@acme/mcp-files"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:role",
+          "value": "client"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "npx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/%40acme/mcp-files@1.2.3",
+      "type": "application",
+      "version": "1.2.3"
+    },
+    {
       "bom-ref": "mcp:acme-mcp-fetch",
       "evidence": {
         "occurrences": [
@@ -220,6 +266,10 @@
           },
           {
             "line": 73,
+            "location": "app.py"
+          },
+          {
+            "line": 87,
             "location": "app.py"
           }
         ]
