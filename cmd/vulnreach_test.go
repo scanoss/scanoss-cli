@@ -386,7 +386,8 @@ func TestVulnReachTimings(t *testing.T) {
 		t.Fatalf("empty cards exit: %v", err)
 	}
 	times := checkTiming(stderr)
-	if times["resolve_ms"]+times["analyze_ms"]+times["render_ms"] != 0 {
+	// Resolution runs before rule selection and may take a measurable time.
+	if times["analyze_ms"] != 0 || times["render_ms"] != 0 {
 		t.Fatal("unexpected work after a rules error")
 	}
 }
@@ -413,5 +414,29 @@ func TestVulnReachLoadsOnlyProjectLanguages(t *testing.T) {
 	}
 	if got != want {
 		t.Fatal("language selection changed the Python report")
+	}
+	// A decodable but invalid rule is reported only when its tree is loaded.
+	invalid := []byte("format: scanoss-cards/3\nrules:\n  vuln.X:\n    purl: pkg:pypi/x\ncards: []\n")
+	path := filepath.Join(other, "broken.cards")
+	if err := os.WriteFile(path, invalid, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, selected := range []bool{false, true} {
+		if selected {
+			if err := os.Rename(path, filepath.Join(dir, "python", "pypi", "broken.cards")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := vulnReach(t, "pyproject", "--format", "json", "--rules-dir", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report vulnreach.Report
+		if err := json.Unmarshal([]byte(out), &report); err != nil {
+			t.Fatal(err)
+		}
+		if (len(report.InvalidCards) > 0) != selected {
+			t.Fatalf("selected=%t, invalid_cards=%v", selected, report.InvalidCards)
+		}
 	}
 }

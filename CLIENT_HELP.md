@@ -965,10 +965,14 @@ download). stderr says which release the run used and how old the cached copy is
 (`Vulnerability cards: 26052 (vuln-cards v0.1.54, cached 38m ago; --no-cache downloads again)`),
 and the JSON report and the VEX document carry it (`vuln_rules_version`, `scanoss:vuln_rules_version`).
 
+The CLI resolves dependencies before fetching or reading rules. Manifest warnings can appear before
+a rules error (exit 3). If resolution fails, the CLI returns that error without checking the rules.
+
 The CLI downloads the same ruleset and decodes the language directories needed by the dependency
 inventory, including transitive dependencies and unresolved versions. It keeps C and C++ together,
 loose files and unknown directory layouts. An empty inventory, an unknown ecosystem or a selection
-without usable rules triggers a full load. The count on stderr is the number of loaded cards.
+without usable rules triggers a full load. The count on stderr and the JSON field `invalid_cards` cover only
+the cards loaded for this run. A skipped language can contain invalid cards without appearing in the report.
 
 Two modes:
 
