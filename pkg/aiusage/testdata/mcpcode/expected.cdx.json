@@ -662,17 +662,16 @@
       "type": "application"
     },
     {
-      "bom-ref": "mcp:math@1453c6ef",
+      "bom-ref": "mcp:math",
       "evidence": {
         "occurrences": [
           {
-            "line": 11,
-            "location": "tools/smoke.py"
+            "line": 8,
+            "location": "app.py"
           }
         ]
       },
-      "group": "@acme",
-      "name": "mcp-math",
+      "name": "math",
       "properties": [
         {
           "name": "scanoss:ai:type",
@@ -696,23 +695,17 @@
         },
         {
           "name": "scanoss:ai:mcp:launcher",
-          "value": "npx"
+          "value": "python"
         },
         {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
-        },
-        {
-          "name": "scanoss:ai:mcp:pinned",
-          "value": "true"
         }
       ],
-      "purl": "pkg:npm/%40acme/mcp-math@3.1.0",
-      "type": "application",
-      "version": "3.1.0"
+      "type": "application"
     },
     {
-      "bom-ref": "mcp:math@808bc7ad",
+      "bom-ref": "mcp:math-2",
       "evidence": {
         "occurrences": [
           {
@@ -766,16 +759,17 @@
       "version": "2.0.0"
     },
     {
-      "bom-ref": "mcp:math@dd153a68",
+      "bom-ref": "mcp:math-3",
       "evidence": {
         "occurrences": [
           {
-            "line": 8,
-            "location": "app.py"
+            "line": 11,
+            "location": "tools/smoke.py"
           }
         ]
       },
-      "name": "math",
+      "group": "@acme",
+      "name": "mcp-math",
       "properties": [
         {
           "name": "scanoss:ai:type",
@@ -799,14 +793,20 @@
         },
         {
           "name": "scanoss:ai:mcp:launcher",
-          "value": "python"
+          "value": "npx"
         },
         {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "true"
         }
       ],
-      "type": "application"
+      "purl": "pkg:npm/%40acme/mcp-math@3.1.0",
+      "type": "application",
+      "version": "3.1.0"
     },
     {
       "bom-ref": "mcp:tools/smoke.py:6",
@@ -873,10 +873,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://mcp.acme.dev/sse"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -910,10 +906,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://mcp.acme.dev/mcp"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -945,10 +937,6 @@
         {
           "name": "scanoss:ai:mcp:role",
           "value": "client"
-        },
-        {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://docs.example.com/mcp"
         },
         {
           "name": "scanoss:ai:mcp:placeholder",
@@ -988,10 +976,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://a.acme.dev/mcp"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -1027,10 +1011,6 @@
         {
           "name": "scanoss:ai:mcp:role",
           "value": "client"
-        },
-        {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://mcp.acme.dev/wiki"
         },
         {
           "name": "scanoss:ai:mcp:verdict",
@@ -1070,10 +1050,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://mcp.acme.dev/sse"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -1109,10 +1085,6 @@
         {
           "name": "scanoss:ai:mcp:role",
           "value": "client"
-        },
-        {
-          "name": "scanoss:ai:mcp:url",
-          "value": "http://tether.invalid/"
         },
         {
           "name": "scanoss:ai:mcp:placeholder",
@@ -1152,10 +1124,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://c.acme.dev/mcp"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -1191,10 +1159,6 @@
         {
           "name": "scanoss:ai:mcp:role",
           "value": "client"
-        },
-        {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://mcp.acme.dev/mcp"
         },
         {
           "name": "scanoss:ai:mcp:verdict",
@@ -1234,10 +1198,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://files.acme.dev/mcp"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -1275,10 +1235,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://b.acme.dev/mcp"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -1289,7 +1245,7 @@
       ]
     },
     {
-      "bom-ref": "mcp:weather@53dc4995",
+      "bom-ref": "mcp:weather",
       "endpoints": [
         "http://localhost:8000/mcp"
       ],
@@ -1316,10 +1272,6 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url",
-          "value": "http://localhost:8000/mcp"
-        },
-        {
           "name": "scanoss:ai:mcp:verdict",
           "value": "unknown"
         },
@@ -1330,7 +1282,7 @@
       ]
     },
     {
-      "bom-ref": "mcp:weather@59611ce0",
+      "bom-ref": "mcp:weather-2",
       "endpoints": [
         "https://weather.example/mcp"
       ],
@@ -1355,10 +1307,6 @@
         {
           "name": "scanoss:ai:mcp:role",
           "value": "client"
-        },
-        {
-          "name": "scanoss:ai:mcp:url",
-          "value": "https://weather.example/mcp"
         },
         {
           "name": "scanoss:ai:mcp:placeholder",

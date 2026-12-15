@@ -48,7 +48,7 @@ type goldenFinding struct {
 //
 // The identity rule (pkg/sbom/aibom.go, mcpServers) has a case each: unnamed servers in two files
 // stay two components with their own launcher (app.py:32, tools/smoke.py:6); one name with
-// different launch data takes hashed refs (math, weather); one name with the same data is one
+// different launch data takes numbered refs (math, weather); one name with the same data is one
 // component with both occurrences (remote); an expression-only server says what the code passes
 // (app.py:36); every spelling of streamable HTTP is http (tools/smoke.py:17-19); a verdict
 // with ids carries them (app.py:18).
