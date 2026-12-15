@@ -375,3 +375,27 @@ func TestNPMCopiesNeedUnambiguousLock(t *testing.T) {
 		}
 	}
 }
+
+func TestCardLanguages(t *testing.T) {
+	var c Closure
+	if got := c.CardLanguages(); got != nil {
+		t.Fatalf("empty inventory: %v", got)
+	}
+	for _, p := range []string{"npm/a", "npm/b", "golang/x", "pypi/foo", "maven/org/lib", "cargo/a", "gem/x", "github/org/copy", "github/org/other"} {
+		c.Dependencies = append(c.Dependencies, appreach.Dependency{Purl: "pkg:" + p})
+	}
+	c.Skipped = []Skipped{{Purl: "pkg:nuget/Unpinned"}}
+	want := []string{"javascript", "go", "python", "java", "rust", "ruby", "c", "cpp", "csharp"}
+	if got := c.CardLanguages(); !slices.Equal(got, want) {
+		t.Fatalf("languages: %v, want %v", got, want)
+	}
+	c.Skipped = append(c.Skipped, Skipped{Purl: "pkg:future/new"})
+	if got := c.CardLanguages(); got != nil {
+		t.Fatalf("unknown skipped ecosystem: %v", got)
+	}
+	c.Skipped = nil
+	c.Dependencies = append(c.Dependencies, appreach.Dependency{Purl: "pkg:future/new"})
+	if got := c.CardLanguages(); got != nil {
+		t.Fatalf("unknown ecosystem: %v", got)
+	}
+}

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `vulnerabilities reach` skips unrelated language directories before decoding rules.
+
+## [0.31.2] - 2026-12-15
+
+### Changed
+
 - `vulnerabilities reach` loads rules faster with reach v0.80.2 by skipping
   unnecessary YAML type checks for text and dotted package versions.
 
