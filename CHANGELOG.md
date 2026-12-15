@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scanoss.ItemResolved(status, info_code)` and
   `scanoss.ItemAlternative(status, info_code, info_message)`; `scanoss.AlternativeFrom` keeps
   reading `info_message` alone.
+- SDK users should switch from `scanoss.AlternativeFrom(info_code, info_message)` to
+  `scanoss.ItemAlternative(status, info_code, info_message)`: `AlternativeFrom` reads only the
+  legacy fields and finds no source fallback once the API stops sending them.
 
 ### Removed
 

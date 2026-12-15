@@ -61,6 +61,11 @@ const (
 // another purl's data, and which. It is true only for info_code WARNING with one of the API's
 // source-fallback messages, and only when the purl in it parses. Anything else, including a
 // reworded message, is false: the purl is never guessed.
+//
+// It reads only the legacy info_code and info_message, never the per-item status, and returns
+// false for every entry once the server stops sending those fields (scanoss.api#409). Use
+// ItemAlternative, which reads the status and falls back to AlternativeFrom for servers that send
+// none.
 func AlternativeFrom(code *scanossapi.InfoCode, msg *string) (Alternative, bool) {
 	if code == nil || msg == nil || *code != scanossapi.InfoCodeWARNING {
 		return Alternative{}, false
