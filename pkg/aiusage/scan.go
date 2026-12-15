@@ -255,7 +255,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, []co
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	graph, err := buildGraph(root, ecosystem, opts.IncludeTests, assets.ReadsFlowTrees(), assets.ReadsValueBindings())
+	graph, err := buildGraph(root, ecosystem, opts.IncludeTests, assets.ReadsFlowTrees(), os.Getenv("PROTO_ARGUMENT_LITERALS") != "off") // prototype switch, not for a release
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -338,10 +338,10 @@ func warnSkipped(cards string, skipped []cardmatch.SkippedCard) {
 }
 
 // buildGraph parses root; flows also records the value flow trees, which only flow cards read,
-// and values the literals names hold, which only cards that read values as data use.
+// and values the literal of each call argument, which cards read values as data from.
 func buildGraph(root, ecosystem string, includeTests, flows, values bool) (*callgraph.CallGraph, error) {
 	aicontracts.Install()
-	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests), callgraph.WithFlowReturns(flows), callgraph.WithValueBindings(values))
+	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests), callgraph.WithFlowReturns(flows), callgraph.WithArgumentLiterals(values))
 	builder := callgraph.NewBuilderForEcosystem(ecosystem, parser)
 	patterns := skip.DefaultPatterns()
 	if !includeTests {
