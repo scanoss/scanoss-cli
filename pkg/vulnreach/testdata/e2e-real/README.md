@@ -56,6 +56,8 @@ The ordinary stderr diagnostics remain separate and may name local files.
 
 ## Check saved online reports without contacting the server
 
+For fresh server evidence, follow the [UAT collection procedure](UAT.md).
+
 Use the sorted 33-row `results.tsv` from the source workflow artifact (not a CMS run).
 If using successful local source-only output, sort it with `LC_ALL=C sort` first.
 For each non-C project, save the JSON from an independently authorized
