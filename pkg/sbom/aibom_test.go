@@ -117,13 +117,12 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 			apps[c.BOMRef] = c
 		}
 	}
-	// Two servers named mailer run different packages: each ref carries a hash of what it runs,
-	// whatever the order of the findings.
-	mailer, charts := apps["mcp:mailer@98b4a0be"], apps["mcp:charts"]
+	// Two servers named mailer run different packages: the second one takes a numbered ref.
+	mailer, charts := apps["mcp:mailer"], apps["mcp:charts"]
 	if len(apps) != 3 || mailer.Name != "acme-mcp-mailer" || mailer.Version != "1.0.16" || mailer.PackageURL != "pkg:npm/acme-mcp-mailer@1.0.16" || len(*mailer.Evidence.Occurrences) != 2 {
 		t.Fatalf("mcp components = %+v", apps)
 	}
-	if charts.Group != "@acme" || charts.Name != "mcp-charts" || charts.PackageURL != "pkg:npm/%40acme/mcp-charts" || apps["mcp:mailer@11394f34"].Version != "2.0.0" {
+	if charts.Group != "@acme" || charts.Name != "mcp-charts" || charts.PackageURL != "pkg:npm/%40acme/mcp-charts" || apps["mcp:mailer-2"].Version != "2.0.0" {
 		t.Fatalf("mcp components = %+v", apps)
 	}
 	props := map[string]string{}
@@ -146,10 +145,10 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 	if unpinned.Source == nil || unpinned.Source.Name != "SCANOSS" || unpinned.Source.URL != "" || (*unpinned.Ratings)[0].Severity != cdx.SeverityLow || (*unpinned.Affects)[0].Ref != "mcp:charts" {
 		t.Fatalf("unpinned vulnerability = %+v", unpinned)
 	}
-	if len(vulns) != 3 || mal.Source.URL != "https://osv.dev/vulnerability/MAL-2025-0001" || (*mal.Ratings)[0].Severity != cdx.SeverityCritical || (*mal.CWEs)[0] != 506 || len(*mal.Affects) != 1 || (*mal.Affects)[0].Ref != "mcp:mailer@98b4a0be" {
+	if len(vulns) != 3 || mal.Source.URL != "https://osv.dev/vulnerability/MAL-2025-0001" || (*mal.Ratings)[0].Severity != cdx.SeverityCritical || (*mal.CWEs)[0] != 506 || len(*mal.Affects) != 1 || (*mal.Affects)[0].Ref != "mcp:mailer" {
 		t.Fatalf("malicious vulnerability = %+v", mal)
 	}
-	if (*ghsa.Ratings)[0].Severity != cdx.SeverityHigh || (*ghsa.CWEs)[0] != 1395 || (*ghsa.Affects)[0].Ref != "mcp:mailer@11394f34" {
+	if (*ghsa.Ratings)[0].Severity != cdx.SeverityHigh || (*ghsa.CWEs)[0] != 1395 || (*ghsa.Affects)[0].Ref != "mcp:mailer-2" {
 		t.Fatalf("vulnerable vulnerability = %+v", ghsa)
 	}
 }

@@ -24,8 +24,6 @@
 package sbom
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"net/url"
 	"sort"
 	"strconv"
@@ -50,12 +48,7 @@ func appendAIUsage(bom *cdx.BOM, u *AIUsage, projectRef string) {
 	services := map[string]*cdx.Service{}
 	models := map[string]*cdx.Component{}
 	vulns := map[string]*cdx.Vulnerability{}
-	servers := mcpServers{variants: map[string]map[string]bool{}}
-	for _, f := range u.Findings {
-		if f.Category == mcpCategory {
-			servers.note(f, f.Metadata.AI)
-		}
-	}
+	servers := mcpServers{refs: map[string]string{}, used: map[string]bool{}}
 	for _, f := range u.Findings {
 		meta := f.Metadata.AI
 		if f.Category == mcpCategory {
@@ -220,9 +213,8 @@ const mcpCategory = "mcp_server"
 //     component, which keeps every occurrence.
 //   - A server with no name is identified by where it is written, file:line, and is never
 //     merged with another one.
-//   - The bom-ref is mcp:<name> or mcp:<file>:<line>. When servers of one name differ in launch
-//     data, each takes mcp:<name>@<hash of its launch data>, so a ref never depends on the order
-//     of the findings.
+//   - The bom-ref is mcp:<name> or mcp:<file>:<line>. A server of the same name with other
+//     launch data takes a numbered one, mcp:<name>-2, in the order of the findings.
 //   - The component's name is its package's when it has one (as its purl says), else the
 //     server's name, else the URL's host, else "<api> (<file>:<line>)". The server's own name
 //     is always the scanoss:ai:mcp:name property, and only that.
@@ -231,7 +223,8 @@ const mcpCategory = "mcp_server"
 // remote one is a service, which has no evidence field, so its occurrences are
 // scanoss:ai:location properties. Both carry the same scanoss:ai:mcp:* properties.
 type mcpServers struct {
-	variants map[string]map[string]bool // identity base -> the launch data seen with it
+	refs map[string]string // identity base + launch data -> bom-ref
+	used map[string]bool
 }
 
 // mcpServerOf reads the server and verdict of an MCP finding.
@@ -274,22 +267,19 @@ func mcpIdentity(f AIUsageFinding, meta AIDetails) (base, data string) {
 	return base, strings.Join(parts, "\x00")
 }
 
-// note records a finding's identity before any is rendered.
-func (m *mcpServers) note(f AIUsageFinding, meta AIDetails) {
-	base, data := mcpIdentity(f, meta)
-	if m.variants[base] == nil {
-		m.variants[base] = map[string]bool{}
-	}
-	m.variants[base][data] = true
-}
-
 func (m *mcpServers) ref(f AIUsageFinding, meta AIDetails) string {
 	base, data := mcpIdentity(f, meta)
-	if len(m.variants[base]) < 2 {
-		return "mcp:" + base
+	key := base + "\x00" + data
+	if ref, ok := m.refs[key]; ok {
+		return ref
 	}
-	sum := sha256.Sum256([]byte(data))
-	return "mcp:" + base + "@" + hex.EncodeToString(sum[:4])
+	ref := "mcp:" + base
+	for n := 2; m.used[ref]; n++ {
+		ref = "mcp:" + base + "-" + strconv.Itoa(n)
+	}
+	m.used[ref] = true
+	m.refs[key] = ref
+	return ref
 }
 
 // mcpDisplayName names a server with no package: its own name, else its URL's host, else the
@@ -329,7 +319,10 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 	} else {
 		svc := services[ref]
 		if svc == nil {
-			svc = &cdx.Service{BOMRef: ref, Name: name, Endpoints: &[]string{server.URL}, Properties: mcpProperties(server, verdict, meta)}
+			// The URL is the service's endpoint, not a property too.
+			endpoint := server.URL
+			server.URL = ""
+			svc = &cdx.Service{BOMRef: ref, Name: name, Endpoints: &[]string{endpoint}, Properties: mcpProperties(server, verdict, meta)}
 			services[ref] = svc
 		}
 		// A service has no evidence field; where it is declared travels as a property.
