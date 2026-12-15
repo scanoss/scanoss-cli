@@ -43,10 +43,6 @@ type Alternative struct {
 	Version string
 }
 
-// infoCodeAlternativePurl is the dedicated code the API may adopt for a source fallback, with an
-// info_message that is exactly "purl@version". Forward-compatible: no API release sends it yet.
-const infoCodeAlternativePurl scanossapi.InfoCode = "ALTERNATIVE_PURL"
-
 // The source-fallback messages the API sends with info_code WARNING (scanoss.api
 // pkg/common/status.go and pkg/remediation/service.go). Other WARNINGs, such as a different
 // version of the same component or a generic attribution file, are not alternatives.
@@ -63,41 +59,30 @@ const (
 
 // AlternativeFrom reports whether an entry's info_code and info_message say the API answered with
 // another purl's data, and which. It is true only for info_code WARNING with one of the API's
-// source-fallback messages (or the forward-compatible ALTERNATIVE_PURL with "purl@version"), and
-// only when the purl in it parses. Anything else, including a reworded message, is false: the
-// purl is never guessed.
+// source-fallback messages, and only when the purl in it parses. Anything else, including a
+// reworded message, is false: the purl is never guessed.
 func AlternativeFrom(code *scanossapi.InfoCode, msg *string) (Alternative, bool) {
-	if code == nil || msg == nil {
+	if code == nil || msg == nil || *code != scanossapi.InfoCodeWARNING {
 		return Alternative{}, false
 	}
 	m := *msg
-	switch *code {
-	case scanossapi.InfoCodeWARNING:
-		if rest, ok := strings.CutPrefix(m, publishedFromPrefix); ok {
-			if p, ok := strings.CutSuffix(rest, publishedFromSuffix); ok {
-				return alternative(p, "")
-			}
-			return Alternative{}, false
-		}
-		if rest, ok := strings.CutPrefix(m, sourcePurlPrefix); ok {
-			if i := strings.LastIndex(rest, sourceVersionPart); i >= 0 {
-				v := rest[i+len(sourceVersionPart):]
-				if !isToken(v) {
-					return Alternative{}, false
-				}
-				return alternative(rest[:i], v)
-			}
-			if p, ok := strings.CutSuffix(rest, sourcePurlSuffix); ok {
-				return alternative(p, "")
-			}
+	if rest, ok := strings.CutPrefix(m, publishedFromPrefix); ok {
+		if p, ok := strings.CutSuffix(rest, publishedFromSuffix); ok {
+			return alternative(p, "")
 		}
 		return Alternative{}, false
-	case infoCodeAlternativePurl:
-		a, ok := alternative(m, "")
-		if !ok || a.Version == "" {
-			return Alternative{}, false
+	}
+	if rest, ok := strings.CutPrefix(m, sourcePurlPrefix); ok {
+		if i := strings.LastIndex(rest, sourceVersionPart); i >= 0 {
+			v := rest[i+len(sourceVersionPart):]
+			if !isToken(v) {
+				return Alternative{}, false
+			}
+			return alternative(rest[:i], v)
 		}
-		return a, true
+		if p, ok := strings.CutSuffix(rest, sourcePurlSuffix); ok {
+			return alternative(p, "")
+		}
 	}
 	return Alternative{}, false
 }
