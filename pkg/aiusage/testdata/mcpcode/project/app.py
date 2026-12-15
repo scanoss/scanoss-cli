@@ -85,3 +85,7 @@ def stale():
     args = ["-y", "acme-old@1.0.0"]
     args.append("--debug")
     return acme_mcp.Launch(command="npx", args=args)
+
+
+def named(label):
+    return acme_mcp.Launch(name=label, command="uvx", args=["acme-mcp-notes"])

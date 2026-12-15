@@ -4,7 +4,7 @@ rules:
   ai.test.acme-launch:
     severity: "INFO"
     message: "The code launches an MCP server"
-    ai: {type: mcp_server, api: acme_mcp.Launch, role: client, transport: stdio, name: $NAME, command: $COMMAND, command_expr: $COMMAND.expr, args: $ARGS, args_expr: $ARGS.expr, risk: info, tier: open}
+    ai: {type: mcp_server, api: acme_mcp.Launch, role: client, transport: stdio, name: $NAME, name_expr: $NAME.expr, command: $COMMAND, command_expr: $COMMAND.expr, args: $ARGS, args_expr: $ARGS.expr, risk: info, tier: open}
   ai.test.acme-pool:
     severity: "INFO"
     message: "The code connects to the MCP servers of a config"
