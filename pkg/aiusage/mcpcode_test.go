@@ -49,8 +49,8 @@ type goldenFinding struct {
 // The identity rule (pkg/sbom/aibom.go, mcpServers) has a case each: unnamed servers in two files
 // stay two components with their own launcher (app.py:32, tools/smoke.py:6); one name with
 // different launch data takes numbered refs (math, weather); one name with the same data is one
-// component with both occurrences (remote); an expression-only server says what the code passes
-// (app.py:36); every spelling of streamable HTTP is http (tools/smoke.py:17-19); a verdict
+// component with both occurrences and both apis (remote); an expression-only server says what the
+// code passes (app.py:36); every spelling of streamable HTTP is http (tools/smoke.py:17-19); a verdict
 // with ids carries them (app.py:18); a name that is no literal is kept as text and the server stays
 // unnamed (app.py:91). Configs follow the same rule: a verdict's ids (.mcp.json mailer), one name
 // with another package or launcher (notes, local) and one name with the same data (fetch).

@@ -315,6 +315,7 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 			c.Properties = mcpProperties(server, verdict, meta)
 			comps[ref] = c
 		}
+		addMCPAPI(c.Properties, meta.API)
 		*c.Evidence.Occurrences = append(*c.Evidence.Occurrences, cdx.EvidenceOccurrence{Location: f.File, Line: &line})
 	} else {
 		svc := services[ref]
@@ -325,6 +326,7 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 			svc = &cdx.Service{BOMRef: ref, Name: name, Endpoints: &[]string{endpoint}, Properties: mcpProperties(server, verdict, meta)}
 			services[ref] = svc
 		}
+		addMCPAPI(svc.Properties, meta.API)
 		// A service has no evidence field; where it is declared travels as a property.
 		*svc.Properties = append(*svc.Properties, cdx.Property{Name: aiPropPrefix + "location", Value: f.File + ":" + strconv.Itoa(f.Line)})
 	}
@@ -365,6 +367,25 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 		raiseRating(v, mapSeverity(risk))
 		addAffects(v, ref)
 	}
+}
+
+// addMCPAPI records each distinct api a merged server is made by, one mcp:api property per api,
+// as locations are one property each.
+func addMCPAPI(props *[]cdx.Property, api string) {
+	if api == "" {
+		return
+	}
+	// Where mcpProperties puts it: after the last api, else after the type and the name.
+	name, at := aiPropPrefix+"mcp:api", 0
+	for i, p := range *props {
+		switch {
+		case p.Name == name && p.Value == api:
+			return
+		case p.Name == name || p.Name == aiPropPrefix+"mcp:name":
+			at = i
+		}
+	}
+	*props = append((*props)[:at+1], append([]cdx.Property{{Name: name, Value: api}}, (*props)[at+1:]...)...)
 }
 
 // severityRank orders CycloneDX severities from the least to the most severe.
