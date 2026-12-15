@@ -95,6 +95,8 @@ github.com/scanoss/reach v0.81.1-0.20261215122642-8beca9908608 h1:NYi7l5lKxaJ99/
 github.com/scanoss/reach v0.81.1-0.20261215122642-8beca9908608/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
 github.com/scanoss/reach v0.81.1-0.20261215124324-368fe1568fe2 h1://408Yyu2XGioECda+GVIvlzBQZB3wxnAVh9emxFwj4=
 github.com/scanoss/reach v0.81.1-0.20261215124324-368fe1568fe2/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
+github.com/scanoss/reach v0.81.1-0.20261215125027-9b70b0ce77a6 h1:JmBxj3vTE5Cw+km2MAId9CJB7BFR22nwXNR8nKawCfY=
+github.com/scanoss/reach v0.81.1-0.20261215125027-9b70b0ce77a6/go.mod h1:VrTe6ROgq1rOQtY6j1/WQYSp5gUthf/3M1+epIXpFfA=
 github.com/scanoss/scanoss.api-sdk v0.73.6 h1:A34U2KDc5dItJwq/2vSRrY6InrQqYpAZQFesIAm9f1U=
 github.com/scanoss/scanoss.api-sdk v0.73.6/go.mod h1:+NvJCBBPVCd1gMgMfNYEigYG0uxr/GKosF+uaxzLtR4=
 github.com/scanoss/snippets-classifier v0.2.0 h1:GU0dMPWZ7ilGOYBCKsTlNPP3T7DVc0eq9Qf9cFUbvxo=
