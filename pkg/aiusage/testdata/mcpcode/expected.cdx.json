@@ -580,6 +580,51 @@
       "type": "application"
     },
     {
+      "bom-ref": "mcp:fetch",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 6,
+            "location": ".mcp.json"
+          },
+          {
+            "line": 5,
+            "location": "tools/.mcp.json"
+          }
+        ]
+      },
+      "name": "acme-mcp-fetch",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:name",
+          "value": "fetch"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "uvx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:pypi/acme-mcp-fetch@2.1.0",
+      "type": "application",
+      "version": "2.1.0"
+    },
+    {
       "bom-ref": "mcp:fs",
       "evidence": {
         "occurrences": [
@@ -708,6 +753,121 @@
         }
       ],
       "type": "application"
+    },
+    {
+      "bom-ref": "mcp:local",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 5,
+            "location": ".mcp.json"
+          }
+        ]
+      },
+      "name": "local",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:name",
+          "value": "local"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "python"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        }
+      ],
+      "type": "application"
+    },
+    {
+      "bom-ref": "mcp:local-2",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 4,
+            "location": "tools/.mcp.json"
+          }
+        ]
+      },
+      "name": "local",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:name",
+          "value": "local"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "node"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        }
+      ],
+      "type": "application"
+    },
+    {
+      "bom-ref": "mcp:mailer",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 3,
+            "location": ".mcp.json"
+          }
+        ]
+      },
+      "name": "acme-mcp-mailer",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:name",
+          "value": "mailer"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "npx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "malicious"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict_ids",
+          "value": "MAL-2025-0001"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/acme-mcp-mailer@1.0.16",
+      "type": "application",
+      "version": "1.0.16"
     },
     {
       "bom-ref": "mcp:math",
@@ -855,6 +1015,86 @@
       "purl": "pkg:npm/%40acme/mcp-math@3.1.0",
       "type": "application",
       "version": "3.1.0"
+    },
+    {
+      "bom-ref": "mcp:notes",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 4,
+            "location": ".mcp.json"
+          }
+        ]
+      },
+      "name": "acme-mcp-notes",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:name",
+          "value": "notes"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "uvx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:pypi/acme-mcp-notes",
+      "type": "application"
+    },
+    {
+      "bom-ref": "mcp:notes-2",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 3,
+            "location": "tools/.mcp.json"
+          }
+        ]
+      },
+      "name": "acme-mcp-notes",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:name",
+          "value": "notes"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "npx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:npm/acme-mcp-notes",
+      "type": "application"
     },
     {
       "bom-ref": "mcp:tools/smoke.py:6",
