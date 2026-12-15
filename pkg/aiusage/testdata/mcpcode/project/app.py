@@ -71,3 +71,17 @@ def serve():
 
 def nothing():
     return acme_mcp.Launch()
+
+
+def empty():
+    return acme_mcp.Pool({})
+
+
+def partial(root):
+    return acme_mcp.Launch(command="npx", args=["-y", "@acme/mcp-files@1.2.3", root, "--write"])
+
+
+def stale():
+    args = ["-y", "acme-old@1.0.0"]
+    args.append("--debug")
+    return acme_mcp.Launch(command="npx", args=args)
