@@ -415,6 +415,7 @@
       },
       "risk": "info",
       "role": "client",
+      "transport": "sse",
       "type": "mcp_server",
       "url": "https://mcp.acme.dev/sse",
       "verdict": {
@@ -436,6 +437,7 @@
       },
       "risk": "info",
       "role": "client",
+      "transport": "http",
       "type": "mcp_server",
       "url": "https://mcp.acme.dev/mcp",
       "verdict": {
@@ -458,6 +460,7 @@
       },
       "risk": "info",
       "role": "client",
+      "transport": "http",
       "type": "mcp_server",
       "url": "https://docs.example.com/mcp"
     }
@@ -609,6 +612,7 @@
       "owasp": "LLM03",
       "risk": "high",
       "role": "client",
+      "transport": "stdio",
       "type": "mcp_server",
       "verdict": {
         "ids": [
@@ -657,6 +661,7 @@
       "name": "git",
       "risk": "info",
       "role": "client",
+      "transport": "stdio",
       "type": "mcp_server",
       "verdict": {
         "source": "vulnerabilities-api",
@@ -679,6 +684,7 @@
       "name": "remote",
       "risk": "info",
       "role": "client",
+      "transport": "http",
       "type": "mcp_server",
       "url": "https://mcp.acme.dev/mcp",
       "verdict": {
@@ -824,6 +830,7 @@
       "name": "math",
       "risk": "info",
       "role": "client",
+      "transport": "stdio",
       "type": "mcp_server",
       "verdict": {
         "source": "vulnerabilities-api",
@@ -916,6 +923,7 @@
       },
       "risk": "info",
       "role": "client",
+      "transport": "http",
       "type": "mcp_server",
       "url": "https://files.acme.dev/mcp",
       "verdict": {
