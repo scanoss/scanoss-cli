@@ -43,8 +43,9 @@ var (
 //
 // Remediation Intelligence answers for exact versions only: a component needs a version in its
 // PURL (pkg:npm/left-pad@1.3.0) or an exact Requirement. A range comes back VERSION_NOT_FOUND.
-// A repository purl it has no assessment for is answered with the package published from it,
-// info_code WARNING: see AlternativeFrom.
+// A repository purl it has no assessment for is answered with the package published from it: a
+// status OK with a SOURCE_FALLBACK detail, and info_code WARNING for older clients. See
+// ItemAlternative.
 //
 // It calls the Client's APIURL with its APIKey. To ask a different endpoint or with a different
 // key than the rest of the run, build a second Client for it with scanoss.New and use its
@@ -122,14 +123,13 @@ func unansweredIn(failed []ChunkError) int {
 }
 
 // remediationStatus is the batch status the API gives one request, over every chunk, counted the
-// way the API counts it (scanoss.api common.IsSuccessfulInfoCode): an entry is resolved when it has
-// no info_code, or one that still carries an answer: WARNING (a source fallback, see
-// AlternativeFrom) or REQUIREMENT_NOT_MET. unanswered components (in chunks that failed) count
-// as unresolved.
+// way the API counts it: an entry is resolved when ItemResolved says so, by its status code, or by
+// its info_code when it has no status. unanswered components (in chunks that failed) count as
+// unresolved.
 func remediationStatus(comps []scanossapi.ComponentRemediationInfo, unanswered int) scanossapi.BatchStatus {
 	hits := 0
 	for _, c := range comps {
-		if remediationResolved(c) {
+		if ItemResolved(c.Status, c.InfoCode) {
 			hits++
 		}
 	}
@@ -145,18 +145,6 @@ func remediationStatus(comps []scanossapi.ComponentRemediationInfo, unanswered i
 		st.Status = scanossapi.BatchStatusStatusPARTIALSUCCESS
 	}
 	return st
-}
-
-// remediationResolved reports whether the API counts an entry as resolved.
-func remediationResolved(c scanossapi.ComponentRemediationInfo) bool {
-	if c.InfoCode == nil {
-		return true
-	}
-	switch *c.InfoCode {
-	case "", scanossapi.InfoCodeWARNING, scanossapi.InfoCodeREQUIREMENTNOTMET:
-		return true
-	}
-	return false
 }
 
 // oldestDataAsOf keeps the oldest of each date. A nil side is a chunk with no hits, which says
