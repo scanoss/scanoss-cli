@@ -130,6 +130,8 @@ type AIMCPServer struct {
 	Pinned    bool   `json:"pinned"`
 	Transport string `json:"transport"`
 	URL       string `json:"url,omitempty"`
+	// Placeholder marks an endpoint on a reserved domain, left out of URL.
+	Placeholder bool `json:"placeholder,omitempty"`
 }
 
 // AIMCPVerdict is the vulnerabilities API's verdict on the package an MCP server launches.
