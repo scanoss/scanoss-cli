@@ -1441,6 +1441,10 @@
           "value": "acme_mcp.Pool"
         },
         {
+          "name": "scanoss:ai:mcp:api",
+          "value": "acme-mcp.Pool"
+        },
+        {
           "name": "scanoss:ai:mcp:transport",
           "value": "http"
         },
