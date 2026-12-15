@@ -96,9 +96,15 @@ func setServers(c Code, set map[string]any) []Server {
 		if !ok || !isSpec(spec) {
 			continue
 		}
-		if s, ok := specServer(c, name, spec); ok {
-			out = append(out, s)
+		s, ok := specServer(c, name, spec)
+		if !ok {
+			// Its command or URL is an expression: the server is still one of the set, by name.
+			s = Server{Name: name, File: c.File, Line: c.Line}
+			if t, _ := spec["transport"].(string); t != "" {
+				s.Transport = t
+			}
 		}
+		out = append(out, s)
 	}
 	return out
 }
