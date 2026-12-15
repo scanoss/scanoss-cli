@@ -153,6 +153,41 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 	}
 }
 
+// Unnamed servers never merge, even with the same launch data; a named server's expressions are
+// part of its launch data.
+func TestCycloneDXMCPIdentityOfUnnamedAndExpressionServers(t *testing.T) {
+	fetch := AIMCPServer{Transport: "stdio", Launcher: "uvx", Package: "pkg:pypi/acme-mcp-fetch@2.1.0", Pinned: true}
+	named := fetch
+	named.Name = "fetch"
+	withExpr := func(f AIUsageFinding, expr string) AIUsageFinding {
+		f.Metadata.AI.Extra = map[string]any{"args_expr": expr}
+		return f
+	}
+	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
+		mcpFinding("a.py", 1, fetch, "unknown", "info"),
+		mcpFinding("b.py", 2, fetch, "unknown", "info"),
+		withExpr(mcpFinding("a.py", 3, named, "unknown", "info"), "ARGS"),
+		withExpr(mcpFinding("b.py", 4, named, "unknown", "info"), "OTHER"),
+	}}
+	out, err := Generate(Inventory{}, FormatCycloneDX, WithProjectName("proj"), WithAIUsage(usage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom cdx.BOM
+	if err := json.Unmarshal([]byte(out), &bom); err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, c := range *bom.Components {
+		if strings.HasPrefix(c.BOMRef, "mcp:") {
+			refs = append(refs, c.BOMRef)
+		}
+	}
+	if want := []string{"mcp:a.py:1", "mcp:b.py:2", "mcp:fetch", "mcp:fetch-2"}; !reflect.DeepEqual(refs, want) {
+		t.Fatalf("mcp refs = %v, want %v", refs, want)
+	}
+}
+
 // An advisory several MCP servers share is rated at the highest risk among them, whichever comes first.
 func TestCycloneDXRatesASharedAdvisoryByItsHighestRisk(t *testing.T) {
 	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
