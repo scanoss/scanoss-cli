@@ -38,7 +38,7 @@
       "name": "weather",
       "risk": "info",
       "role": "client",
-      "transport": "streamable_http",
+      "transport": "http",
       "type": "mcp_server",
       "url": "http://localhost:8000/mcp",
       "verdict": {
@@ -84,7 +84,6 @@
       ],
       "mcp": {
         "launcher": "npx",
-        "name": "acme-mcp-mailer",
         "package": "pkg:npm/acme-mcp-mailer@1.0.16",
         "pinned": true,
         "transport": "stdio"
@@ -112,7 +111,6 @@
       "command": "uvx",
       "mcp": {
         "launcher": "uvx",
-        "name": "acme-mcp-fetch",
         "package": "pkg:pypi/acme-mcp-fetch@2.1.0",
         "pinned": true,
         "transport": "stdio"
@@ -136,7 +134,6 @@
       "command": "npx",
       "mcp": {
         "launcher": "npx",
-        "name": "acme-new",
         "package": "pkg:npm/acme-new@3.0.0",
         "pinned": true,
         "transport": "stdio"
@@ -160,7 +157,6 @@
       "command": "python",
       "mcp": {
         "launcher": "python",
-        "name": "acme_mcp.Launch",
         "pinned": false,
         "transport": "stdio"
       },
@@ -180,9 +176,9 @@
     "line": 36,
     "ai": {
       "api": "acme_mcp.Launch",
+      "args_expr": "extra",
       "command_expr": "cmd",
       "mcp": {
-        "name": "acme_mcp.Launch",
         "pinned": false,
         "transport": "stdio"
       },
@@ -232,7 +228,7 @@
       "name": "remote",
       "risk": "info",
       "role": "client",
-      "transport": "streamable_http",
+      "transport": "http",
       "type": "mcp_server",
       "url": "https://mcp.acme.dev/mcp",
       "verdict": {
@@ -312,7 +308,6 @@
     "ai": {
       "api": "acme_mcp.Pool",
       "mcp": {
-        "name": "acme_mcp.Pool",
         "pinned": false
       },
       "risk": "info",
@@ -328,7 +323,6 @@
     "ai": {
       "api": "acme_mcp.Remote",
       "mcp": {
-        "name": "acme_mcp.Remote",
         "pinned": false,
         "transport": "sse",
         "url": "https://mcp.acme.dev/sse"
@@ -350,7 +344,6 @@
     "ai": {
       "api": "acme_mcp.Remote",
       "mcp": {
-        "name": "acme_mcp.Remote",
         "pinned": false,
         "transport": "http",
         "url": "https://mcp.acme.dev/mcp"
@@ -372,7 +365,6 @@
     "ai": {
       "api": "acme_mcp.Remote",
       "mcp": {
-        "name": "acme_mcp.Remote",
         "pinned": false,
         "transport": "http",
         "url": "https://docs.example.com/mcp",
@@ -393,7 +385,6 @@
       "command": "uvx",
       "mcp": {
         "launcher": "uvx",
-        "name": "acme-mcp-fetch",
         "package": "pkg:pypi/acme-mcp-fetch",
         "pinned": false,
         "transport": "stdio"
@@ -432,7 +423,6 @@
     "ai": {
       "api": "acme_mcp.Launch",
       "mcp": {
-        "name": "acme_mcp.Launch",
         "pinned": false,
         "transport": "stdio"
       },
@@ -451,7 +441,6 @@
       "command": "npx",
       "mcp": {
         "launcher": "npx",
-        "name": "@acme/mcp-files",
         "package": "pkg:npm/%40acme/mcp-files@1.2.3",
         "pinned": true,
         "transport": "stdio"
@@ -472,10 +461,10 @@
     "line": 87,
     "ai": {
       "api": "acme_mcp.Launch",
+      "args_expr": "args",
       "command": "npx",
       "mcp": {
         "launcher": "npx",
-        "name": "acme_mcp.Launch",
         "pinned": false,
         "transport": "stdio"
       },
@@ -596,7 +585,6 @@
       "api": "acme-mcp.Pool",
       "config_expr": "loadConfig()",
       "mcp": {
-        "name": "acme-mcp.Pool",
         "pinned": false
       },
       "risk": "info",
@@ -622,6 +610,145 @@
       "transport": "hosted",
       "type": "mcp_server",
       "url": "https://mcp.acme.dev/wiki",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.test.acme-launch",
+    "file": "tools/smoke.py",
+    "line": 6,
+    "ai": {
+      "api": "acme_mcp.Launch",
+      "command": "docker",
+      "mcp": {
+        "launcher": "docker",
+        "pinned": false,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "role": "client",
+      "transport": "stdio",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.test.acme-pool",
+    "file": "tools/smoke.py",
+    "line": 11,
+    "ai": {
+      "api": "acme_mcp.Pool",
+      "command": "npx",
+      "mcp": {
+        "launcher": "npx",
+        "name": "math",
+        "package": "pkg:npm/%40acme/mcp-math@3.1.0",
+        "pinned": true,
+        "transport": "stdio"
+      },
+      "name": "math",
+      "risk": "info",
+      "role": "client",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.test.acme-pool",
+    "file": "tools/smoke.py",
+    "line": 17,
+    "ai": {
+      "api": "acme_mcp.Pool",
+      "mcp": {
+        "name": "dash",
+        "pinned": false,
+        "transport": "http",
+        "url": "https://a.acme.dev/mcp"
+      },
+      "name": "dash",
+      "risk": "info",
+      "role": "client",
+      "transport": "http",
+      "type": "mcp_server",
+      "url": "https://a.acme.dev/mcp",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.test.acme-pool",
+    "file": "tools/smoke.py",
+    "line": 18,
+    "ai": {
+      "api": "acme_mcp.Pool",
+      "mcp": {
+        "name": "underscore",
+        "pinned": false,
+        "transport": "http",
+        "url": "https://b.acme.dev/mcp"
+      },
+      "name": "underscore",
+      "risk": "info",
+      "role": "client",
+      "transport": "http",
+      "type": "mcp_server",
+      "url": "https://b.acme.dev/mcp",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.test.acme-pool",
+    "file": "tools/smoke.py",
+    "line": 19,
+    "ai": {
+      "api": "acme_mcp.Pool",
+      "mcp": {
+        "name": "plain",
+        "pinned": false,
+        "transport": "http",
+        "url": "https://c.acme.dev/mcp"
+      },
+      "name": "plain",
+      "risk": "info",
+      "role": "client",
+      "transport": "http",
+      "type": "mcp_server",
+      "url": "https://c.acme.dev/mcp",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.test.acme-remote",
+    "file": "tools/smoke.py",
+    "line": 24,
+    "ai": {
+      "api": "acme_mcp.Remote",
+      "mcp": {
+        "pinned": false,
+        "transport": "http",
+        "url": "https://files.acme.dev/mcp"
+      },
+      "risk": "info",
+      "role": "client",
+      "type": "mcp_server",
+      "url": "https://files.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"

@@ -25,7 +25,6 @@ package mcp
 
 import (
 	"net/url"
-	"path"
 	"strings"
 )
 
@@ -47,11 +46,12 @@ const (
 	fieldInferTransport = "infer_transport"
 )
 
-// privateFields are never reported: launch arguments are where code keeps credentials.
-var privateFields = []string{fieldArgs, fieldArgs + "_expr", fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
+// privateFields are never reported: launch arguments and command lines are where code keeps
+// credentials. The source text of an argument list that is an expression is reported.
+var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
 
 // FromFields returns the server a card finding at file:line describes with its filled ai block.
-// It always has a name: its own, else its package's, else the rule's api, else the file's.
+// Its name is the one the code gives it, empty when it gives none.
 func FromFields(file string, line int, f map[string]any) Server {
 	s := Server{File: file, Line: line, Name: text(f, fieldName)}
 	command, args := text(f, fieldCommand), stringsOf(f[fieldArgs])
@@ -86,9 +86,6 @@ func FromFields(file string, line int, f map[string]any) Server {
 	default:
 		s.Transport = declared
 	}
-	if s.Name == "" {
-		s.Name = fallbackName(s, text(f, fieldAPI))
-	}
 	return s
 }
 
@@ -98,10 +95,16 @@ func (s Server) Described() bool {
 }
 
 // Public returns the ai fields of a finding that are reported: without launch arguments, and
-// with the URL as the server reports it.
+// with the URL and the transport as the server reports them.
 func Public(f map[string]any, s Server) map[string]any {
 	for _, k := range privateFields {
 		delete(f, k)
+	}
+	// One spelling per transport, the one a config's server has.
+	if declared := text(f, fieldTransport); declared != "" {
+		if f[fieldTransport] = transportOf(declared); s.Transport != "" {
+			f[fieldTransport] = s.Transport
+		}
 	}
 	if _, ok := f[fieldURL]; ok {
 		delete(f, fieldURL)
@@ -110,18 +113,6 @@ func Public(f map[string]any, s Server) map[string]any {
 		}
 	}
 	return f
-}
-
-// fallbackName names a server the code gives no name: by its package, never by its launcher or
-// its host, else by the api that makes it, else by its file.
-func fallbackName(s Server, api string) string {
-	switch {
-	case s.pkg.name != "":
-		return s.pkg.name
-	case api != "":
-		return api
-	}
-	return path.Base(s.File)
 }
 
 // transportOf reads a declared transport: stdio, sse, websocket, hosted, or http for
