@@ -51,7 +51,8 @@ type goldenFinding struct {
 // different launch data takes numbered refs (math, weather); one name with the same data is one
 // component with both occurrences (remote); an expression-only server says what the code passes
 // (app.py:36); every spelling of streamable HTTP is http (tools/smoke.py:17-19); a verdict
-// with ids carries them (app.py:18).
+// with ids carries them (app.py:18); a name that is no literal is kept as text and the server stays
+// unnamed (app.py:91).
 func TestScanMCPInCodeGolden(t *testing.T) {
 	report, err := Scan(context.Background(), "testdata/mcpcode/project", Options{RulesDir: "testdata/mcpcode/rules", Vulnerabilities: vulnerabilitiesAPI(t)})
 	if err != nil {

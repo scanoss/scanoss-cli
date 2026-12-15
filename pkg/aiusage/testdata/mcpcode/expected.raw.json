@@ -479,6 +479,30 @@
     }
   },
   {
+    "rule_id": "ai.test.acme-launch",
+    "file": "app.py",
+    "line": 91,
+    "ai": {
+      "api": "acme_mcp.Launch",
+      "command": "uvx",
+      "mcp": {
+        "launcher": "uvx",
+        "package": "pkg:pypi/acme-mcp-notes",
+        "pinned": false,
+        "transport": "stdio"
+      },
+      "name_expr": "label",
+      "risk": "info",
+      "role": "client",
+      "transport": "stdio",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
     "rule_id": "ai.test.acme-js-pool",
     "file": "app.ts",
     "line": 4,
