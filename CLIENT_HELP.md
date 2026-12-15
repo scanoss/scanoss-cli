@@ -1167,10 +1167,12 @@ scanoss-cli geoprovenance countries --purl 'pkg:github/scanoss/engine' --api-key
 
 Remediation Intelligence for exact component versions: the risk band and what limits it, any
 hard stop, the advisory findings and the ranked upgrade, replace or remove actions. Each entry
-echoes `purl` and `requirement` and carries the stored `version`; a miss carries `info_code`
-(`COMPONENT_NOT_FOUND`, `VERSION_NOT_FOUND`, `INVALID_PURL`) instead. Entries come back in
-request order, `status` counts the hits over every chunk, and `data_as_of` is the oldest date
-among them.
+echoes `purl` and `requirement` and carries the stored `version`. A miss carries no assessment:
+its `status` is `ERROR` with one `severity` `error` detail naming the reason
+(`COMPONENT_NOT_FOUND`, `VERSION_NOT_FOUND`, `INVALID_PURL`), and `info_code` gives the same reason
+for older clients; servers that predate the per-item `status` send only `info_code`. Entries come
+back in request order, the batch `status` counts the hits over every chunk, and `data_as_of` is the
+oldest date among them.
 
 ```bash
 scanoss-cli remediation --purl 'pkg:golang/github.com/gorilla/mux@v1.8.1' --api-key "$SCANOSS_API_KEY"
@@ -1201,10 +1203,10 @@ the version in `alternative_version`), so a reader does not have to read either:
     "code": "OK",
     "details": [
       {
-        "severity": "info",
         "code": "SOURCE_FALLBACK",
+        "data": { "served_purl": "pkg:pypi/requests" },
         "message": "Showing results for pkg:pypi/requests, published from this source repository",
-        "data": { "served_purl": "pkg:pypi/requests" }
+        "severity": "info"
       }
     ]
   },
