@@ -239,11 +239,11 @@ func mcpServerOf(meta AIDetails) (AIMCPServer, AIMCPVerdict) {
 	return server, verdict
 }
 
-// mcpExpressions are the *_expr fields of a finding: what the code passes as an expression.
+// mcpExpressions are the *_source fields of a finding: what the code passes as an expression.
 func mcpExpressions(meta AIDetails) []cdx.Property {
 	var out []cdx.Property
 	for _, k := range sortedKeys(meta.Extra) {
-		if v, ok := meta.Extra[k].(string); ok && v != "" && strings.HasSuffix(k, "_expr") {
+		if v, ok := meta.Extra[k].(string); ok && v != "" && strings.HasSuffix(k, "_source") {
 			out = append(out, cdx.Property{Name: aiPropPrefix + "mcp:" + k, Value: v})
 		}
 	}

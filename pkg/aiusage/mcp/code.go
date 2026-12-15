@@ -48,7 +48,7 @@ const (
 
 // privateFields are never reported: launch arguments and command lines are where code keeps
 // credentials. The source text of an argument list that is an expression is reported.
-var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
+var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_source", fieldInferTransport}
 
 // FromFields returns the server a card finding at file:line describes with its filled ai block.
 // Its name is the one the code gives it, empty when it gives none.

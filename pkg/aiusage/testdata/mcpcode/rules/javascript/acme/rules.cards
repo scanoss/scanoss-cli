@@ -4,7 +4,7 @@ rules:
   ai.test.acme-js-pool:
     severity: "INFO"
     message: "The code connects to the MCP servers of a config"
-    ai: {type: mcp_server, api: acme-mcp.Pool, role: client, name: $NAME, command: $COMMAND, args: $ARGS, url: $URL, url_expr: $URL.expr, transport: $TRANSPORT, config_expr: $CONFIG.expr, risk: info, tier: open}
+    ai: {type: mcp_server, api: acme-mcp.Pool, role: client, name: $NAME, command: $COMMAND, args: $ARGS, url: $URL, url_source: $URL.source, transport: $TRANSPORT, config_source: $CONFIG.source, risk: info, tier: open}
   ai.test.acme-js-hosted:
     severity: "INFO"
     message: "The code gives an agent a hosted MCP server"
@@ -17,8 +17,8 @@ cards:
         import { Pool } from 'acme-mcp'
         ...
     - pattern: new Pool($CONFIG, ...)
-  each: {in: [CONFIG.servers, CONFIG], key: NAME, value: S}
-  let: {COMMAND: S.command, ARGS: S.args, URL: [S.url.0, S.url], TRANSPORT: S.transport}
+  for_each: {in: [CONFIG.servers, CONFIG], key: NAME, value: S}
+  extract: {COMMAND: S.command, ARGS: S.args, URL: [S.url.0, S.url], TRANSPORT: S.transport}
 - rule: ai.test.acme-js-hosted
   javascript:
     patterns:
@@ -26,4 +26,4 @@ cards:
         import { hosted } from 'acme-mcp'
         ...
     - pattern: hosted($OPTS)
-  let: {NAME: OPTS.serverLabel, URL: OPTS.serverUrl}
+  extract: {NAME: OPTS.serverLabel, URL: OPTS.serverUrl}
