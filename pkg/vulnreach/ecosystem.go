@@ -24,6 +24,7 @@
 package vulnreach
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/scanoss/reach/fragbuild"
@@ -57,3 +58,38 @@ var graphEcosystems = map[string]string{
 
 // graphEcosystem is the call-graph ecosystem of a purl, "" when none parses it.
 func graphEcosystem(purl string) string { return graphEcosystems[purlType(purl)] }
+
+// CardLanguages uses the complete inventory, including unresolved versions.
+// An unknown ecosystem makes the language selection unsafe.
+func (c Closure) CardLanguages() []string {
+	var langs []string
+	add := func(purl string) bool {
+		lang := graphEcosystem(purl)
+		switch lang {
+		case "":
+			return false
+		case fragbuild.EcosystemNode:
+			lang = "javascript"
+		case EcosystemNative:
+			if !slices.Contains(langs, "c") {
+				langs = append(langs, "c", "cpp")
+			}
+			return true
+		}
+		if !slices.Contains(langs, lang) {
+			langs = append(langs, lang)
+		}
+		return true
+	}
+	for _, dep := range c.Dependencies {
+		if !add(dep.Purl) {
+			return nil
+		}
+	}
+	for _, dep := range c.Skipped {
+		if !add(dep.Purl) {
+			return nil
+		}
+	}
+	return langs
+}

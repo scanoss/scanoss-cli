@@ -208,17 +208,6 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	noCache, _ := cmd.Flags().GetBool("no-cache")
-	cards, origin, release, err := vulnreach.LoadCardsTimed(cmd.Context(), vulnreach.Rules{Dir: rulesDir, Ruleset: ruleset, API: api, NoCache: noCache}, &loading)
-	if err != nil {
-		if vulnreach.IsRulesUnavailable(err) {
-			return &exitError{code: rulesets.ExitCode, err: err}
-		}
-		return err
-	}
-	defer release()
-	infof("Vulnerability cards: %d (%s)", len(cards.Cards), origin)
-
 	started := time.Now()
 	closure, err := resolveClosure(cmd, root)
 	if err != nil {
@@ -233,6 +222,17 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	if len(sources.Instances) > 0 {
 		infof("C and C++ components copied into the tree, analyzed on this machine: %d", len(sources.Instances))
 	}
+
+	noCache, _ := cmd.Flags().GetBool("no-cache")
+	cards, origin, release, err := vulnreach.LoadCardsTimed(cmd.Context(), vulnreach.Rules{Languages: closure.CardLanguages(), Dir: rulesDir, Ruleset: ruleset, API: api, NoCache: noCache}, &loading)
+	if err != nil {
+		if vulnreach.IsRulesUnavailable(err) {
+			return &exitError{code: rulesets.ExitCode, err: err}
+		}
+		return err
+	}
+	defer release()
+	infof("Vulnerability cards: %d (%s)", len(cards.Cards), origin)
 
 	ctx, cancel := createCancellableContext()
 	defer cancel()

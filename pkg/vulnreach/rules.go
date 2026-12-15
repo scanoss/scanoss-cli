@@ -51,6 +51,8 @@ var ErrRulesUnavailable = rulesets.ErrUnavailable
 
 // Rules choose where the vulnerability cards come from.
 type Rules struct {
+	// Languages restricts decoding to these card languages. Empty loads all.
+	Languages []string
 	// Dir is a directory of card files. When set nothing is downloaded.
 	Dir string
 	// Ruleset is the ruleset to download, name@version (default DefaultRuleset).
@@ -142,7 +144,7 @@ func LoadCardsTimed(ctx context.Context, r Rules, timings *CardLoadTimings) (*en
 		origin = CardsOrigin{Name: rs.Name, Version: rs.Version, Source: rs.Source, FetchedAt: rs.FetchedAt}
 	}
 	started := time.Now()
-	set, err := loadCardDir(dir)
+	set, err := loadCardDir(dir, r.Languages)
 	if timings != nil {
 		timings.Parse = time.Since(started)
 	}
@@ -154,14 +156,14 @@ func LoadCardsTimed(ctx context.Context, r Rules, timings *CardLoadTimings) (*en
 }
 
 // loadCardDir loads the cards of dir; a directory with no valid card is an error.
-func loadCardDir(dir string) (*engine.CardSet, error) {
+func loadCardDir(dir string, languages []string) (*engine.CardSet, error) {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("%w: %s is not a directory of vulnerability cards", ErrRulesUnavailable, dir)
 	}
 	if !hasCardFiles(dir) {
 		return nil, fmt.Errorf("%w: no vulnerability cards in %s (no .cards files)", ErrRulesUnavailable, dir)
 	}
-	set, err := engine.LoadDir(dir)
+	set, err := engine.LoadDirForLanguages(dir, languages)
 	if err != nil {
 		return nil, fmt.Errorf("%w: load cards from %s: %w", ErrRulesUnavailable, dir, err)
 	}

@@ -965,6 +965,11 @@ download). stderr says which release the run used and how old the cached copy is
 (`Vulnerability cards: 26052 (vuln-cards v0.1.54, cached 38m ago; --no-cache downloads again)`),
 and the JSON report and the VEX document carry it (`vuln_rules_version`, `scanoss:vuln_rules_version`).
 
+The CLI downloads the same ruleset and decodes the language directories needed by the dependency
+inventory, including transitive dependencies and unresolved versions. It keeps C and C++ together,
+loose files and unknown directory layouts. An empty inventory, an unknown ecosystem or a selection
+without usable rules triggers a full load. The count on stderr is the number of loaded cards.
+
 Two modes:
 
 - `--offline` (default): everything is decided on this machine, from the dependency sources found

@@ -390,3 +390,28 @@ func TestVulnReachTimings(t *testing.T) {
 		t.Fatal("unexpected work after a rules error")
 	}
 }
+
+func TestVulnReachLoadsOnlyProjectLanguages(t *testing.T) {
+	want, err := vulnReach(t, "pyproject", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "python", "pypi"), os.DirFS(filepath.Join(vulnReachFixtures, "pyproject", "cards", "python"))); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "javascript", "npm")
+	if err := os.MkdirAll(other, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "broken.cards"), []byte("rules: ["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := vulnReach(t, "pyproject", "--format", "json", "--rules-dir", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatal("language selection changed the Python report")
+	}
+}
