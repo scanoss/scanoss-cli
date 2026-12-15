@@ -238,6 +238,14 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 		verdict = *meta.Verdict
 	}
 	name, pkg, url := server.Name, server.Package, server.URL
+	// A finding that names no server is still a named component: by its api, else its file.
+	if name == "" {
+		if name = meta.API; name == "" {
+			name = f.File
+		}
+		server.Name = name
+	}
+	role, _ := meta.Extra["role"].(string)
 	ref, isNew := m.ref(name, pkg+url)
 	line := f.Line
 	if server.Transport == "stdio" || url == "" {
@@ -247,14 +255,14 @@ func (m *mcpServers) add(f AIUsageFinding, meta AIDetails, comps map[string]*cdx
 			if p, err := packageurl.FromString(pkg); err == nil && pkg != "" {
 				c.Group, c.Name, c.Version, c.PackageURL = p.Namespace, p.Name, p.Version, pkg
 			}
-			c.Properties = mcpProperties(server, verdict)
+			c.Properties = mcpProperties(server, verdict, role)
 			comps[ref] = c
 		}
 		*c.Evidence.Occurrences = append(*c.Evidence.Occurrences, cdx.EvidenceOccurrence{Location: f.File, Line: &line})
 	} else {
 		svc := services[ref]
 		if isNew {
-			svc = &cdx.Service{BOMRef: ref, Name: name, Endpoints: &[]string{url}, Properties: mcpProperties(server, verdict)}
+			svc = &cdx.Service{BOMRef: ref, Name: name, Endpoints: &[]string{url}, Properties: mcpProperties(server, verdict, role)}
 			services[ref] = svc
 		}
 		// A service has no evidence field; where it is declared travels as a property.
@@ -314,12 +322,14 @@ func raiseRating(v *cdx.Vulnerability, severity cdx.Severity) {
 	}
 }
 
-func mcpProperties(server AIMCPServer, verdict AIMCPVerdict) *[]cdx.Property {
+func mcpProperties(server AIMCPServer, verdict AIMCPVerdict, role string) *[]cdx.Property {
 	props := []cdx.Property{{Name: aiPropPrefix + "type", Value: mcpCategory}}
 	for _, p := range []struct{ key, value string }{
 		{"mcp:name", server.Name},
 		{"mcp:transport", server.Transport},
+		{"mcp:role", role},
 		{"mcp:launcher", server.Launcher},
+		{"mcp:url", server.URL},
 		{"mcp:verdict", verdict.Status},
 	} {
 		if p.value != "" {
@@ -328,6 +338,9 @@ func mcpProperties(server AIMCPServer, verdict AIMCPVerdict) *[]cdx.Property {
 	}
 	if server.Package != "" {
 		props = append(props, cdx.Property{Name: aiPropPrefix + "mcp:pinned", Value: strconv.FormatBool(server.Pinned)})
+	}
+	if server.Placeholder {
+		props = append(props, cdx.Property{Name: aiPropPrefix + "mcp:placeholder", Value: "true"})
 	}
 	return &props
 }

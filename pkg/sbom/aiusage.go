@@ -128,9 +128,9 @@ type AIMCPServer struct {
 	Name      string `json:"name"`
 	Package   string `json:"package,omitempty"`
 	Pinned    bool   `json:"pinned"`
-	Transport string `json:"transport"`
+	Transport string `json:"transport,omitempty"`
 	URL       string `json:"url,omitempty"`
-	// Placeholder marks an endpoint on a reserved domain, left out of URL.
+	// Placeholder marks an endpoint on a reserved domain.
 	Placeholder bool `json:"placeholder,omitempty"`
 }
 

@@ -31,7 +31,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -230,64 +229,19 @@ func judgeCode(ctx context.Context, api scanoss.VulnerabilityAPI, findings []sbo
 		}
 	}
 	for i, s := range launched {
+		ai := &findings[s.index].Metadata.AI
+		// A placeholder endpoint and a server the code does not describe have nothing to judge.
+		if s.server.Placeholder || !s.server.Described() {
+			mcp.Describe(ai, s.server)
+			continue
+		}
 		v := mcp.Verdict{Status: mcp.StatusUnknown}
 		if i < len(verdicts) {
 			v = verdicts[i]
 		}
-		mcp.Apply(&findings[s.index].Metadata.AI, s.server, v)
+		mcp.Apply(ai, s.server, v)
 	}
 	return nil
-}
-
-// serverFields are the ai fields that describe one server: a finding split per server of a
-// multi-server config sets them from its own server.
-var serverFields = []string{"command", "command_expr", "args", "url", "url_expr", "name", "full_command", "package", "package_expr", "params_expr", "servers_expr", "connections_expr", "transport_expr", "script"}
-
-// expandServers returns finding once per MCP server its card names, each with its own server,
-// or finding alone when it names none.
-func expandServers(finding sbom.AIUsageFinding, f *cardmatch.Finding, meta, rule map[string]any) ([]sbom.AIUsageFinding, []mcp.Server) {
-	vars := map[string]string{}
-	for k, v := range rule {
-		if s, ok := v.(string); ok && strings.HasPrefix(s, "$") {
-			vars[k] = strings.TrimPrefix(s, "$")
-		}
-	}
-	extra := maps.Clone(finding.Metadata.AI.Extra)
-	if extra == nil {
-		extra = map[string]any{}
-	}
-	// args holds an expression, not a list, when the matcher read no literal for it.
-	if v, ok := extra["args"]; ok && vars["args"] != "" {
-		if _, isList := f.Literals[vars["args"]].([]any); !isList {
-			delete(extra, "args")
-			extra["args_expr"] = v
-		}
-	}
-	finding.Metadata.AI.Extra = extra
-	servers := mcp.FromCode(mcp.Code{File: finding.File, Line: finding.Line, Fields: meta, Literals: f.Literals, Vars: vars})
-	if len(servers) == 0 {
-		return []sbom.AIUsageFinding{finding}, nil
-	}
-	out := make([]sbom.AIUsageFinding, len(servers))
-	for i, s := range servers {
-		g := finding
-		g.Metadata.AI.Extra = maps.Clone(extra)
-		if len(servers) > 1 {
-			for _, k := range serverFields {
-				delete(g.Metadata.AI.Extra, k)
-			}
-			for k, v := range map[string]string{"name": s.Name, "command": s.Launcher, "url": s.URL, "transport": s.Transport} {
-				if v != "" {
-					g.Metadata.AI.Extra[k] = v
-				}
-			}
-		}
-		if s.Placeholder {
-			delete(g.Metadata.AI.Extra, "url")
-		}
-		out[i] = g
-	}
-	return out, servers
 }
 
 func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, []codeServer, int, error) {
@@ -357,12 +311,9 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, []co
 			finding.FlowTruncated, finding.Reachability, finding.EntryPoint = true, sbom.AIUnknown, nil
 		}
 		if finding.Category == mcp.Category {
-			split, named := expandServers(finding, f, meta, ruleMeta[f.RuleID])
-			for i, s := range named {
-				servers = append(servers, codeServer{index: len(out) + i, server: s})
-			}
-			out = append(out, split...)
-			continue
+			server := mcp.FromFields(finding.File, finding.Line, meta)
+			finding.Metadata.AI.Extra = mcp.Public(finding.Metadata.AI.Extra, server)
+			servers = append(servers, codeServer{index: len(out), server: server})
 		}
 		out = append(out, finding)
 	}

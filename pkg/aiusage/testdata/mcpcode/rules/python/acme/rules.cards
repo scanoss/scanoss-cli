@@ -1,0 +1,40 @@
+# Invented rules for tests: acme_mcp is not a real library.
+format: scanoss-cards/4
+rules:
+  ai.test.acme-launch:
+    severity: "INFO"
+    message: "The code launches an MCP server"
+    ai: {type: mcp_server, api: acme_mcp.Launch, role: client, transport: stdio, name: $NAME, command: $COMMAND, command_expr: $COMMAND.expr, args: $ARGS, args_expr: $ARGS.expr, risk: info, tier: open}
+  ai.test.acme-pool:
+    severity: "INFO"
+    message: "The code connects to the MCP servers of a config"
+    ai: {type: mcp_server, api: acme_mcp.Pool, role: client, name: $NAME, command: $COMMAND, args: $ARGS, url: $URL, url_expr: $URL.expr, transport: $TRANSPORT, servers_expr: $SERVERS.expr, risk: info, tier: open}
+  ai.test.acme-remote:
+    severity: "INFO"
+    message: "The code connects to a remote MCP server"
+    ai: {type: mcp_server, api: acme_mcp.Remote, role: client, infer_transport: url, url: $URL, url_expr: $URL.expr, risk: info, tier: open}
+  ai.test.acme-run:
+    severity: "INFO"
+    message: "The code runs an MCP server package"
+    ai: {type: mcp_server, api: acme_mcp.run, role: client, transport: stdio, command: uvx, package: $PACKAGE, package_expr: $PACKAGE.expr, risk: info, tier: open}
+  ai.test.acme-serve:
+    severity: "INFO"
+    message: "The code is an MCP server"
+    ai: {type: mcp_server, api: acme_mcp.Serve, role: server, name: $NAME, risk: info, tier: open}
+cards:
+- rule: ai.test.acme-launch
+  match: {call: [acme_mcp.Launch], args: {command: {bind: C}, args: {bind: A}, name: {bind: N}}}
+  let: {COMMAND: C, ARGS: A, NAME: N}
+- rule: ai.test.acme-pool
+  match: {call: [acme_mcp.Pool], args: {'0|servers': {bind: SERVERS}}}
+  each: {in: SERVERS, key: NAME, value: S}
+  let: {COMMAND: S.command, ARGS: S.args, URL: S.url, TRANSPORT: S.transport}
+- rule: ai.test.acme-remote
+  match: {call: [acme_mcp.Remote], args: {'0|url': {bind: U}}}
+  let: {URL: U}
+- rule: ai.test.acme-run
+  match: {call: [acme_mcp.run], args: {0: {bind: P}}}
+  let: {PACKAGE: P}
+- rule: ai.test.acme-serve
+  match: {call: [acme_mcp.Serve], args: {0: {bind: N}}}
+  let: {NAME: N}

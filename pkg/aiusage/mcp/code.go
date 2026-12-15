@@ -25,176 +25,127 @@ package mcp
 
 import (
 	"net/url"
-	"sort"
+	"path"
 	"strings"
 )
 
-// Code is what a rule card reports about an MCP server that code launches or connects to.
-type Code struct {
-	// File and Line are where the call is.
-	File string
-	Line int
-	// Fields are the finding's filled ai block: command, args, url, name, package, transport.
-	Fields map[string]any
-	// Literals are the list and map values the card bound, by name, and Vars the ai field each
-	// name fills ($ARGS in `args: $ARGS`).
-	Literals map[string]any
-	Vars     map[string]string
-}
+// Fields of the ai block of a rule that reports an MCP server in code. A rule fills them from
+// the call, whatever its framework names them: name, command, args (a list), full_command (a
+// whole command line), package (what the rule's own command runs), url, transport and role.
+const (
+	fieldName        = "name"
+	fieldCommand     = "command"
+	fieldArgs        = "args"
+	fieldFullCommand = "full_command"
+	fieldPackage     = "package"
+	fieldURL         = "url"
+	fieldTransport   = "transport"
+	fieldAPI         = "api"
+	// fieldInferTransport is "url" on a rule whose client picks SSE for a URL that ends in /sse.
+	fieldInferTransport = "infer_transport"
+)
 
-// serverKeys mark a map as one server's spec.
-var serverKeys = []string{"command", "fullCommand", "url", "serverUrl", "server_url", "httpUrl", "package"}
+// privateFields are never reported: launch arguments are where code keeps credentials.
+var privateFields = []string{fieldArgs, fieldArgs + "_expr", fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
 
-// setKeys hold a set of servers by name inside a client config.
-var setKeys = []string{"mcpServers", "servers", "mcp_servers", "context_servers"}
-
-// FromCode returns the servers a card finding names: one per entry of a server map the call
-// passes (a multi-server client), else the one its spec or its fields describe. None when
-// nothing names a server.
-func FromCode(c Code) []Server {
-	var best []Server
-	for _, name := range sortedNames(c.Literals) {
-		if found := serversOf(c, c.Literals[name]); len(found) > len(best) {
-			best = found
+// FromFields returns the server a card finding at file:line describes with its filled ai block.
+// It always has a name: its own, else its package's, else the rule's api, else the file's.
+func FromFields(file string, line int, f map[string]any) Server {
+	s := Server{File: file, Line: line, Name: text(f, fieldName)}
+	command, args := text(f, fieldCommand), stringsOf(f[fieldArgs])
+	if full := strings.Fields(text(f, fieldFullCommand)); command == "" && len(full) > 0 {
+		command, args = full[0], full[1:]
+	}
+	if parts := strings.Fields(command); len(args) == 0 && len(parts) > 1 {
+		command, args = parts[0], parts[1:]
+	}
+	if pkg := text(f, fieldPackage); pkg != "" && len(args) == 0 {
+		args = []string{pkg}
+	}
+	declared := transportOf(text(f, fieldTransport))
+	switch endpoint := safeURL(text(f, fieldURL)); {
+	case command != "":
+		s.Transport = TransportStdio
+		s.Launcher = launcherName(command)
+		if l, ok := launchedPackage(s.Launcher, args); ok {
+			s.pkg, s.Package, s.Pinned = l, l.purl(), l.version != ""
 		}
-	}
-	if len(best) > 0 {
-		return best
-	}
-	if s, ok := fieldServer(c); ok {
-		return []Server{s}
-	}
-	return nil
-}
-
-// serversOf reads a literal as a server set ({"name": spec, ...} or {"mcpServers": {...}}) or
-// as one server's spec.
-func serversOf(c Code, v any) []Server {
-	m, ok := v.(map[string]any)
-	if !ok {
-		return nil
-	}
-	for _, k := range setKeys {
-		if set, ok := m[k].(map[string]any); ok {
-			return setServers(c, set)
-		}
-	}
-	if isSpec(m) {
-		s, ok := specServer(c, stringField(c.Fields, "name"), m)
-		if ok {
-			return []Server{s}
-		}
-		return nil
-	}
-	return setServers(c, m)
-}
-
-func setServers(c Code, set map[string]any) []Server {
-	var out []Server
-	for _, name := range sortedNames(set) {
-		spec, ok := set[name].(map[string]any)
-		if !ok || !isSpec(spec) {
-			continue
-		}
-		s, ok := specServer(c, name, spec)
-		if !ok {
-			// Its command or URL is an expression: the server is still one of the set, by name.
-			s = Server{Name: name, File: c.File, Line: c.Line}
-			if t, _ := spec["transport"].(string); t != "" {
-				s.Transport = t
+	case endpoint != "":
+		s.URL, s.Transport, s.Placeholder = endpoint, declared, placeholderHost(endpoint)
+		if s.Transport == "" || s.Transport == TransportStdio {
+			s.Transport = TransportHTTP
+			if text(f, fieldInferTransport) == fieldURL && ssePath(endpoint) {
+				s.Transport = TransportSSE
 			}
 		}
-		out = append(out, s)
+	default:
+		s.Transport = declared
 	}
-	return out
+	if s.Name == "" {
+		s.Name = fallbackName(s, text(f, fieldAPI))
+	}
+	return s
 }
 
-func isSpec(m map[string]any) bool {
-	for _, k := range serverKeys {
-		if _, ok := m[k]; ok {
-			return true
-		}
-	}
-	return false
+// Described reports whether the finding's fields said what the server runs or where it is.
+func (s Server) Described() bool {
+	return s.Launcher != "" || s.URL != ""
 }
 
-// specServer reads one server spec as a config's server entry is read.
-func specServer(c Code, name string, spec map[string]any) (Server, bool) {
-	n := toNode(spec)
-	if u := n.get("server_url"); u != nil && n.get("url") == nil {
-		n.members = append(n.members, member{key: "url", val: u.val})
+// Public returns the ai fields of a finding that are reported: without launch arguments, and
+// with the URL as the server reports it.
+func Public(f map[string]any, s Server) map[string]any {
+	for _, k := range privateFields {
+		delete(f, k)
 	}
-	if n.get("command") == nil {
-		if full := n.get("fullCommand"); full != nil {
-			n.members = append(n.members, member{key: "command", val: full.val})
+	if _, ok := f[fieldURL]; ok {
+		delete(f, fieldURL)
+		if s.URL != "" {
+			f[fieldURL] = s.URL
 		}
 	}
-	if pkg := n.stringOf("package"); pkg != "" && n.get("args") == nil {
-		// A package field runs through the launcher the rule names (npx, uvx).
-		if n.get("command") == nil {
-			n.members = append(n.members, member{key: "command", val: &node{isStr: true, str: stringField(c.Fields, "command")}})
-		}
-		n.members = append(n.members, member{key: "args", val: &node{items: []*node{{isStr: true, str: pkg}}}})
-	}
-	s, ok := parseServer(c.File, member{key: name, line: c.Line, val: n})
-	if !ok {
-		return Server{}, false
-	}
-	if t := n.stringOf("transport"); t != "" && s.URL != "" {
-		s.Transport = t
-	}
-	finish(&s, c)
-	return s, true
+	return f
 }
 
-// fieldServer is the server a finding's own fields describe: command and args, a full
-// command line, a launcher's package, or a URL.
-func fieldServer(c Code) (Server, bool) {
-	spec := map[string]any{}
-	for _, k := range []string{"command", "url", "package", "transport"} {
-		if v := stringField(c.Fields, k); v != "" {
-			spec[k] = v
-		}
-	}
-	if v := stringField(c.Fields, "full_command"); v != "" {
-		spec["fullCommand"] = v
-	}
-	if args, ok := c.Literals[c.Vars["args"]].([]any); ok {
-		spec["args"] = args
-	}
-	if !isSpec(spec) {
-		return Server{}, false
-	}
-	return specServer(c, stringField(c.Fields, "name"), spec)
-}
-
-// finish names a server that has no name of its own and drops a placeholder endpoint.
-func finish(s *Server, c Code) {
-	if t := stringField(c.Fields, "transport"); t != "" && s.Transport != TransportStdio {
-		s.Transport = t
-	}
-	defer func() {
-		if s.URL != "" && placeholderHost(s.URL) {
-			s.URL, s.Placeholder = "", true
-		}
-	}()
-	if s.Name != "" {
-		return
-	}
+// fallbackName names a server the code gives no name: by its package, never by its launcher or
+// its host, else by the api that makes it, else by its file.
+func fallbackName(s Server, api string) string {
 	switch {
 	case s.pkg.name != "":
-		s.Name = s.pkg.name
-	case s.URL != "":
-		if u, err := url.Parse(s.URL); err == nil {
-			s.Name = u.Host
-		}
-	case s.Launcher != "":
-		s.Name = s.Launcher
+		return s.pkg.name
+	case api != "":
+		return api
 	}
+	return path.Base(s.File)
 }
 
-// reservedTLDs never resolve (RFC 2606, RFC 6761): an endpoint there is a placeholder.
-var reservedTLDs = []string{".invalid", ".example", ".test", ".localhost"}
+// transportOf reads a declared transport: stdio, sse, websocket, hosted, or http for
+// streamable HTTP however it is written.
+func transportOf(declared string) string {
+	t := strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(declared))
+	switch {
+	case t == "":
+		return ""
+	case strings.Contains(t, "sse"):
+		return TransportSSE
+	case strings.Contains(t, "http"):
+		return TransportHTTP
+	case t == "ws" || strings.Contains(t, "websocket"):
+		return TransportWebSocket
+	}
+	return t
+}
+
+func ssePath(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && strings.HasSuffix(strings.TrimSuffix(u.Path, "/"), "/sse")
+}
+
+// Reserved names never resolve (RFC 2606, RFC 6761): an endpoint there is a placeholder.
+var (
+	reservedTLDs    = []string{".invalid", ".example", ".test", ".localhost"}
+	reservedDomains = []string{"example.com", "example.org", "example.net"}
+)
 
 func placeholderHost(raw string) bool {
 	u, err := url.Parse(raw)
@@ -208,40 +159,28 @@ func placeholderHost(raw string) bool {
 			return true
 		}
 	}
+	for _, d := range reservedDomains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true
+		}
+	}
 	return false
 }
 
-// toNode converts a literal (string, list, map; anything else is opaque) to a config node.
-func toNode(v any) *node {
-	switch x := v.(type) {
-	case string:
-		return &node{isStr: true, str: x}
-	case []any:
-		n := &node{}
-		for _, e := range x {
-			n.items = append(n.items, toNode(e))
-		}
-		return n
-	case map[string]any:
-		n := &node{isObj: true}
-		for _, k := range sortedNames(x) {
-			n.members = append(n.members, member{key: k, val: toNode(x[k])})
-		}
-		return n
-	}
-	return &node{}
-}
-
-func stringField(m map[string]any, k string) string {
-	s, _ := m[k].(string)
+func text(f map[string]any, k string) string {
+	s, _ := f[k].(string)
 	return strings.TrimSpace(s)
 }
 
-func sortedNames[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+// stringsOf are the strings of a list; an element that is not one (an expression) is left out,
+// as a config's non-string arguments are.
+func stringsOf(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		if s, ok := e.(string); ok {
+			out = append(out, s)
+		}
 	}
-	sort.Strings(keys)
-	return keys
+	return out
 }
