@@ -46,7 +46,7 @@ var risks = map[string]struct {
 
 // Apply records server s and its verdict v on an ai block, raising its risk to the verdict's.
 func Apply(ai *sbom.AIDetails, s Server, v Verdict) {
-	ai.MCP = &sbom.AIMCPServer{Name: s.Name, Transport: s.Transport, Launcher: s.Launcher, Package: s.Package, URL: s.URL, Pinned: s.Pinned, Placeholder: s.Placeholder}
+	Describe(ai, s)
 	ai.Verdict = &sbom.AIMCPVerdict{Status: v.Status, Source: VerdictSource, IDs: v.IDs}
 	if r, ok := risks[v.Status]; ok {
 		ai.Risk = r.risk
@@ -58,6 +58,11 @@ func Apply(ai *sbom.AIDetails, s Server, v Verdict) {
 	if v.Status == StatusMalicious && !s.Pinned {
 		ai.Risk = "high"
 	}
+}
+
+// Describe records server s on an ai block, with no verdict.
+func Describe(ai *sbom.AIDetails, s Server) {
+	ai.MCP = &sbom.AIMCPServer{Name: s.Name, Transport: s.Transport, Launcher: s.Launcher, Package: s.Package, URL: s.URL, Pinned: s.Pinned, Placeholder: s.Placeholder}
 }
 
 // Findings renders each server with its verdict as an ai_usage finding.

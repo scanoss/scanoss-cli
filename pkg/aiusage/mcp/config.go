@@ -41,6 +41,8 @@ const (
 	TransportStdio = "stdio"
 	TransportSSE   = "sse"
 	TransportHTTP  = "http"
+	// TransportWebSocket is declared in code only.
+	TransportWebSocket = "websocket"
 )
 
 // Server is one server entry of an MCP client config.
@@ -60,7 +62,7 @@ type Server struct {
 	Pinned bool
 	// URL is a remote server's endpoint, without credentials or query.
 	URL string
-	// Placeholder marks an endpoint on a reserved domain (.invalid, .test, ...), left out of URL.
+	// Placeholder marks an endpoint on a reserved domain (.invalid, example.com, ...).
 	Placeholder bool
 
 	pkg launch
