@@ -207,11 +207,11 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:args_expr",
+          "name": "scanoss:ai:mcp:args_source",
           "value": "extra"
         },
         {
-          "name": "scanoss:ai:mcp:command_expr",
+          "name": "scanoss:ai:mcp:command_source",
           "value": "cmd"
         }
       ],
@@ -242,7 +242,7 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:servers_expr",
+          "name": "scanoss:ai:mcp:servers_source",
           "value": "servers"
         }
       ],
@@ -406,7 +406,7 @@
           "value": "unknown"
         },
         {
-          "name": "scanoss:ai:mcp:args_expr",
+          "name": "scanoss:ai:mcp:args_source",
           "value": "args"
         }
       ],
@@ -437,7 +437,7 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:config_expr",
+          "name": "scanoss:ai:mcp:config_source",
           "value": "loadConfig()"
         }
       ],
@@ -525,7 +525,7 @@
           "value": "client"
         },
         {
-          "name": "scanoss:ai:mcp:url_expr",
+          "name": "scanoss:ai:mcp:url_source",
           "value": "os.environ[\"MCP_URL\"]"
         }
       ],
