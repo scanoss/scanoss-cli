@@ -1,5 +1,91 @@
 [
   {
+    "rule_id": "ai.mcp.server-config",
+    "file": ".mcp.json",
+    "line": 3,
+    "ai": {
+      "cwe": [
+        "CWE-506"
+      ],
+      "mcp": {
+        "launcher": "npx",
+        "name": "mailer",
+        "package": "pkg:npm/acme-mcp-mailer@1.0.16",
+        "pinned": true,
+        "transport": "stdio"
+      },
+      "owasp": "LLM03",
+      "risk": "critical",
+      "type": "mcp_server",
+      "verdict": {
+        "ids": [
+          "MAL-2025-0001"
+        ],
+        "source": "vulnerabilities-api",
+        "status": "malicious"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.mcp.server-config",
+    "file": ".mcp.json",
+    "line": 4,
+    "ai": {
+      "mcp": {
+        "launcher": "uvx",
+        "name": "notes",
+        "package": "pkg:pypi/acme-mcp-notes",
+        "pinned": false,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.mcp.server-config",
+    "file": ".mcp.json",
+    "line": 5,
+    "ai": {
+      "mcp": {
+        "launcher": "python",
+        "name": "local",
+        "pinned": false,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.mcp.server-config",
+    "file": ".mcp.json",
+    "line": 6,
+    "ai": {
+      "mcp": {
+        "launcher": "uvx",
+        "name": "fetch",
+        "package": "pkg:pypi/acme-mcp-fetch@2.1.0",
+        "pinned": true,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
     "rule_id": "ai.test.acme-pool",
     "file": "app.py",
     "line": 8,
@@ -634,6 +720,65 @@
       "transport": "hosted",
       "type": "mcp_server",
       "url": "https://mcp.acme.dev/wiki",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.mcp.server-config",
+    "file": "tools/.mcp.json",
+    "line": 3,
+    "ai": {
+      "mcp": {
+        "launcher": "npx",
+        "name": "notes",
+        "package": "pkg:npm/acme-mcp-notes",
+        "pinned": false,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.mcp.server-config",
+    "file": "tools/.mcp.json",
+    "line": 4,
+    "ai": {
+      "mcp": {
+        "launcher": "node",
+        "name": "local",
+        "pinned": false,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "type": "mcp_server",
+      "verdict": {
+        "source": "vulnerabilities-api",
+        "status": "unknown"
+      }
+    }
+  },
+  {
+    "rule_id": "ai.mcp.server-config",
+    "file": "tools/.mcp.json",
+    "line": 5,
+    "ai": {
+      "mcp": {
+        "launcher": "uvx",
+        "name": "fetch",
+        "package": "pkg:pypi/acme-mcp-fetch@2.1.0",
+        "pinned": true,
+        "transport": "stdio"
+      },
+      "risk": "info",
+      "type": "mcp_server",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"

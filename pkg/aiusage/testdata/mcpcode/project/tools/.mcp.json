@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "notes": { "command": "npx", "args": ["-y", "acme-mcp-notes"] },
+    "local": { "command": "node", "args": ["server.js"] },
+    "fetch": { "command": "uvx", "args": ["acme-mcp-fetch==2.1.0"] }
+  }
+}
