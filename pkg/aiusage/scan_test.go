@@ -380,7 +380,7 @@ func TestFlowTreesOnlyForFlowCards(t *testing.T) {
 		if assets.ReadsFlowTrees() != tc.flows {
 			t.Fatalf("%s: reads flow trees = %v, want %v", tc.rules, !tc.flows, tc.flows)
 		}
-		graph, err := buildGraph(filepath.Join(root, "project"), fragbuild.EcosystemPython, false, assets.ReadsFlowTrees())
+		graph, err := buildGraph(filepath.Join(root, "project"), fragbuild.EcosystemPython, false, assets.ReadsFlowTrees(), assets.ReadsValueBindings())
 		if err != nil {
 			t.Fatal(err)
 		}
