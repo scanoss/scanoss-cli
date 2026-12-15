@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Per-item status in remediation answers** (scanoss.api#409). Each entry of
+  `/v3/remediation/intelligence` can carry `status`: `code` `OK` or `ERROR`, with `details`. When
+  it does, the SDK reads it first: the merged batch `status` counts an entry as resolved when its
+  `status.code` is `OK`, and a source fallback names its package from the `SOURCE_FALLBACK`
+  detail's `data.served_purl` (raw `remediation.alternative_purl`), not from `info_message`. When
+  `status` and `info_code` disagree, `status` wins. Answers from servers without `status` are read
+  as before. Detail codes the SDK does not know are ignored. With `--include remediation` the raw
+  output keeps the entry's `status` as the API sends it. In the SDK,
+  `scanoss.ItemResolved(status, info_code)` and
+  `scanoss.ItemAlternative(status, info_code, info_message)`; `scanoss.AlternativeFrom` keeps
+  reading `info_message` alone.
+
+### Removed
+
+- `scanoss.AlternativeFrom` no longer accepts `info_code` `ALTERNATIVE_PURL`, a code no API
+  release sent; the per-item status replaces it.
+
 ## [0.32.2] - 2026-12-16
 
 ### Fixed
