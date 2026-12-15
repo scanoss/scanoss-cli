@@ -85,3 +85,15 @@ def stale():
     args = ["-y", "acme-old@1.0.0"]
     args.append("--debug")
     return acme_mcp.Launch(command="npx", args=args)
+
+
+def overwritten():
+    params = acme_mcp.Params(command="npx", args=["-y", "acme-mcp-unused@1.0.0"])
+    params = acme_mcp.Params(command="uvx", args=["acme-mcp-used==2.0.0"])
+    return params
+
+
+def overwritten_launch():
+    server = acme_mcp.Launch(command="npx", args=["-y", "acme-mcp-started@1.0.0"])
+    server = acme_mcp.Launch(command="npx", args=["-y", "acme-mcp-started@1.0.0", "--verbose"])
+    return server

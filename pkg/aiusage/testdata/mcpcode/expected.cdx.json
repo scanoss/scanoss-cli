@@ -413,6 +413,141 @@
       "type": "application"
     },
     {
+      "bom-ref": "mcp:app.py:92",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 92,
+            "location": "app.py"
+          }
+        ]
+      },
+      "name": "acme-mcp-used",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:api",
+          "value": "acme_mcp.Params"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:role",
+          "value": "client"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "uvx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:pypi/acme-mcp-used@2.0.0",
+      "type": "application",
+      "version": "2.0.0"
+    },
+    {
+      "bom-ref": "mcp:app.py:97",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 97,
+            "location": "app.py"
+          }
+        ]
+      },
+      "name": "acme-mcp-started",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:api",
+          "value": "acme_mcp.Launch"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:role",
+          "value": "client"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "npx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/acme-mcp-started@1.0.0",
+      "type": "application",
+      "version": "1.0.0"
+    },
+    {
+      "bom-ref": "mcp:app.py:98",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 98,
+            "location": "app.py"
+          }
+        ]
+      },
+      "name": "acme-mcp-started",
+      "properties": [
+        {
+          "name": "scanoss:ai:type",
+          "value": "mcp_server"
+        },
+        {
+          "name": "scanoss:ai:mcp:api",
+          "value": "acme_mcp.Launch"
+        },
+        {
+          "name": "scanoss:ai:mcp:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "scanoss:ai:mcp:role",
+          "value": "client"
+        },
+        {
+          "name": "scanoss:ai:mcp:launcher",
+          "value": "npx"
+        },
+        {
+          "name": "scanoss:ai:mcp:verdict",
+          "value": "unknown"
+        },
+        {
+          "name": "scanoss:ai:mcp:pinned",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:npm/acme-mcp-started@1.0.0",
+      "type": "application",
+      "version": "1.0.0"
+    },
+    {
       "bom-ref": "mcp:app.ts:17",
       "evidence": {
         "occurrences": [

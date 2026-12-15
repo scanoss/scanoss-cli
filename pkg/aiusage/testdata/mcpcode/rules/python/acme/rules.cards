@@ -21,7 +21,14 @@ rules:
     severity: "INFO"
     message: "The code is an MCP server"
     ai: {type: mcp_server, api: acme_mcp.Serve, role: server, name: $NAME, risk: info, tier: open}
+  ai.test.acme-params:
+    severity: "INFO"
+    message: "The code describes an MCP server to launch"
+    ai: {type: mcp_server, api: acme_mcp.Params, role: client, effect: describes, transport: stdio, command: $COMMAND, args: $ARGS, args_expr: $ARGS.expr, risk: info, tier: open}
 cards:
+- rule: ai.test.acme-params
+  match: {call: [acme_mcp.Params], args: {command: {bind: C}, args: {bind: A}}}
+  let: {COMMAND: C, ARGS: A}
 - rule: ai.test.acme-launch
   match: {call: [acme_mcp.Launch], args: {command: {bind: C}, args: {bind: A}, name: {bind: N}}}
   let: {COMMAND: C, ARGS: A, NAME: N}

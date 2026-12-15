@@ -311,6 +311,10 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, []co
 			finding.FlowTruncated, finding.Reachability, finding.EntryPoint = true, sbom.AIUnknown, nil
 		}
 		if finding.Category == mcp.Category {
+			// A description of a server that nothing uses reaches no server.
+			if f.ResultDiscarded && mcp.Describes(meta) {
+				continue
+			}
 			server := mcp.FromFields(finding.File, finding.Line, meta)
 			finding.Metadata.AI.Extra = mcp.Public(finding.Metadata.AI.Extra, server)
 			servers = append(servers, codeServer{index: len(out), server: server})

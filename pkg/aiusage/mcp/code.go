@@ -44,11 +44,20 @@ const (
 	fieldAPI         = "api"
 	// fieldInferTransport is "url" on a rule whose client picks SSE for a URL that ends in /sse.
 	fieldInferTransport = "infer_transport"
+	// fieldEffect is "describes" on a rule whose call only builds the description of a server
+	// (its parameters or transport): it reaches a server only once something uses the result.
+	fieldEffect     = "effect"
+	effectDescribes = "describes"
 )
+
+// Describes reports whether a finding's rule matches a call that only describes a server.
+func Describes(f map[string]any) bool {
+	return text(f, fieldEffect) == effectDescribes
+}
 
 // privateFields are never reported: launch arguments and command lines are where code keeps
 // credentials. The source text of an argument list that is an expression is reported.
-var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
+var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport, fieldEffect}
 
 // FromFields returns the server a card finding at file:line describes with its filled ai block.
 // Its name is the one the code gives it, empty when it gives none.
