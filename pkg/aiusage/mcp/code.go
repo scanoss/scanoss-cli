@@ -100,11 +100,11 @@ func Public(f map[string]any, s Server) map[string]any {
 	for _, k := range privateFields {
 		delete(f, k)
 	}
-	// One spelling per transport, the one a config's server has.
-	if declared := text(f, fieldTransport); declared != "" {
-		if f[fieldTransport] = transportOf(declared); s.Transport != "" {
-			f[fieldTransport] = s.Transport
-		}
+	// One spelling per transport, the one a config's server has, also when the transport is inferred.
+	if s.Transport != "" {
+		f[fieldTransport] = s.Transport
+	} else if declared := text(f, fieldTransport); declared != "" {
+		f[fieldTransport] = transportOf(declared)
 	}
 	if _, ok := f[fieldURL]; ok {
 		delete(f, fieldURL)
