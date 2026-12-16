@@ -190,12 +190,11 @@ func harmlessDefault(lit string) bool {
 	if err != nil || u.Scheme == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || redactPath(u.Path) != u.Path {
 		return false
 	}
-	switch host := u.Hostname(); {
-	case host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1":
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "0.0.0.0", "::1":
 		return true
-	default:
-		return placeholderHost(v)
 	}
+	return placeholderHost(v)
 }
 
 // pathWords are the only URL path segments reported; any other segment is shown as hidden,
