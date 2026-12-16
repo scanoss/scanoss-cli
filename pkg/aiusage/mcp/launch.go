@@ -79,6 +79,10 @@ var (
 // launcherName is the program a command runs, without its directory or Windows extension.
 func launcherName(command string) string {
 	name := strings.ToLower(path.Base(strings.ReplaceAll(command, `\`, "/")))
+	// A command line left whole names its program first; what follows may be a credential.
+	if words := strings.Fields(name); len(words) > 1 {
+		name = words[0]
+	}
 	for _, ext := range []string{".exe", ".cmd", ".bat"} {
 		name = strings.TrimSuffix(name, ext)
 	}

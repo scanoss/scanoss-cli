@@ -1276,7 +1276,7 @@
     {
       "bom-ref": "mcp:deepwiki",
       "endpoints": [
-        "https://mcp.acme.dev/wiki"
+        "https://mcp.acme.dev/***"
       ],
       "name": "deepwiki",
       "properties": [

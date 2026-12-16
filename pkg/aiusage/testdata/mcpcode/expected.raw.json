@@ -718,14 +718,14 @@
         "name": "deepwiki",
         "pinned": false,
         "transport": "hosted",
-        "url": "https://mcp.acme.dev/wiki"
+        "url": "https://mcp.acme.dev/***"
       },
       "name": "deepwiki",
       "risk": "info",
       "role": "client",
       "transport": "hosted",
       "type": "mcp_server",
-      "url": "https://mcp.acme.dev/wiki",
+      "url": "https://mcp.acme.dev/***",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"

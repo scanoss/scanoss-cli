@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.2] - 2026-12-16
+
+### Fixed
+
+- `ai-usage` no longer copies credentials from code or MCP configs into its reports. An
+  MCP server URL keeps only known path words (`/mcp`, `/sse`, ...) and shows the rest as
+  `***`; source expressions are reported only when they just say where a value comes from.
+
 ## [0.32.1] - 2026-12-16
 
 ### Fixed

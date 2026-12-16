@@ -38,6 +38,7 @@ const (
 	fieldCommand     = "command"
 	fieldArgs        = "args"
 	fieldFullCommand = "full_command"
+	fieldConfigFile  = "config_file"
 	fieldPackage     = "package"
 	fieldScript      = "script"
 	fieldURL         = "url"
@@ -59,6 +60,7 @@ func FromFields(file string, line int, f map[string]any) Server {
 	if full := strings.Fields(text(f, fieldFullCommand)); command == "" && len(full) > 0 {
 		command, args = full[0], full[1:]
 	}
+	command, args = withoutEnv(command, args)
 	if parts := strings.Fields(command); len(args) == 0 && len(parts) > 1 {
 		command, args = parts[0], parts[1:]
 	}
@@ -80,7 +82,7 @@ func FromFields(file string, line int, f map[string]any) Server {
 		s.URL, s.Transport, s.Placeholder = endpoint, declared, placeholderHost(endpoint)
 		if s.Transport == "" || s.Transport == TransportStdio {
 			s.Transport = TransportHTTP
-			if text(f, fieldInferTransport) == fieldURL && ssePath(endpoint) {
+			if text(f, fieldInferTransport) == fieldURL && ssePath(text(f, fieldURL)) {
 				s.Transport = TransportSSE
 			}
 		}
@@ -98,26 +100,52 @@ func (s Server) Described() bool {
 // Public returns the ai fields of a finding that are reported: without launch arguments, and
 // with the URL and the transport as the server reports them.
 func Public(f map[string]any, s Server) map[string]any {
+	args := stringsOf(f[fieldArgs])
 	for _, k := range privateFields {
 		delete(f, k)
 	}
-	// A launch argument may be a credential: an argument list with a string literal is not reported,
-	// and a command expression only when its literals name a variable or a key.
+	// Code may write a credential into any value: an expression is reported only when its literals
+	// name a variable or a key, and an argument list with any string literal is not reported.
+	for k, v := range f {
+		if !strings.HasSuffix(k, "_expr") {
+			continue
+		}
+		if expr, ok := v.(string); !ok || !safeExpr(expr) {
+			delete(f, k)
+		}
+	}
 	if strings.ContainsAny(text(f, fieldArgs+"_expr"), "\"'`") {
 		delete(f, fieldArgs+"_expr")
 	}
-	if !safeCommandExpr(text(f, fieldCommand+"_expr")) {
-		delete(f, fieldCommand+"_expr")
-	}
 	// A command may be a whole command line: only the program it runs is reported.
-	if command := strings.Fields(text(f, fieldCommand)); len(command) > 0 {
-		f[fieldCommand] = command[0]
+	if _, ok := f[fieldCommand]; ok {
+		program, _ := withoutEnv(text(f, fieldCommand), args)
+		delete(f, fieldCommand)
+		if words := strings.Fields(program); len(words) > 0 {
+			f[fieldCommand] = words[0]
+		}
+	}
+	// A config_file value that is not a path is the config itself, with whatever it holds.
+	if v, ok := f[fieldConfigFile]; ok {
+		if p, isText := v.(string); !isText || !configPath(p) {
+			delete(f, fieldConfigFile)
+		}
 	}
 	// One spelling per transport, the one a config's server has, also when the transport is inferred.
 	if s.Transport != "" {
 		f[fieldTransport] = s.Transport
-	} else if declared := text(f, fieldTransport); declared != "" {
-		f[fieldTransport] = transportOf(declared)
+	} else if declared := transportOf(text(f, fieldTransport)); declared != "" {
+		f[fieldTransport] = declared
+	} else {
+		delete(f, fieldTransport)
+	}
+	// A script given as a URL keeps only what a server URL keeps.
+	if v, ok := f[fieldScript].(string); ok && strings.Contains(v, "://") {
+		if u := safeURL(v); u != "" {
+			f[fieldScript] = u
+		} else {
+			delete(f, fieldScript)
+		}
 	}
 	if _, ok := f[fieldURL]; ok {
 		delete(f, fieldURL)
@@ -127,6 +155,9 @@ func Public(f map[string]any, s Server) map[string]any {
 	}
 	return f
 }
+
+// plainTransport is a transport named by one short word; anything else is not reported.
+var plainTransport = regexp.MustCompile(`^[a-z]{1,20}$`)
 
 // transportOf reads a declared transport: stdio, sse, websocket, hosted, or http for
 // streamable HTTP however it is written.
@@ -141,8 +172,10 @@ func transportOf(declared string) string {
 		return TransportHTTP
 	case t == "ws" || strings.Contains(t, "websocket"):
 		return TransportWebSocket
+	case plainTransport.MatchString(t):
+		return t // stdio, hosted, or a framework's own name such as custom
 	}
-	return t
+	return ""
 }
 
 // scriptRunner is the interpreter a client starts a server's source file with.
@@ -202,13 +235,4 @@ func stringsOf(v any) []string {
 		out = append(out, s)
 	}
 	return out
-}
-
-// nameLookup is a name read through string keys only: os.environ["MCP_COMMAND"], cfg.get('cmd').
-var nameLookup = regexp.MustCompile(`^[A-Za-z_][\w.]*(\[\s*("[\w.-]+"|'[\w.-]+')\s*\]|\.get\(\s*("[\w.-]+"|'[\w.-]+')\s*\))+$`)
-
-// safeCommandExpr reports whether a command expression can be reported: it has no string literal,
-// or it is a name read through string keys. Anything else may carry a launch argument.
-func safeCommandExpr(expr string) bool {
-	return !strings.ContainsAny(expr, "\"'`") || nameLookup.MatchString(expr)
 }
