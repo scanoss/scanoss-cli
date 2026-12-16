@@ -56,10 +56,13 @@ var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_e
 func FromFields(file string, line int, f map[string]any) Server {
 	s := Server{File: file, Line: line, Name: text(f, fieldName)}
 	command, args := text(f, fieldCommand), stringsOf(f[fieldArgs])
-	if command == "" {
-		command = text(f, fieldFullCommand)
+	if full := strings.Fields(text(f, fieldFullCommand)); command == "" && len(full) > 0 {
+		command, args = full[0], full[1:]
 	}
-	command, args = programOf(command, args)
+	command, args = withoutEnv(command, args)
+	if parts := strings.Fields(command); len(args) == 0 && len(parts) > 1 {
+		command, args = parts[0], parts[1:]
+	}
 	if pkg := text(f, fieldPackage); pkg != "" && len(args) == 0 {
 		args = []string{pkg}
 	}
@@ -114,10 +117,10 @@ func Public(f map[string]any, s Server) map[string]any {
 	}
 	// A command may be a whole command line: only the program it runs is reported.
 	if _, ok := f[fieldCommand]; ok {
-		program, _ := programOf(text(f, fieldCommand), nil)
+		program, _ := withoutEnv(text(f, fieldCommand), nil)
 		delete(f, fieldCommand)
-		if program != "" {
-			f[fieldCommand] = program
+		if words := strings.Fields(program); len(words) > 0 {
+			f[fieldCommand] = words[0]
 		}
 	}
 	// A config_file value that is not a path is the config itself, with whatever it holds.

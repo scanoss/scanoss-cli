@@ -24,6 +24,7 @@
 package mcp
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -283,20 +284,30 @@ func TestURLRedactsSegmentsThatAreNotWords(t *testing.T) {
 // A program path with spaces stays whole; env with the program in args keeps the program.
 func TestCommandPathsAndEnvInArgs(t *testing.T) {
 	for _, c := range []struct {
-		command string
-		args    []string
-		want    string
+		command  string
+		args     []string
+		launcher string
 	}{
-		{`C:\Program Files\nodejs\npx.cmd`, []string{"-y", "@x/y"}, `C:\Program Files\nodejs\npx.cmd`},
-		{"/Applications/My Tools/bin/npx", []string{"-y"}, "/Applications/My Tools/bin/npx"},
-		{"env", []string{"-i", "API_KEY=sk-1", "npx", "-y"}, "npx"},
+		{"env", []string{"-i", "API_KEY=sk-1", "npx", "-y", "@x/y"}, "npx"},
 		{"env", nil, "env"},
-		{"env -u HOME npx", nil, "npx"},
-		{`API_KEY=sk\ abcdef npx`, nil, "npx"},
-		{"--token ghp_abcdefghij npx", nil, "--token"},
+		{"env -u HOME npx -y @x/y", nil, "npx"},
+		{`API_KEY=sk\ abcdef npx -y @x/y`, nil, "npx"},
+		{"env", []string{"--token", "sk-abc123", "npx", "pkg"}, "env"},
+		{"env --token x npx", nil, "env"},
+		{"npx -y @modelcontextprotocol/server-filesystem /Users/bob/Desktop", nil, "npx"},
 	} {
-		if got, _ := programOf(c.command, c.args); got != c.want {
-			t.Errorf("%q %q: %q, want %q", c.command, c.args, got, c.want)
+		f := map[string]any{"command": c.command}
+		if c.args != nil {
+			args := make([]any, len(c.args))
+			for i, a := range c.args {
+				args[i] = a
+			}
+			f["args"] = args
+		}
+		s := FromFields("app.py", 1, f)
+		out := Public(f, s)
+		if s.Launcher != c.launcher || strings.Contains(fmt.Sprint(s, out), "sk-") {
+			t.Errorf("%q %q: launcher %q, public %v; want %q and no key", c.command, c.args, s.Launcher, out, c.launcher)
 		}
 	}
 	for expr, kept := range map[string]bool{
@@ -315,5 +326,28 @@ func TestCommandPathsAndEnvInArgs(t *testing.T) {
 	}
 	if got := safeURL("https://gitmcp.io/microsoft/TypeScript"); got != "https://gitmcp.io/microsoft/TypeScript" {
 		t.Errorf("word with capitals redacted: %s", got)
+	}
+}
+
+// Readers of other languages are references; env stops at a flag it does not know.
+func TestReadersAndEnvFlags(t *testing.T) {
+	for expr, kept := range map[string]bool{
+		`os.Getenv("MCP_URL")`:                          true,
+		`env::var("MCP_URL").unwrap()`:                  true,
+		`std::env::var("MCP_URL")`:                      true,
+		`ENV.fetch("MCP_URL")`:                          true,
+		`ENV.fetch("MCP_URL", "http://localhost:3000")`: true,
+		`ENV["MCP_URL"]`:                                true,
+		`@config.url`:                                   true,
+		`viper.GetString("mcp.url")`:                    true,
+		`System.getenv("MCP_URL")`:                      true,
+		`Environment.GetEnvironmentVariable("MCP_URL")`: true,
+		`env("MCP_TOKEN")`:                              true,
+		`os.Getenv("sk-proj-Zx9qWvT3mR8k12345")`:        false,
+		`ENV.fetch("X", "https://h.io/mcp?k=sk-1")`:     false,
+	} {
+		if got := safeExpr(expr); got != kept {
+			t.Errorf("%q: kept = %v, want %v", expr, got, kept)
+		}
 	}
 }

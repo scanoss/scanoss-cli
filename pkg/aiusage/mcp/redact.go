@@ -30,6 +30,18 @@ import (
 	"strings"
 )
 
+// readers are the calls that read a value by its key, per language: add a language's own when
+// MCP cards cover it, with a test.
+var readers = []string{
+	"get", "getenv", // Python os.environ.get, os.getenv, dict.get; JS Map.get, Deno.env.get; Java System.getenv
+	"Getenv", "GetString", // Go os.Getenv, viper.GetString
+	"var",                    // Rust std::env::var
+	"fetch",                  // Ruby ENV.fetch
+	"env",                    // Laravel/Node helpers env("X")
+	"getProperty",            // Java System.getProperty
+	"GetEnvironmentVariable", // C# Environment.GetEnvironmentVariable
+}
+
 // What an expression may be made of to be reported: a name read through string keys or an env
 // getter, optionally wrapped in a URL or string conversion, optionally with a harmless default.
 // Everything else is dropped: the filter allows what it knows, it does not look for secrets.
@@ -37,14 +49,17 @@ var (
 	quoted       = `(?:"[^"\\]*"|'[^'\\]*')`
 	literal      = regexp.MustCompile(quoted + "|`[^`]*`")
 	keyLit       = `(?:"([A-Za-z_][\w.-]{0,63})"|'([A-Za-z_][\w.-]{0,63})')`
-	reference    = regexp.MustCompile(`^(?:getenv\(\s*` + keyLit + `\s*\)|[A-Za-z_$#][\w.$#]*(?:\??\.?\[\s*` + keyLit + `\s*\]|\.(?:get|getenv)\(\s*` + keyLit + `\s*\)|\??\.[A-Za-z_$#][\w$]*)*)$`)
+	name         = `[A-Za-z_$#@][\w$#@]*(?:(?:\.|::)[A-Za-z_$#@][\w$#@]*)*`
+	getter       = `(?:` + strings.Join(readers, "|") + `)`
+	reference    = regexp.MustCompile(`^(?:` + name + `|` + getter + `\(\s*` + keyLit + `\s*\))(?:\??\.?\[\s*` + keyLit + `\s*\]|(?:\.|::)` + getter + `\(\s*` + keyLit + `\s*\)|\??\.[A-Za-z_$#][\w$]*)*$`)
 	keyName      = regexp.MustCompile(keyLit)
 	wrapper      = regexp.MustCompile(`^(?:new\s+)?(?:URL|str|String)\(`)
 	nonNull      = regexp.MustCompile(`([\w\])])!+([.\[?]|$)`)
-	cleanup      = regexp.MustCompile(`^(.+?)\??\.(?:strip|trim|lower|upper|toLowerCase|toUpperCase)\(\)$`)
+	cleanup      = regexp.MustCompile(`^(.+?)\??\.(?:strip|trim|lower|upper|toLowerCase|toUpperCase|unwrap|to_s)\(\)$`)
 	withOp       = regexp.MustCompile(`^(.+?)\s*(?:\?\?|\|\||\bor\b)\s*(` + quoted + `|None|null|undefined|\d+)$`)
-	withArg      = regexp.MustCompile(`^((?:[A-Za-z_][\w.]*\.)?(?:get|getenv))\(\s*(` + keyLit + `)\s*,\s*(?:default\s*=\s*)?(` + quoted + `|None|null|undefined|\d+)\s*\)$`)
-	plainCode    = regexp.MustCompile(`^[\w.$#?!()\[\]{}\s<>:|&,=*+-]+$`)
+	withArg      = regexp.MustCompile(`^((?:` + name + `(?:\.|::))?` + getter + `)\(\s*(` + keyLit + `)\s*,\s*(?:default\s*=\s*)?(` + quoted + `|None|null|undefined|nil|\d+)\s*\)$`)
+	assignment   = regexp.MustCompile(`^[A-Za-z_]\w*=`)
+	plainCode    = regexp.MustCompile(`^[\w.$#@?!()\[\]{}\s<>:|&,=*+-]+$`)
 	strayHash    = regexp.MustCompile(`(?:^|[^.\w])#|\w#`)
 	plainDefault = regexp.MustCompile(`^["'][a-z][a-z-]{0,19}["']$`)
 	comment      = regexp.MustCompile(`//|/\*|(?:^|\s)#`)
@@ -166,7 +181,7 @@ func closeOf(e string, open int) int {
 // URL on the local machine or a reserved example domain. Any other text may be a credential.
 func harmlessDefault(lit string) bool {
 	switch lit {
-	case "None", "null", "undefined", `""`, "''":
+	case "None", "null", "undefined", "nil", `""`, "''":
 		return true
 	}
 	if strings.Trim(lit, "0123456789") == "" {
@@ -241,31 +256,29 @@ func digitCount(s string) int {
 	return n
 }
 
-// programOf returns the program a command runs and its arguments, skipping the environment
-// assignments and env flags in front of it (TOKEN=x npx, env -i API_KEY=x npx): they are not
-// reported.
-func programOf(command string, args []string) (string, []string) {
-	first := shellWords(command)
-	if len(first) == 0 {
-		return "", args
+// withoutEnv drops the environment set up in front of a command (TOKEN=x npx, env -i KEY=x npx),
+// which may hold a credential, and returns the program with every word after it. A command that
+// starts with neither is returned unchanged.
+func withoutEnv(command string, args []string) (string, []string) {
+	words := shellWords(command)
+	if len(words) == 0 || !assignment.MatchString(words[0]) && path.Base(words[0]) != "env" {
+		return command, args
 	}
-	if c := strings.TrimSpace(command); onePath(c) {
-		return c, args
-	}
-	words := append(first[:len(first):len(first)], args...)
+	words = append(words, args...)
 	sawEnv := false
 	for len(words) > 0 {
 		w := words[0]
 		switch {
-		case strings.Contains(w, "=") && !strings.HasPrefix(w, "-"):
+		case assignment.MatchString(w):
 			words = words[1:]
 		case path.Base(w) == "env":
 			sawEnv, words = true, words[1:]
-		case sawEnv && strings.HasPrefix(w, "-"):
+		case sawEnv && envFlagWithValue[w]:
+			words = words[min(2, len(words)):]
+		case sawEnv && envFlag[w]:
 			words = words[1:]
-			if envFlagWithValue[w] && len(words) > 0 {
-				words = words[1:]
-			}
+		case sawEnv && strings.HasPrefix(w, "-"):
+			return "env", nil // a flag env does not take: its value could be read as the program
 		default:
 			return w, words[1:]
 		}
@@ -276,12 +289,8 @@ func programOf(command string, args []string) (string, []string) {
 	return "", nil
 }
 
-// onePath reports whether a command is one program path with spaces in a folder name
-// (C:\\Program Files\\nodejs\\npx.cmd): its last element holds no space and no assignment.
-func onePath(c string) bool {
-	i := strings.LastIndexAny(c, `/\\`)
-	return i > 0 && strings.ContainsAny(c[:i], " ") && !strings.ContainsAny(c[i:], " \t=") && !strings.Contains(c[:i], "=")
-}
+// envFlag are env's flags that take no value.
+var envFlag = map[string]bool{"-i": true, "--ignore-environment": true, "-0": true, "--null": true, "-v": true, "--debug": true, "-": true}
 
 // envFlagWithValue are env's flags that take the next word as their value.
 var envFlagWithValue = map[string]bool{"-u": true, "--unset": true, "-C": true, "--chdir": true, "-S": true, "--split-string": true, "-P": true}
