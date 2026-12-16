@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.4] - 2026-12-16
+
+### Changed
+
+- `--classify-snippets` docs and flag help: `/v3/file-contents/` is public on
+  `api.scanoss.com` and needs no API key.
+- When the server refuses file contents (401/403), the summary no longer blames the
+  API key: it says the server may need one or keep the endpoint private.
+
+## [0.31.3] - 2026-12-15
+
 ### Changed
 
 - `vulnerabilities reach` skips unrelated language directories before decoding rules.
