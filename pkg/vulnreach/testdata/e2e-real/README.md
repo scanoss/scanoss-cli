@@ -189,15 +189,13 @@ supporting `mine-graph -ecosystem ... -workspace ... -output ...`. First prepare
 locked npm sources with `(cd projects/npm-transitive-reach && npm ci --ignore-scripts --no-audit --no-fund)`.
 The replay itself does not fetch packages or contact a service.
 
-The replay expects a worker built with reach v0.80.0. The CLI uses v0.80.1,
-which changes card loading and keeps the same graph algorithms. A worker on v0.79.0 writes
-Ruby and C# graphs with older algorithm ids (`graph-algo-rb-10`, `graph-algo-cs-3`) and
-is rejected.
+The replay expects a worker built with Reach v0.82.0 and exercises the CLI reader
+from Reach v0.80.3. It rejects older producer versions and graph algorithms.
 
 The worker mines seven fresh fragments in a private temporary directory. Before analyzing
-any app, the runner checks npm package names and versions, graph counts, schema 1.42,
-producer `reach-v0.80.0`, and algorithms `graph-algo-node-23`, `graph-algo-rb-11`,
-`graph-algo-cs-4`. It prints producer evidence to stderr and six verdict rows to stdout.
+any app, the runner checks npm package names and versions, graph counts, schema 1.43,
+producer `reach-v0.82.0`, and algorithms `graph-algo-node-23`, `graph-algo-rb-11`,
+`graph-algo-cs-5`. It prints producer evidence to stderr and six verdict rows to stdout.
 Fragments are removed on exit. To test the fragment checks without the worker or any
 fixtures installed, run `go test -count=1 ./cms-replay` from this directory.
 

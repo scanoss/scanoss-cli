@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	producer          = "reach-v0.80.0"
+	producer          = "reach-v0.82.0"
 	expectedFragments = 7
 )
 
@@ -56,7 +56,7 @@ var fixtures = []fixture{
 		},
 	},
 	{
-		project: "csharp", ecosystem: fragbuild.EcosystemCSharp, algorithm: "graph-algo-cs-4",
+		project: "csharp", ecosystem: fragbuild.EcosystemCSharp, algorithm: "graph-algo-cs-5",
 		cards: "ruby-csharp-cards", advisory: "GHSA-5crp-9r3c-p9vr",
 		function: "Newtonsoft.Json.Linq.(JToken).Parse#1",
 		deps: []appreach.Dependency{
@@ -196,7 +196,7 @@ func decode(raw []byte, f fixture, key vr.ComponentKey) (vr.Fragment, error) {
 		return vr.Fragment{}, err
 	}
 	m := header.Meta
-	if header.Schema != "graph-fragment-1.42" || m.ToolName != "reach-miner" || m.ToolVersion != producer ||
+	if header.Schema != "graph-fragment-1.43" || m.ToolName != "reach-miner" || m.ToolVersion != producer ||
 		m.Ecosystem != f.ecosystem || m.GraphAlgoVersion != f.algorithm {
 		return vr.Fragment{}, fmt.Errorf("unexpected fragment %s %s %s %s %s", header.Schema, m.ToolName, m.ToolVersion, m.Ecosystem, m.GraphAlgoVersion)
 	}
