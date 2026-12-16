@@ -48,3 +48,22 @@ func TestPublicTransportMatchesServer(t *testing.T) {
 		t.Errorf("no transport known: got %v", got[fieldTransport])
 	}
 }
+
+// No launch argument reaches the report, whether the code writes it in the command or in an expression.
+func TestPublicDropsLaunchArguments(t *testing.T) {
+	f := map[string]any{
+		"command":      "npx -y @acme/mcp --api-key sk-live-123",
+		"args_expr":    `["--token", "s3cret"] + extra`,
+		"command_expr": "cmd",
+	}
+	got := Public(f, FromFields("app.py", 1, f))
+	if got[fieldCommand] != "npx" {
+		t.Errorf("command = %v, want npx", got[fieldCommand])
+	}
+	if _, ok := got["args_expr"]; ok {
+		t.Errorf("args_expr with a literal is reported: %v", got["args_expr"])
+	}
+	if got["command_expr"] != "cmd" {
+		t.Errorf("command_expr without a literal = %v, want cmd", got["command_expr"])
+	}
+}

@@ -47,8 +47,11 @@ const (
 )
 
 // privateFields are never reported: launch arguments and command lines are where code keeps
-// credentials. The source text of an argument list that is an expression is reported.
+// credentials.
 var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
+
+// launchExprs are expressions reported only when they hold no string literal, which may be a credential.
+var launchExprs = []string{fieldArgs + "_expr", fieldCommand + "_expr"}
 
 // FromFields returns the server a card finding at file:line describes with its filled ai block.
 // Its name is the one the code gives it, empty when it gives none.
@@ -99,6 +102,15 @@ func (s Server) Described() bool {
 func Public(f map[string]any, s Server) map[string]any {
 	for _, k := range privateFields {
 		delete(f, k)
+	}
+	for _, k := range launchExprs {
+		if strings.ContainsAny(text(f, k), "\"'`") {
+			delete(f, k)
+		}
+	}
+	// A command may be a whole command line: only the program it runs is reported.
+	if command := strings.Fields(text(f, fieldCommand)); len(command) > 0 {
+		f[fieldCommand] = command[0]
 	}
 	// One spelling per transport, the one a config's server has, also when the transport is inferred.
 	if s.Transport != "" {
