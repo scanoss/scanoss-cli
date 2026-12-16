@@ -194,21 +194,6 @@ func TestConfigFileOnlyAPath(t *testing.T) {
 	}
 }
 
-// A path segment that looks like a key is dropped from a reported URL.
-func TestURLDropsKeysInThePath(t *testing.T) {
-	for raw, want := range map[string]string{
-		"https://actions.zapier.com/mcp/sk-ak-XXXXXXXX/sse":      "https://actions.zapier.com/mcp/REDACTED/sse",
-		"https://h.example/mcp/a1b2c3d4e5f6a7b8c9d0e1f2a3b4/sse": "https://h.example/mcp/REDACTED/sse",
-		"https://user:pw@mcp.example.com/mcp?token=x#f":          "https://mcp.example.com/mcp",
-		"https://mcp.example.com/v1/mcp":                         "https://mcp.example.com/v1/mcp",
-		"http://localhost:8000/sse":                              "http://localhost:8000/sse",
-	} {
-		if got := safeURL(raw); got != want {
-			t.Errorf("%s: %s, want %s", raw, got, want)
-		}
-	}
-}
-
 // The second round of cases: defaults, keys, comments and commands that may carry a credential.
 func TestExprAllowsOnlyKnownShapes(t *testing.T) {
 	for expr, kept := range map[string]bool{
@@ -265,22 +250,6 @@ func TestConfigFileMustBeAConfigPath(t *testing.T) {
 	}
 }
 
-// URL path segments that do not read as words are replaced, never dropped silently.
-func TestURLRedactsSegmentsThatAreNotWords(t *testing.T) {
-	for raw, want := range map[string]string{
-		"https://api.example.com/tenants/3f2b8c1e-4d5a-4b6c-9e7f-0a1b2c3d4e5f/mcp": "https://api.example.com/tenants/REDACTED/mcp",
-		"https://h.io/mcp/Zx9qWvTmRkLpnBYtQwErTyUiOp":                              "https://h.io/mcp/REDACTED",
-		"https://h.io/hf_abcdefghijklmnopqrstuv/mcp":                               "https://h.io/REDACTED/mcp",
-		"https://server.smithery.ai/@owner/name/mcp":                               "https://server.smithery.ai/@owner/name/mcp",
-		"https://h.io/2024-11-05/mcp":                                              "https://h.io/2024-11-05/mcp",
-		"https://h.io/servers/github-issues/mcp":                                   "https://h.io/servers/github-issues/mcp",
-	} {
-		if got := safeURL(raw); got != want {
-			t.Errorf("%s: %s, want %s", raw, got, want)
-		}
-	}
-}
-
 // A program path with spaces stays whole; env with the program in args keeps the program.
 func TestCommandPathsAndEnvInArgs(t *testing.T) {
 	for _, c := range []struct {
@@ -320,12 +289,6 @@ func TestCommandPathsAndEnvInArgs(t *testing.T) {
 		if got := safeExpr(expr); got != kept {
 			t.Errorf("%q: kept = %v, want %v", expr, got, kept)
 		}
-	}
-	if got := safeURL("https://h.io/@sk-live-abc/mcp"); strings.Contains(got, "sk-live") {
-		t.Errorf("@ segment kept: %s", got)
-	}
-	if got := safeURL("https://gitmcp.io/microsoft/TypeScript"); got != "https://gitmcp.io/microsoft/TypeScript" {
-		t.Errorf("word with capitals redacted: %s", got)
 	}
 }
 

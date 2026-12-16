@@ -25,6 +25,7 @@ package mcp
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -81,7 +82,7 @@ func FromFields(file string, line int, f map[string]any) Server {
 		s.URL, s.Transport, s.Placeholder = endpoint, declared, placeholderHost(endpoint)
 		if s.Transport == "" || s.Transport == TransportStdio {
 			s.Transport = TransportHTTP
-			if text(f, fieldInferTransport) == fieldURL && ssePath(endpoint) {
+			if text(f, fieldInferTransport) == fieldURL && ssePath(text(f, fieldURL)) {
 				s.Transport = TransportSSE
 			}
 		}
@@ -154,6 +155,9 @@ func Public(f map[string]any, s Server) map[string]any {
 	return f
 }
 
+// plainTransport is a transport named by one short word; anything else is not reported.
+var plainTransport = regexp.MustCompile(`^[a-z]{1,20}$`)
+
 // transportOf reads a declared transport: stdio, sse, websocket, hosted, or http for
 // streamable HTTP however it is written.
 func transportOf(declared string) string {
@@ -167,8 +171,8 @@ func transportOf(declared string) string {
 		return TransportHTTP
 	case t == "ws" || strings.Contains(t, "websocket"):
 		return TransportWebSocket
-	case t == TransportStdio || t == "hosted":
-		return t
+	case plainTransport.MatchString(t):
+		return t // stdio, hosted, or a framework's own name such as custom
 	}
 	return ""
 }

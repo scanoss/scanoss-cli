@@ -231,11 +231,11 @@ func commandOf(spec *node) (string, []string) {
 	return strings.TrimSpace(command), args
 }
 
-// safeURL keeps the scheme, host and path of a URL: userinfo and query strings carry tokens.
+// safeURL keeps the scheme and host of a URL: its path, userinfo and query may carry a key.
 func safeURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return ""
 	}
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: redactPath(u.Path)}).String()
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
 }
