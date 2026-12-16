@@ -132,7 +132,7 @@ type ClassifySummary struct {
 	// Removed is how many snippet matches FilterFalsePositives removed.
 	Removed int
 	// DeniedStatus is the HTTP status (401 or 403) the API answered a file-contents request with,
-	// or 0. Every match needs its OSS file, so a key without file-contents access scores nothing.
+	// or 0. Every match needs its OSS file, so a server that refuses file contents scores nothing.
 	DeniedStatus int
 	// Err is set when the classifier could not start; nothing was scored.
 	Err error
@@ -451,7 +451,7 @@ func classifySnippets(ctx context.Context, opts Options, scanRoot string, inv *s
 }
 
 // deniedRecorder passes file-contents requests through and remembers the first 401 or 403, so
-// the summary can say the API key lacks file-contents access instead of only counting failures.
+// the summary can say the server refused file contents instead of only counting failures.
 type deniedRecorder struct {
 	api    scanoss.ContentsAPI
 	status atomic.Int32

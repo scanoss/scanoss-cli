@@ -627,7 +627,7 @@ func classificationSummary(c scanpipeline.ClassifySummary, filtered bool) string
 		line += fmt.Sprintf("; %d could not be scored", unscored)
 	}
 	if c.DeniedStatus != 0 {
-		line += fmt.Sprintf(" (the API refused file contents with HTTP %d: the API key needs file-contents access)", c.DeniedStatus)
+		line += fmt.Sprintf(" (the API refused file contents with HTTP %d: the server refused file-contents access (it may need an API key or keep the endpoint private))", c.DeniedStatus)
 	}
 	return line
 }

@@ -484,8 +484,8 @@ scored, proposed and removed, and how many could not be scored:
 Snippet classifier (model lr-d51f2e100211, threshold 0.7): scored 52 of 56 snippet matches, 6 proposed as false positives; 4 could not be scored
 ```
 
-When the API answers 401 or 403 for file contents (for example a self-hosted server that keeps
-the endpoint private), the summary says so, and nothing was scored.
+When the server answers 401 or 403 for file contents (for example a self-hosted server that keeps
+the endpoint private or needs an API key for it), the summary says so, and nothing was scored.
 
 > **Review, do not trust blindly.** At `0.7` the classifier proposes false positives for a person
 > to confirm. On 8 public application repositories (876 snippet matches) it reached a

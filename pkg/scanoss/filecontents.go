@@ -38,7 +38,7 @@ var serviceFileContents = Service{Name: "file.contents", endpoint: "/v3/file-con
 
 // ContentsAPI is the raw file-content surface. It serves the source of a matched OSS
 // file by the file_hash the scan reported for it, which the snippet classifier needs to
-// score a match. It needs an API key with file-contents access.
+// score a match. It is public on api.scanoss.com; a self-hosted server may require an API key.
 type ContentsAPI interface {
 	// File returns the raw text of the file with the given hash. start and end are a
 	// 1-based inclusive line range; pass 0 for either to leave it at the default (line
