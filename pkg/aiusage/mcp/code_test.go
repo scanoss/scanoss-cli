@@ -67,3 +67,26 @@ func TestPublicDropsLaunchArguments(t *testing.T) {
 		t.Errorf("command_expr without a literal = %v, want cmd", got["command_expr"])
 	}
 }
+
+// A command expression is kept only when it names where the command comes from.
+func TestCommandExprKeepsNamesOnly(t *testing.T) {
+	for expr, kept := range map[string]bool{
+		`os.environ["MCP_COMMAND"]`:   true,
+		`cfg['cmd']`:                  true,
+		`settings.get("mcp_command")`: true,
+		"cmd":                         true,
+		"self.servers[0]":             true,
+		`f"npx server --token {k}"`:   false,
+		`"uvx " + pkg`:                false,
+		`base + "--api-key=sk-123"`:   false,
+		`["npx", "-y", "@acme/server", "--token=ghp"]`: false,
+		`os.environ.get("CMD", "ghp_abc123")`:          false,
+		`"unterminated`:                                false,
+	} {
+		f := map[string]any{"command_expr": expr}
+		_, ok := Public(f, FromFields("app.py", 1, f))["command_expr"]
+		if ok != kept {
+			t.Errorf("%s: kept = %v, want %v", expr, ok, kept)
+		}
+	}
+}

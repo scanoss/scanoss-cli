@@ -25,6 +25,7 @@ package mcp
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -49,9 +50,6 @@ const (
 // privateFields are never reported: launch arguments and command lines are where code keeps
 // credentials.
 var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
-
-// launchExprs are expressions reported only when they hold no string literal, which may be a credential.
-var launchExprs = []string{fieldArgs + "_expr", fieldCommand + "_expr"}
 
 // FromFields returns the server a card finding at file:line describes with its filled ai block.
 // Its name is the one the code gives it, empty when it gives none.
@@ -103,10 +101,13 @@ func Public(f map[string]any, s Server) map[string]any {
 	for _, k := range privateFields {
 		delete(f, k)
 	}
-	for _, k := range launchExprs {
-		if strings.ContainsAny(text(f, k), "\"'`") {
-			delete(f, k)
-		}
+	// A launch argument may be a credential: an argument list with a string literal is not reported,
+	// and a command expression only when its literals name a variable or a key.
+	if strings.ContainsAny(text(f, fieldArgs+"_expr"), "\"'`") {
+		delete(f, fieldArgs+"_expr")
+	}
+	if !safeCommandExpr(text(f, fieldCommand+"_expr")) {
+		delete(f, fieldCommand+"_expr")
 	}
 	// A command may be a whole command line: only the program it runs is reported.
 	if command := strings.Fields(text(f, fieldCommand)); len(command) > 0 {
@@ -201,4 +202,13 @@ func stringsOf(v any) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+// nameLookup is a name read through string keys only: os.environ["MCP_COMMAND"], cfg.get('cmd').
+var nameLookup = regexp.MustCompile(`^[A-Za-z_][\w.]*(\[\s*("[\w.-]+"|'[\w.-]+')\s*\]|\.get\(\s*("[\w.-]+"|'[\w.-]+')\s*\))+$`)
+
+// safeCommandExpr reports whether a command expression can be reported: it has no string literal,
+// or it is a name read through string keys. Anything else may carry a launch argument.
+func safeCommandExpr(expr string) bool {
+	return !strings.ContainsAny(expr, "\"'`") || nameLookup.MatchString(expr)
 }
