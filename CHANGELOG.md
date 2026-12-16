@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ai-usage` reports MCP servers launched or defined in code, one finding per
+  server, with the same package and verdict as one in `.mcp.json`. A value the
+  code does not fix is reported as an expression, never guessed.
+
 ## [0.31.4] - 2026-12-16
 
 ### Changed

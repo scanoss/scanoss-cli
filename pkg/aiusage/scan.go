@@ -117,16 +117,24 @@ func Scan(ctx context.Context, target string, opts Options) (*sbom.AIUsage, erro
 		}
 		findings = append(findings, found...)
 	}
+	var launched []codeServer
 	for _, lang := range langs {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		found, skipped, err := scanLanguage(root, lang, opts)
+		found, servers, skipped, err := scanLanguage(root, lang, opts)
 		if err != nil {
 			return nil, fmt.Errorf("aiusage: %s: %w", lang, err)
 		}
+		for _, s := range servers {
+			s.index += len(findings)
+			launched = append(launched, s)
+		}
 		findings = append(findings, found...)
 		rules.info.SkippedCards += skipped
+	}
+	if err := judgeCode(ctx, vulnerabilities(opts), findings, launched); err != nil {
+		return nil, fmt.Errorf("aiusage: mcp: %w", err)
 	}
 	report := newReport([]sbom.AIRuleset{rules.info}, findings)
 	if opts.Reachability {
@@ -194,34 +202,76 @@ func scanMCP(ctx context.Context, root string, api scanoss.VulnerabilityAPI) ([]
 	return mcp.Findings(servers, verdicts), nil
 }
 
-func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, int, error) {
+// codeServer is an MCP server a card finding names, with the index of its finding.
+type codeServer struct {
+	index  int
+	server mcp.Server
+}
+
+// judgeCode sets the verdict of each MCP server code launches, as scanMCP does for configs.
+func judgeCode(ctx context.Context, api scanoss.VulnerabilityAPI, findings []sbom.AIUsageFinding, launched []codeServer) error {
+	if len(launched) == 0 {
+		return nil
+	}
+	servers := make([]mcp.Server, len(launched))
+	for i, s := range launched {
+		servers[i] = s.server
+	}
+	var verdicts []mcp.Verdict
+	if api == nil {
+		if n := mcp.Checkable(servers); n > 0 {
+			slog.Warn("MCP server verdicts not checked: no API key; they are reported as unknown", "servers", n)
+		}
+	} else {
+		var err error
+		if verdicts, err = mcp.Judge(ctx, api, servers); err != nil {
+			return fmt.Errorf("%w: %w (%d MCP servers could not be checked)", ErrVerdictsUnavailable, err, mcp.Checkable(servers))
+		}
+	}
+	for i, s := range launched {
+		ai := &findings[s.index].Metadata.AI
+		// A placeholder endpoint and a server the code does not describe have nothing to judge.
+		if s.server.Placeholder || !s.server.Described() {
+			mcp.Describe(ai, s.server)
+			continue
+		}
+		v := mcp.Verdict{Status: mcp.StatusUnknown}
+		if i < len(verdicts) {
+			v = verdicts[i]
+		}
+		mcp.Apply(ai, s.server, v)
+	}
+	return nil
+}
+
+func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, []codeServer, int, error) {
 	ecosystem := cardLanguages[cards].ecosystem
 	cardsDir := filepath.Join(opts.RulesDir, cards)
 	assets, err := loadCards(cardsDir, cards)
 	if err != nil {
-		return nil, 0, fmt.Errorf("load cards: %w", err)
+		return nil, nil, 0, fmt.Errorf("load cards: %w", err)
 	}
 	ruleMeta, err := loadRuleMetadata(cardsDir)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	graph, err := buildGraph(root, ecosystem, opts.IncludeTests, assets.ReadsFlowTrees())
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	export := fragbuild.Build(fragbuild.Input{Graph: graph, Ecosystem: ecosystem, ProjectRoot: root})
 	compactInternalEdges(&export)
 	raw, err := json.Marshal(export)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	var frag cardmatch.FragmentJSON
 	if err := json.Unmarshal(raw, &frag); err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	matched, _, err := assets.Match(&frag)
 	if err != nil {
-		return nil, 0, fmt.Errorf("match cards: %w", err)
+		return nil, nil, 0, fmt.Errorf("match cards: %w", err)
 	}
 	skipped := assets.Skipped()
 	warnSkipped(cards, skipped)
@@ -230,6 +280,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, int,
 		reach = newReachability(root, ecosystem, graph)
 	}
 	out := make([]sbom.AIUsageFinding, 0, len(matched))
+	var servers []codeServer
 	for _, f := range matched {
 		meta := typedMetadata(f.MetadataFields(), ruleMeta[f.RuleID])
 		resolveModel(meta, ruleMeta[f.RuleID], f.Constants)
@@ -238,7 +289,7 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, int,
 		}
 		finding, err := newFinding(f.RuleID, f.File, f.Line, meta)
 		if err != nil {
-			return nil, 0, err
+			return nil, nil, 0, err
 		}
 		switch {
 		case finding.Category == CategoryAgentTool:
@@ -259,9 +310,14 @@ func scanLanguage(root, cards string, opts Options) ([]sbom.AIUsageFinding, int,
 			// A flow cut short does not say where it starts, so nor whether it runs.
 			finding.FlowTruncated, finding.Reachability, finding.EntryPoint = true, sbom.AIUnknown, nil
 		}
+		if finding.Category == mcp.Category {
+			server := mcp.FromFields(finding.File, finding.Line, meta)
+			finding.Metadata.AI.Extra = mcp.Public(finding.Metadata.AI.Extra, server)
+			servers = append(servers, codeServer{index: len(out), server: server})
+		}
 		out = append(out, finding)
 	}
-	return out, len(skipped), nil
+	return out, servers, len(skipped), nil
 }
 
 // loadCards loads the cards of one card language. A card this version cannot read is left out
@@ -282,9 +338,10 @@ func warnSkipped(cards string, skipped []cardmatch.SkippedCard) {
 }
 
 // buildGraph parses root; flows also records the value flow trees, which only flow cards read.
+// Call arguments carry their literals: cards read values as data from them.
 func buildGraph(root, ecosystem string, includeTests, flows bool) (*callgraph.CallGraph, error) {
 	aicontracts.Install()
-	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests), callgraph.WithFlowReturns(flows))
+	parser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests), callgraph.WithFlowReturns(flows), callgraph.WithArgumentLiterals(true))
 	builder := callgraph.NewBuilderForEcosystem(ecosystem, parser)
 	patterns := skip.DefaultPatterns()
 	if !includeTests {
