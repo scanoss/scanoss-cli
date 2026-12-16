@@ -25,7 +25,6 @@ package mcp
 
 import (
 	"net/url"
-	"regexp"
 	"strings"
 )
 
@@ -38,6 +37,7 @@ const (
 	fieldCommand     = "command"
 	fieldArgs        = "args"
 	fieldFullCommand = "full_command"
+	fieldConfigFile  = "config_file"
 	fieldPackage     = "package"
 	fieldScript      = "script"
 	fieldURL         = "url"
@@ -56,12 +56,10 @@ var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_e
 func FromFields(file string, line int, f map[string]any) Server {
 	s := Server{File: file, Line: line, Name: text(f, fieldName)}
 	command, args := text(f, fieldCommand), stringsOf(f[fieldArgs])
-	if full := strings.Fields(text(f, fieldFullCommand)); command == "" && len(full) > 0 {
-		command, args = full[0], full[1:]
+	if command == "" {
+		command = text(f, fieldFullCommand)
 	}
-	if parts := strings.Fields(command); len(args) == 0 && len(parts) > 1 {
-		command, args = parts[0], parts[1:]
-	}
+	command, args = programOf(command, args)
 	if pkg := text(f, fieldPackage); pkg != "" && len(args) == 0 {
 		args = []string{pkg}
 	}
@@ -115,8 +113,18 @@ func Public(f map[string]any, s Server) map[string]any {
 		delete(f, fieldArgs+"_expr")
 	}
 	// A command may be a whole command line: only the program it runs is reported.
-	if command := strings.Fields(text(f, fieldCommand)); len(command) > 0 {
-		f[fieldCommand] = command[0]
+	if _, ok := f[fieldCommand]; ok {
+		program, _ := programOf(text(f, fieldCommand), nil)
+		delete(f, fieldCommand)
+		if program != "" {
+			f[fieldCommand] = program
+		}
+	}
+	// A config_file value that is not a path is the config itself, with whatever it holds.
+	if v, ok := f[fieldConfigFile]; ok {
+		if p, isText := v.(string); !isText || !configPath(p) {
+			delete(f, fieldConfigFile)
+		}
 	}
 	// One spelling per transport, the one a config's server has, also when the transport is inferred.
 	if s.Transport != "" {
@@ -207,13 +215,4 @@ func stringsOf(v any) []string {
 		out = append(out, s)
 	}
 	return out
-}
-
-// nameLookup is a name read through string keys only: os.environ["MCP_COMMAND"], cfg.get('cmd').
-var nameLookup = regexp.MustCompile(`^[A-Za-z_][\w.]*(\[\s*("[\w.-]+"|'[\w.-]+')\s*\]|\.(get|getenv)\(\s*("[\w.-]+"|'[\w.-]+')\s*\))+$`)
-
-// safeExpr reports whether an expression can be reported: it has no string literal, or it is a
-// name read through string keys. Anything else may carry a credential.
-func safeExpr(expr string) bool {
-	return !strings.ContainsAny(expr, "\"'`") || nameLookup.MatchString(expr)
 }

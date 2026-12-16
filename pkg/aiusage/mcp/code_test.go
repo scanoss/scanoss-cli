@@ -23,7 +23,10 @@
 
 package mcp
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The top-level transport is the server's, whether the rule declares it or the CLI infers it.
 func TestPublicTransportMatchesServer(t *testing.T) {
@@ -102,5 +105,96 @@ func TestExprNotTextIsDropped(t *testing.T) {
 	f := map[string]any{"url_expr": []any{"https://h/mcp?token=x"}}
 	if _, ok := Public(f, FromFields("app.py", 1, f))["url_expr"]; ok {
 		t.Error("a non-text expression is reported")
+	}
+}
+
+// The cases the expression filter was checked against: each source reference is kept, each
+// expression that may carry a credential is dropped.
+func TestExprSourceReferencesAndLeaks(t *testing.T) {
+	for expr, kept := range map[string]bool{
+		`new URL(process.env["MCP_URL"])`:                                true,
+		`new URL(Deno.env.get("MCP_URL"))`:                               true,
+		`URL(os.environ["MCP_URL"])`:                                     true,
+		`str(os.environ["MCP_URL"])`:                                     true,
+		`os.environ["MCP_URL"].strip()`:                                  true,
+		`getenv("MCP_URL")`:                                              true,
+		`os.environ.get("MCP_URL", None)`:                                true,
+		`os.environ.get("MCP_SERVER_URL", "https://localhost:3000/sse")`: true,
+		`process.env.MCP_URL ?? "http://localhost:3000/mcp"`:             true,
+		`name or "mcp-server"`:                                           true,
+		`config.mcp?.["url"]`:                                            true,
+		`this.#url`:                                                      true,
+		`new URL(base /* sk-live-123 */)`:                                false,
+		`base // sk-live-123`:                                            false,
+		`os.environ.get("MCP_URL", "https://h/mcp?token=x")`:             false,
+		`os.environ.get("MCP_URL", "sk-live-1234567890")`:                false,
+		`process.env.KEY ?? "ghp_abcdefghijklmnop"`:                      false,
+		`f"{base}/mcp"`:                                                  false,
+		"`http://localhost:${port}/mcp`":                                 false,
+		`urljoin(base, "mcp")`:                                           false,
+		`new URL("https://mcp.acme.com/mcp?token=" + tok)`:               false,
+	} {
+		f := map[string]any{"url_expr": expr}
+		if _, ok := Public(f, FromFields("app.py", 1, f))["url_expr"]; ok != kept {
+			t.Errorf("%s: kept = %v, want %v", expr, ok, kept)
+		}
+	}
+}
+
+// Only the program a command runs is reported: not its inline arguments or the environment
+// assignments in front of it.
+func TestCommandReportsTheProgramOnly(t *testing.T) {
+	for _, tc := range []struct {
+		fields   map[string]any
+		launcher string
+		command  string
+	}{
+		{map[string]any{"command": "node server.js --token sk-live-X", "args": []any{"--port", "1"}}, "node", "node"},
+		{map[string]any{"command": "/usr/bin/env API_KEY=sk-live-X npx", "args": []any{"-y", "srv"}}, "npx", "npx"},
+		{map[string]any{"command": "TOKEN=sk-live-X npx", "args": []any{"-y", "srv"}}, "npx", "npx"},
+		{map[string]any{"full_command": "API_KEY=sk-live-X npx -y srv"}, "npx", ""},
+	} {
+		s := FromFields("app.py", 1, tc.fields)
+		got := Public(tc.fields, s)
+		if s.Launcher != tc.launcher {
+			t.Errorf("%v: launcher = %q, want %q", tc.fields, s.Launcher, tc.launcher)
+		}
+		if c, _ := got["command"].(string); c != tc.command {
+			t.Errorf("%v: command = %q, want %q", tc.fields, c, tc.command)
+		}
+		for k, v := range got {
+			if s, ok := v.(string); ok && strings.Contains(strings.ToLower(s), "sk-live") {
+				t.Errorf("%v: %s reports %q", tc.fields, k, s)
+			}
+		}
+	}
+}
+
+// A config_file that holds the config itself is not reported; a path is.
+func TestConfigFileOnlyAPath(t *testing.T) {
+	for v, kept := range map[string]bool{
+		".mcp.json":               true,
+		"config/mcp servers.json": true,
+		`{"mcpServers":{"x":{"env":{"API_KEY":"sk-live-X"}}}}`: false,
+	} {
+		f := map[string]any{"config_file": v}
+		if _, ok := Public(f, FromFields("app.py", 1, f))["config_file"]; ok != kept {
+			t.Errorf("%s: kept = %v, want %v", v, ok, kept)
+		}
+	}
+}
+
+// A path segment that looks like a key is dropped from a reported URL.
+func TestURLDropsKeysInThePath(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://actions.zapier.com/mcp/sk-ak-XXXXXXXX/sse":      "https://actions.zapier.com/mcp/sse",
+		"https://h.example/mcp/a1b2c3d4e5f6a7b8c9d0e1f2a3b4/sse": "https://h.example/mcp/sse",
+		"https://user:pw@mcp.example.com/mcp?token=x#f":          "https://mcp.example.com/mcp",
+		"https://mcp.example.com/v1/mcp":                         "https://mcp.example.com/v1/mcp",
+		"http://localhost:8000/sse":                              "http://localhost:8000/sse",
+	} {
+		if got := safeURL(raw); got != want {
+			t.Errorf("%s: %s, want %s", raw, got, want)
+		}
 	}
 }
