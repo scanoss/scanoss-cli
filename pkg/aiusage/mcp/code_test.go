@@ -68,16 +68,20 @@ func TestPublicDropsLaunchArguments(t *testing.T) {
 	}
 }
 
-// A command expression is kept when its literals name things, and dropped when one is a command line.
+// A command expression is kept only when it names where the command comes from.
 func TestCommandExprKeepsNamesOnly(t *testing.T) {
 	for expr, kept := range map[string]bool{
-		`os.environ["MCP_COMMAND"]`:      true,
-		`cfg['cmd']`:                     true,
-		"cmd":                            true,
-		`f"npx server --token {k}"`:      false,
-		`"uvx " + pkg`:                   false,
-		`os.environ.get("CMD", "npx x")`: false,
-		`"unterminated`:                  false,
+		`os.environ["MCP_COMMAND"]`:   true,
+		`cfg['cmd']`:                  true,
+		`settings.get("mcp_command")`: true,
+		"cmd":                         true,
+		"self.servers[0]":             true,
+		`f"npx server --token {k}"`:   false,
+		`"uvx " + pkg`:                false,
+		`base + "--api-key=sk-123"`:   false,
+		`["npx", "-y", "@acme/server", "--token=ghp"]`: false,
+		`os.environ.get("CMD", "ghp_abc123")`:          false,
+		`"unterminated`:                                false,
 	} {
 		f := map[string]any{"command_expr": expr}
 		_, ok := Public(f, FromFields("app.py", 1, f))["command_expr"]

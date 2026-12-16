@@ -25,6 +25,7 @@ package mcp
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -101,11 +102,11 @@ func Public(f map[string]any, s Server) map[string]any {
 		delete(f, k)
 	}
 	// A launch argument may be a credential: an argument list with a string literal is not reported,
-	// nor a command whose literal is a command line.
+	// and a command expression only when its literals name a variable or a key.
 	if strings.ContainsAny(text(f, fieldArgs+"_expr"), "\"'`") {
 		delete(f, fieldArgs+"_expr")
 	}
-	if spacedLiteral(text(f, fieldCommand+"_expr")) {
+	if !safeCommandExpr(text(f, fieldCommand+"_expr")) {
 		delete(f, fieldCommand+"_expr")
 	}
 	// A command may be a whole command line: only the program it runs is reported.
@@ -203,26 +204,11 @@ func stringsOf(v any) []string {
 	return out
 }
 
-// spacedLiteral reports whether a string literal in expr holds whitespace; an unterminated one counts.
-func spacedLiteral(expr string) bool {
-	for i := 0; i < len(expr); i++ {
-		q := expr[i]
-		if q != '"' && q != '\'' && q != '`' {
-			continue
-		}
-		j := i + 1
-		for ; j < len(expr) && expr[j] != q; j++ {
-			if expr[j] == '\\' {
-				j++
-			}
-		}
-		if j >= len(expr) {
-			return true
-		}
-		if strings.ContainsAny(expr[i+1:j], " \t\n") {
-			return true
-		}
-		i = j
-	}
-	return false
+// nameLookup is a name read through string keys only: os.environ["MCP_COMMAND"], cfg.get('cmd').
+var nameLookup = regexp.MustCompile(`^[A-Za-z_][\w.]*(\[\s*("[\w.-]+"|'[\w.-]+')\s*\]|\.get\(\s*("[\w.-]+"|'[\w.-]+')\s*\))+$`)
+
+// safeCommandExpr reports whether a command expression can be reported: it has no string literal,
+// or it is a name read through string keys. Anything else may carry a launch argument.
+func safeCommandExpr(expr string) bool {
+	return !strings.ContainsAny(expr, "\"'`") || nameLookup.MatchString(expr)
 }
