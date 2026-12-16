@@ -65,17 +65,12 @@ var (
 	comment      = regexp.MustCompile(`//|/\*|(?:^|\s)#`)
 	// A key name that reads like a token, not a variable: a known token prefix or four digits.
 	tokenLike = regexp.MustCompile(`^(?:(?i:sk|pk|rk|ak|hf|r8|gsk|npm|pypi|ghp|gho|ghs|ghu|github_pat|xox[abpr]|glpat)[-_]|AIza|AKIA|ASIA|eyJ)|\d.*\d.*\d.*\d`)
-	// A path segment that reads as a word: lowercase letters, a few digits, separators.
-	wordSegment = regexp.MustCompile(`^(?:@?[A-Za-z][A-Za-z0-9]*(?:[-_.~][A-Za-z0-9]+)*|\d{4}-\d{2}-\d{2})$`)
 	// A config file path: a name or path that ends in a config extension.
 	configName = regexp.MustCompile(`^(?:[A-Za-z]:)?[\w ./\\~+-]{1,256}\.(?:json|jsonc|json5|ya?ml|toml|config|conf|ini)$`)
 )
 
 // maxExpr bounds the work spent on one expression; a longer one is not reported.
 const maxExpr = 512
-
-// RedactedSegment stands in for a URL path segment that is not reported.
-const RedactedSegment = "REDACTED"
 
 // safeExpr reports whether an expression can be reported: it says where a value comes from and
 // holds no other text. A comment or any other string literal may carry a credential.
@@ -203,57 +198,25 @@ func harmlessDefault(lit string) bool {
 	}
 }
 
-// redactPath replaces each segment of a URL path that does not read as a word with a
-// placeholder: hosted MCP services put keys and tenant ids there.
+// pathWords are the only URL path segments reported; any other segment is shown as hidden,
+// because hosted MCP services put keys and tenant ids in the path.
+var pathWords = map[string]bool{
+	"mcp": true, "sse": true, "message": true, "messages": true, "stream": true,
+	"api": true, "ws": true, "v1": true, "v2": true, "v3": true,
+}
+
+// Hidden stands in for a URL path segment that is not reported.
+const Hidden = "***"
+
+// redactPath keeps the path segments in pathWords and hides every other one.
 func redactPath(p string) string {
-	if p == "" {
-		return p
-	}
 	parts := strings.Split(p, "/")
-	for i, s := range parts {
-		if s != "" && !wordLike(s) {
-			parts[i] = RedactedSegment
+	for i, seg := range parts {
+		if seg != "" && !pathWords[strings.ToLower(seg)] {
+			parts[i] = Hidden
 		}
 	}
 	return strings.Join(parts, "/")
-}
-
-// wordLike reports whether a path segment reads as a word: short, lowercase, few digits.
-func wordLike(s string) bool {
-	if strings.Count(s, "-") == 2 && len(s) == 10 && wordSegment.MatchString(s) {
-		return true // a date: 2024-11-05
-	}
-	return len(s) <= 40 && wordSegment.MatchString(s) && digitCount(s) <= 4 && !tokenLike.MatchString(strings.TrimPrefix(s, "@")) && caseChanges(s) <= 4
-}
-
-// caseChanges counts the switches between lower and upper case: a few in GitHub or TypeScript,
-// many in a random key.
-func caseChanges(s string) int {
-	n, last := 0, 0
-	for _, r := range s {
-		c := 0
-		switch {
-		case r >= 'a' && r <= 'z':
-			c = 1
-		case r >= 'A' && r <= 'Z':
-			c = 2
-		}
-		if c != 0 && last != 0 && c != last {
-			n++
-		}
-		last = c
-	}
-	return n
-}
-
-func digitCount(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			n++
-		}
-	}
-	return n
 }
 
 // withoutEnv drops the environment set up in front of a command (TOKEN=x npx, env -i KEY=x npx),

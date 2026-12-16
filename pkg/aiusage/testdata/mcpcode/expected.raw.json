@@ -119,14 +119,14 @@
         "name": "weather",
         "pinned": false,
         "transport": "http",
-        "url": "http://localhost:8000"
+        "url": "http://localhost:8000/mcp"
       },
       "name": "weather",
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "http://localhost:8000",
+      "url": "http://localhost:8000/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -309,14 +309,14 @@
         "name": "remote",
         "pinned": false,
         "transport": "http",
-        "url": "https://mcp.acme.dev"
+        "url": "https://mcp.acme.dev/mcp"
       },
       "name": "remote",
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://mcp.acme.dev",
+      "url": "https://mcp.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -333,14 +333,14 @@
         "name": "events",
         "pinned": false,
         "transport": "sse",
-        "url": "https://mcp.acme.dev"
+        "url": "https://mcp.acme.dev/sse"
       },
       "name": "events",
       "risk": "info",
       "role": "client",
       "transport": "sse",
       "type": "mcp_server",
-      "url": "https://mcp.acme.dev",
+      "url": "https://mcp.acme.dev/sse",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -357,7 +357,7 @@
         "name": "fake",
         "pinned": false,
         "transport": "sse",
-        "url": "http://tether.invalid",
+        "url": "http://tether.invalid/",
         "placeholder": true
       },
       "name": "fake",
@@ -365,7 +365,7 @@
       "role": "client",
       "transport": "sse",
       "type": "mcp_server",
-      "url": "http://tether.invalid"
+      "url": "http://tether.invalid/"
     }
   },
   {
@@ -411,13 +411,13 @@
       "mcp": {
         "pinned": false,
         "transport": "sse",
-        "url": "https://mcp.acme.dev"
+        "url": "https://mcp.acme.dev/sse"
       },
       "risk": "info",
       "role": "client",
       "transport": "sse",
       "type": "mcp_server",
-      "url": "https://mcp.acme.dev",
+      "url": "https://mcp.acme.dev/sse",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -433,13 +433,13 @@
       "mcp": {
         "pinned": false,
         "transport": "http",
-        "url": "https://mcp.acme.dev"
+        "url": "https://mcp.acme.dev/mcp"
       },
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://mcp.acme.dev",
+      "url": "https://mcp.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -455,14 +455,14 @@
       "mcp": {
         "pinned": false,
         "transport": "http",
-        "url": "https://docs.example.com",
+        "url": "https://docs.example.com/mcp",
         "placeholder": true
       },
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://docs.example.com"
+      "url": "https://docs.example.com/mcp"
     }
   },
   {
@@ -633,7 +633,7 @@
         "name": "weather",
         "pinned": false,
         "transport": "http",
-        "url": "https://weather.example",
+        "url": "https://weather.example/mcp",
         "placeholder": true
       },
       "name": "weather",
@@ -641,7 +641,7 @@
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://weather.example"
+      "url": "https://weather.example/mcp"
     }
   },
   {
@@ -679,14 +679,14 @@
         "name": "remote",
         "pinned": false,
         "transport": "http",
-        "url": "https://mcp.acme.dev"
+        "url": "https://mcp.acme.dev/mcp"
       },
       "name": "remote",
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://mcp.acme.dev",
+      "url": "https://mcp.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -718,14 +718,14 @@
         "name": "deepwiki",
         "pinned": false,
         "transport": "hosted",
-        "url": "https://mcp.acme.dev"
+        "url": "https://mcp.acme.dev/***"
       },
       "name": "deepwiki",
       "risk": "info",
       "role": "client",
       "transport": "hosted",
       "type": "mcp_server",
-      "url": "https://mcp.acme.dev",
+      "url": "https://mcp.acme.dev/***",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -848,14 +848,14 @@
         "name": "dash",
         "pinned": false,
         "transport": "http",
-        "url": "https://a.acme.dev"
+        "url": "https://a.acme.dev/mcp"
       },
       "name": "dash",
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://a.acme.dev",
+      "url": "https://a.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -872,14 +872,14 @@
         "name": "underscore",
         "pinned": false,
         "transport": "http",
-        "url": "https://b.acme.dev"
+        "url": "https://b.acme.dev/mcp"
       },
       "name": "underscore",
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://b.acme.dev",
+      "url": "https://b.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -896,14 +896,14 @@
         "name": "plain",
         "pinned": false,
         "transport": "http",
-        "url": "https://c.acme.dev"
+        "url": "https://c.acme.dev/mcp"
       },
       "name": "plain",
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://c.acme.dev",
+      "url": "https://c.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"
@@ -919,13 +919,13 @@
       "mcp": {
         "pinned": false,
         "transport": "http",
-        "url": "https://files.acme.dev"
+        "url": "https://files.acme.dev/mcp"
       },
       "risk": "info",
       "role": "client",
       "transport": "http",
       "type": "mcp_server",
-      "url": "https://files.acme.dev",
+      "url": "https://files.acme.dev/mcp",
       "verdict": {
         "source": "vulnerabilities-api",
         "status": "unknown"

@@ -1140,7 +1140,7 @@
     {
       "bom-ref": "mcp:app.py:58",
       "endpoints": [
-        "https://mcp.acme.dev"
+        "https://mcp.acme.dev/sse"
       ],
       "name": "mcp.acme.dev",
       "properties": [
@@ -1173,7 +1173,7 @@
     {
       "bom-ref": "mcp:app.py:59",
       "endpoints": [
-        "https://mcp.acme.dev"
+        "https://mcp.acme.dev/mcp"
       ],
       "name": "mcp.acme.dev",
       "properties": [
@@ -1206,7 +1206,7 @@
     {
       "bom-ref": "mcp:app.py:60",
       "endpoints": [
-        "https://docs.example.com"
+        "https://docs.example.com/mcp"
       ],
       "name": "docs.example.com",
       "properties": [
@@ -1239,7 +1239,7 @@
     {
       "bom-ref": "mcp:dash",
       "endpoints": [
-        "https://a.acme.dev"
+        "https://a.acme.dev/mcp"
       ],
       "name": "dash",
       "properties": [
@@ -1276,7 +1276,7 @@
     {
       "bom-ref": "mcp:deepwiki",
       "endpoints": [
-        "https://mcp.acme.dev"
+        "https://mcp.acme.dev/***"
       ],
       "name": "deepwiki",
       "properties": [
@@ -1313,7 +1313,7 @@
     {
       "bom-ref": "mcp:events",
       "endpoints": [
-        "https://mcp.acme.dev"
+        "https://mcp.acme.dev/sse"
       ],
       "name": "events",
       "properties": [
@@ -1350,7 +1350,7 @@
     {
       "bom-ref": "mcp:fake",
       "endpoints": [
-        "http://tether.invalid"
+        "http://tether.invalid/"
       ],
       "name": "fake",
       "properties": [
@@ -1387,7 +1387,7 @@
     {
       "bom-ref": "mcp:plain",
       "endpoints": [
-        "https://c.acme.dev"
+        "https://c.acme.dev/mcp"
       ],
       "name": "plain",
       "properties": [
@@ -1424,7 +1424,7 @@
     {
       "bom-ref": "mcp:remote",
       "endpoints": [
-        "https://mcp.acme.dev"
+        "https://mcp.acme.dev/mcp"
       ],
       "name": "remote",
       "properties": [
@@ -1469,7 +1469,7 @@
     {
       "bom-ref": "mcp:tools/smoke.py:24",
       "endpoints": [
-        "https://files.acme.dev"
+        "https://files.acme.dev/mcp"
       ],
       "name": "files.acme.dev",
       "properties": [
@@ -1502,7 +1502,7 @@
     {
       "bom-ref": "mcp:underscore",
       "endpoints": [
-        "https://b.acme.dev"
+        "https://b.acme.dev/mcp"
       ],
       "name": "underscore",
       "properties": [
@@ -1539,7 +1539,7 @@
     {
       "bom-ref": "mcp:weather",
       "endpoints": [
-        "http://localhost:8000"
+        "http://localhost:8000/mcp"
       ],
       "name": "weather",
       "properties": [
@@ -1576,7 +1576,7 @@
     {
       "bom-ref": "mcp:weather-2",
       "endpoints": [
-        "https://weather.example"
+        "https://weather.example/mcp"
       ],
       "name": "weather",
       "properties": [

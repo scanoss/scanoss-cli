@@ -103,14 +103,20 @@ func TestExprCases(t *testing.T) {
 	}
 }
 
-// URLs as real configs write them: only the scheme and host are reported.
+// URLs as real configs write them: only the path words in pathWords are shown, any other
+// segment is hidden.
 var urlCases = map[string]string{
-	"https://mcp.zapier.com/api/mcp/s/Zx9Qk2Lm8Np4Rt6Vw1Yb3Cd5PLANTED12/mcp":            "https://mcp.zapier.com",
-	"https://mcp.composio.dev/composio/server/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/mcp": "https://mcp.composio.dev",
-	"https://mcp.example.io/sse?api_key=sk-PLANTED0013":                                 "https://mcp.example.io",
-	"https://bob:PLANTED0014@mcp.example.io/mcp":                                        "https://mcp.example.io",
-	"https://api.githubcopilot.com/mcp/":                                                "https://api.githubcopilot.com",
-	"http://localhost:8000/mcp":                                                         "http://localhost:8000",
+	"https://mcp.zapier.com/api/mcp/s/Zx9Qk2Lm8Np4Rt6Vw1Yb3Cd5PLANTED12/mcp":            "https://mcp.zapier.com/api/mcp/***/***/mcp",
+	"https://mcp.zapier.com/api/mcp/s/tendex-mcp-PLANTED/mcp":                           "https://mcp.zapier.com/api/mcp/***/***/mcp",
+	"https://mcp.composio.dev/composio/server/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/mcp": "https://mcp.composio.dev/***/***/***/mcp",
+	"https://mcp.example.io/sse?api_key=sk-PLANTED0013":                                 "https://mcp.example.io/sse",
+	"https://bob:PLANTED0014@mcp.example.io/mcp":                                        "https://mcp.example.io/mcp",
+	"https://api.githubcopilot.com/mcp/":                                                "https://api.githubcopilot.com/mcp/",
+	"https://mcp.linear.app/sse":                                                        "https://mcp.linear.app/sse",
+	"https://gitmcp.io/openai/codex":                                                    "https://gitmcp.io/***/***",
+	"http://localhost:3001/sse":                                                         "http://localhost:3001/sse",
+	"https://mcp.example.io/v1/MCP":                                                     "https://mcp.example.io/v1/MCP",
+	"https://mcp.example.io":                                                            "https://mcp.example.io",
 }
 
 func TestURLCases(t *testing.T) {
@@ -121,17 +127,36 @@ func TestURLCases(t *testing.T) {
 	}
 }
 
-// Client configs as real projects commit them.
+// Client configs in the shapes real projects commit them. Written for these tests; names are
+// generic and every credential is marked PLANTED.
 var configCases = []struct {
 	name, json, launcher, pkg, url string
 }{
-	{"Claude Desktop filesystem", `{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/bob/Desktop"]}}}`, "npx", "pkg:npm/%40modelcontextprotocol/server-filesystem", ""},
-	{"env block", `{"mcpServers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_PLANTED0015"}}}}`, "npx", "pkg:npm/%40modelcontextprotocol/server-github", ""},
-	{"docker with env", `{"mcpServers": {"github": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"]}}}`, "docker", "pkg:docker/github/github-mcp-server?repository_url=ghcr.io", ""},
-	{"remote with headers", `{"mcpServers": {"remote": {"url": "https://mcp.example.io/mcp", "headers": {"Authorization": "Bearer sk-PLANTED0016"}}}}`, "", "", "https://mcp.example.io"},
-	{"VS Code servers", `{"servers": {"github": {"type": "http", "url": "https://api.githubcopilot.com/mcp/"}}}`, "", "", "https://api.githubcopilot.com"},
-	{"token in front of the command", `{"mcpServers": {"brave": {"command": "BRAVE_API_KEY=PLANTED0017 npx", "args": ["-y", "@modelcontextprotocol/server-brave-search"]}}}`, "npx", "pkg:npm/%40modelcontextprotocol/server-brave-search", ""},
-	{"env then the program in args", `{"mcpServers": {"x": {"command": "env", "args": ["API_KEY=sk-PLANTED0018", "npx", "-y", "@x/y"]}}}`, "npx", "pkg:npm/%40x/y", ""},
+	{"npx scoped package", `{"mcpServers": {"fs": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/bob/Desktop"]}}}`, "npx", "pkg:npm/%40modelcontextprotocol/server-filesystem", ""},
+	{"env block with a token", `{"mcpServers": {"gh": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_PLANTED0101"}}}}`, "npx", "pkg:npm/%40modelcontextprotocol/server-github", ""},
+	{"database URL in env", `{"mcpServers": {"db": {"command": "node", "args": ["C:/tools/db-mcp/index.js"], "env": {"DATABASE_URL": "postgres://bob:PLANTED0102@db.acme.dev/app"}}}}`, "node", "", ""},
+	{"whole command line", `{"mcpServers": {"pw": {"command": "npx @playwright/mcp@latest"}}}`, "npx", "pkg:npm/%40playwright/mcp", ""},
+	{"command line with empty args", `{"mcpServers": {"pw": {"command": "npx @playwright/mcp@latest", "args": []}}}`, "npx", "pkg:npm/%40playwright/mcp", ""},
+	{"uvx package", `{"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}`, "uvx", "pkg:pypi/mcp-server-fetch", ""},
+	{"uvx with --from", `{"mcpServers": {"git": {"command": "uvx", "args": ["--from", "mcp-server-git", "mcp-server-git", "--repository", "/Users/bob/repo"]}}}`, "uvx", "pkg:pypi/mcp-server-git", ""},
+	{"pipx run pinned", `{"mcpServers": {"t": {"command": "pipx", "args": ["run", "mcp-server-time==1.2.0", "serve"]}}}`, "pipx", "pkg:pypi/mcp-server-time@1.2.0", ""},
+	{"uv run a script", `{"mcpServers": {"s": {"command": "uv", "args": ["--directory", "/Users/bob/srv", "run", "server.py"]}}}`, "uv", "", ""},
+	{"docker with env names", `{"mcpServers": {"gh": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"]}}}`, "docker", "pkg:docker/github/github-mcp-server?repository_url=ghcr.io", ""},
+	{"docker with a value in -e", `{"mcpServers": {"lc": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "SESSION=PLANTED0103", "acme/leet-mcp"]}}}`, "docker", "pkg:docker/acme/leet-mcp", ""},
+	{"Windows cmd /c", `{"mcpServers": {"x": {"command": "cmd", "args": ["/c", "npx", "-y", "@acme/mcp-notes"]}}}`, "cmd", "", ""},
+	{"Windows npx.cmd path", `{"mcpServers": {"x": {"command": "C:\\Program Files\\nodejs\\npx.cmd", "args": ["-y", "@acme/mcp-notes"]}}}`, "npx", "pkg:npm/%40acme/mcp-notes", ""},
+	{"env as the command", `{"mcpServers": {"tv": {"command": "env", "args": ["TAVILY_API_KEY=tvly-PLANTED0104", "npx", "-y", "tavily-mcp@0.1.3"]}}}`, "npx", "pkg:npm/tavily-mcp@0.1.3", ""},
+	{"token in front of the command", `{"mcpServers": {"b": {"command": "BRAVE_API_KEY=PLANTED0105 npx", "args": ["-y", "@modelcontextprotocol/server-brave-search"]}}}`, "npx", "pkg:npm/%40modelcontextprotocol/server-brave-search", ""},
+	{"key passed as an argument", `{"mcpServers": {"s": {"command": "npx", "args": ["-y", "@smithery/cli@latest", "run", "@acme/notes", "--key", "00000000-PLANTED-0106"]}}}`, "npx", "pkg:npm/%40smithery/cli", ""},
+	{"mcp-remote proxy", `{"mcpServers": {"l": {"command": "npx", "args": ["-y", "mcp-remote", "https://mcp.linear.app/sse"]}}}`, "npx", "pkg:npm/mcp-remote", ""},
+	{"remote with a bearer header", `{"mcpServers": {"r": {"type": "http", "url": "https://mcp.acme.dev/mcp", "headers": {"Authorization": "Bearer sk-PLANTED0107"}}}}`, "", "", "https://mcp.acme.dev/mcp"},
+	{"key in the URL path", `{"mcpServers": {"z": {"url": "https://mcp.zapier.com/api/mcp/s/PLANTED0108Zx9Qk2Lm8Np4==/mcp"}}}`, "", "", "https://mcp.zapier.com/api/mcp/***/***/mcp"},
+	{"tenant id in the URL path", `{"mcpServers": {"c": {"url": "https://mcp.composio.dev/composio/server/00000000-PLANTED-0109/mcp"}}}`, "", "", "https://mcp.composio.dev/***/***/***/mcp"},
+	{"key in the query", `{"mcpServers": {"q": {"url": "https://mcp.acme.dev/sse?token=PLANTED0110&agent=docs"}}}`, "", "", "https://mcp.acme.dev/sse"},
+	{"variable reference in the query", `{"mcpServers": {"q": {"url": "https://mcp.acme.dev/mcp?token=${ACME_TOKEN}"}}}`, "", "", "https://mcp.acme.dev/mcp"},
+	{"Windsurf serverUrl", `{"mcpServers": {"w": {"serverUrl": "https://docs.mcp.cloudflare.com/sse"}}}`, "", "", "https://docs.mcp.cloudflare.com/sse"},
+	{"VS Code servers", `{"servers": {"gh": {"type": "http", "url": "https://api.githubcopilot.com/mcp/", "headers": {"Authorization": "Bearer ${input:token}"}}}}`, "", "", "https://api.githubcopilot.com/mcp/"},
+	{"Zed context_servers", `{"context_servers": {"n": {"command": {"path": "uvx", "args": ["mcp-server-fetch"]}}}}`, "uvx", "pkg:pypi/mcp-server-fetch", ""},
 }
 
 func TestConfigCases(t *testing.T) {
