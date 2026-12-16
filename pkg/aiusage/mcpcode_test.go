@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/scanoss/scanoss.go/pkg/sbom"
@@ -42,9 +43,17 @@ type goldenFinding struct {
 	AI     sbom.AIDetails `json:"ai"`
 }
 
-// The MCP servers code launches or connects to, from fixture to raw report, finding by finding:
-// unnamed, expression-only and same-name servers, every spelling of streamable HTTP, a verdict with
-// ids, and a name that is no literal.
+// The MCP servers code launches or connects to, from fixture to raw report and to CycloneDX,
+// finding by finding and component by component.
+//
+// The identity rule (pkg/sbom/aibom.go, mcpServers) has a case each: unnamed servers in two files
+// stay two components with their own launcher (app.py:32, tools/smoke.py:6); one name with
+// different launch data takes numbered refs (math, weather); one name with the same data is one
+// component with both occurrences and both apis (remote); an expression-only server says what the
+// code passes (app.py:36); every spelling of streamable HTTP is http (tools/smoke.py:17-19); a verdict
+// with ids carries them (app.py:18); a name that is no literal is kept as text and the server stays
+// unnamed (app.py:91). Configs follow the same rule: a verdict's ids (.mcp.json mailer), one name
+// with another package or launcher (notes, local) and one name with the same data (fetch).
 func TestScanMCPInCodeGolden(t *testing.T) {
 	report, err := Scan(context.Background(), "testdata/mcpcode/project", Options{RulesDir: "testdata/mcpcode/rules", Vulnerabilities: vulnerabilitiesAPI(t)})
 	if err != nil {
@@ -55,6 +64,32 @@ func TestScanMCPInCodeGolden(t *testing.T) {
 		raw = append(raw, goldenFinding{f.RuleID, f.File, f.Line, f.Metadata.AI})
 	}
 	golden(t, "testdata/mcpcode/expected.raw.json", raw)
+
+	out, err := sbom.Generate(sbom.Inventory{}, sbom.FormatCycloneDX, sbom.WithProjectName("p"), sbom.WithAIUsage(report))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom struct {
+		Components []map[string]any `json:"components"`
+		Services   []map[string]any `json:"services"`
+	}
+	if err := json.Unmarshal([]byte(out), &bom); err != nil {
+		t.Fatal(err)
+	}
+	servers := map[string][]map[string]any{"components": {}, "services": {}}
+	for kind, list := range map[string][]map[string]any{"components": bom.Components, "services": bom.Services} {
+		for _, c := range list {
+			ref, _ := c["bom-ref"].(string)
+			if !strings.HasPrefix(ref, "mcp:") {
+				continue
+			}
+			if name, _ := c["name"].(string); name == "" {
+				t.Errorf("%s %s has no name", kind, ref)
+			}
+			servers[kind] = append(servers[kind], c)
+		}
+	}
+	golden(t, "testdata/mcpcode/expected.cdx.json", servers)
 }
 
 // golden compares v, as indented JSON, with the file at path; -update rewrites the file.

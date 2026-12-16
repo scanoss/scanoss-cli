@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server, with the same package and verdict as one in `.mcp.json`. A value the
   code does not fix is reported as an expression, never guessed.
 
+### Fixed
+
+- The AI-BOM gives each MCP server found in code its own CycloneDX component,
+  named and identified by its launch data. They were merged into one nameless
+  component.
+
 ## [0.31.4] - 2026-12-16
 
 ### Changed
