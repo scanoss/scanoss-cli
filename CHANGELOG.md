@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named and identified by its launch data. They were merged into one nameless
   component.
 
+### Changed
+
+- AI-BOM MCP servers carry new `scanoss:ai:mcp:*` properties (`api`, `role`,
+  `url`, `verdict_ids`, `placeholder`, `<field>_expr`). Servers from `.mcp.json`
+  follow the same identity rule, so two of one name with different launch data
+  now get `mcp:<name>` and `mcp:<name>-2`.
+
 ## [0.31.4] - 2026-12-16
 
 ### Changed
