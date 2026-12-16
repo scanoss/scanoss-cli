@@ -117,7 +117,7 @@ func TestClassificationSummary(t *testing.T) {
 				c.Matches, c.DeniedStatus, c.Threshold = 5, 403, 0.9
 			}),
 			filtered: true,
-			want:     "Snippet classifier (model lr-d51f2e100211, threshold 0.9): scored 0 of 5 snippet matches, 0 proposed as false positives, 0 removed; 5 could not be scored (the API refused file contents with HTTP 403: the API key needs file-contents access)",
+			want:     "Snippet classifier (model lr-d51f2e100211, threshold 0.9): scored 0 of 5 snippet matches, 0 proposed as false positives, 0 removed; 5 could not be scored (the API refused file contents with HTTP 403: the server refused file-contents access (it may need an API key or keep the endpoint private))",
 		},
 		{
 			name: "no snippets",

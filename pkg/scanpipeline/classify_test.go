@@ -143,7 +143,7 @@ func TestRunFiltersFalsePositivesBeforeEnrichment(t *testing.T) {
 	}
 }
 
-// A key without file-contents access scores nothing; the summary says why rather than only
+// A server that refuses file contents scores nothing; the summary says why rather than only
 // counting failures.
 func TestRunReportsFileContentsDenied(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {

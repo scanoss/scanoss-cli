@@ -444,10 +444,10 @@ and `bom-ref`, and SPDX Lite has no per-file evidence. The per-file order is `ra
 
 A snippet match can be a false positive: the scanner reports a local range and an OSS range that
 do not correspond. `--classify-snippets` scores every snippet match with a local classifier and
-proposes whether it is one. It is **off by default** and costs API calls: scoring needs the
+proposes whether it is one. It is **off by default** and makes extra API calls: scoring needs the
 matched OSS file, which the CLI downloads from `/v3/file-contents/` once per distinct file. That
-needs an API key with file-contents access, and each download counts against the key's quota. It
-needs the scanned files on disk, so it applies to `scan <path>` only.
+endpoint is public on `api.scanoss.com` and needs no API key. It needs the scanned files on
+disk, so it applies to `scan <path>` only.
 
 ```bash
 # Propose false positives for a person to review
@@ -484,8 +484,8 @@ scored, proposed and removed, and how many could not be scored:
 Snippet classifier (model lr-d51f2e100211, threshold 0.7): scored 52 of 56 snippet matches, 6 proposed as false positives; 4 could not be scored
 ```
 
-When the API answers 401 or 403 for file contents, the summary says so: the key lacks
-file-contents access, and nothing was scored.
+When the server answers 401 or 403 for file contents (for example a self-hosted server that keeps
+the endpoint private or needs an API key for it), the summary says so, and nothing was scored.
 
 > **Review, do not trust blindly.** At `0.7` the classifier proposes false positives for a person
 > to confirm. On 8 public application repositories (876 snippet matches) it reached a
