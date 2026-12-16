@@ -397,7 +397,7 @@ func init() {
 	// because scoring fetches the matched OSS files over the network. raw carries the verdict as
 	// snippet_classification, CycloneDX in the occurrence's additionalContext; SPDX-lite has no
 	// per-file data to carry it, though --classify-filter still applies there.
-	scanCmd.Flags().Bool("classify-snippets", false, "Score each snippet match with the local classifier and annotate whether it looks like a false positive (fetches the matched OSS files; needs file-contents access)")
+	scanCmd.Flags().Bool("classify-snippets", false, "Score each snippet match with the local classifier and annotate whether it looks like a false positive (fetches the matched OSS files from /v3/file-contents/)")
 	scanCmd.Flags().Float64("classify-threshold", snippetmatch.DefaultThreshold, "P(false positive) at or above which --classify-snippets proposes a match as a false positive (strictly between 0 and 1)")
 	scanCmd.Flags().Bool("classify-filter", false, "Remove the snippet matches --classify-snippets proposes as false positives, and components left with no evidence")
 
