@@ -64,9 +64,11 @@ var (
 	plainDefault = regexp.MustCompile(`^["'][a-z][a-z-]{0,19}["']$`)
 	comment      = regexp.MustCompile(`//|/\*|(?:^|\s)#`)
 	// A key name that reads like a token, not a variable: a known token prefix or four digits.
-	tokenLike = regexp.MustCompile(`^(?:(?i:sk|pk|rk|ak|hf|r8|gsk|npm|pypi|ghp|gho|ghs|ghu|github_pat|xox[abpr]|glpat)[-_]|AIza|AKIA|ASIA|eyJ)|\d.*\d.*\d.*\d`)
+	tokenPrefix = `^(?:(?i:sk|pk|rk|ak|hf|r8|gsk|npm|pypi|ghp|gho|ghs|ghu|github_pat|xox[abpr]|glpat)[-_]|AIza|AKIA|ASIA|eyJ)`
+	tokenLike   = regexp.MustCompile(tokenPrefix + `|\d.*\d.*\d.*\d`)
+	tokenFile   = regexp.MustCompile(tokenPrefix)
 	// A config file path: a name or path that ends in a config extension.
-	configName = regexp.MustCompile(`^(?:[A-Za-z]:)?[\w ./\\~+-]{1,256}\.(?:json|jsonc|json5|ya?ml|toml|config|conf|ini)$`)
+	configName = regexp.MustCompile(`^(?:[A-Za-z]:)?[\w ./\\~+${}%-]{1,256}\.(?:json|jsonc|json5|ya?ml|toml|config|conf|ini)$`)
 )
 
 // maxExpr bounds the work spent on one expression; a longer one is not reported.
@@ -296,5 +298,5 @@ func shellWords(s string) []string {
 
 // configPath reports whether a config_file value is a path to a config file, not the config.
 func configPath(v string) bool {
-	return configName.MatchString(v) && !tokenLike.MatchString(path.Base(strings.ReplaceAll(v, "\\", "/")))
+	return configName.MatchString(v) && !tokenFile.MatchString(path.Base(strings.ReplaceAll(v, "\\", "/")))
 }

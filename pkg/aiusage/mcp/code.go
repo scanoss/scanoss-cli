@@ -100,6 +100,7 @@ func (s Server) Described() bool {
 // Public returns the ai fields of a finding that are reported: without launch arguments, and
 // with the URL and the transport as the server reports them.
 func Public(f map[string]any, s Server) map[string]any {
+	args := stringsOf(f[fieldArgs])
 	for _, k := range privateFields {
 		delete(f, k)
 	}
@@ -118,7 +119,7 @@ func Public(f map[string]any, s Server) map[string]any {
 	}
 	// A command may be a whole command line: only the program it runs is reported.
 	if _, ok := f[fieldCommand]; ok {
-		program, _ := withoutEnv(text(f, fieldCommand), nil)
+		program, _ := withoutEnv(text(f, fieldCommand), args)
 		delete(f, fieldCommand)
 		if words := strings.Fields(program); len(words) > 0 {
 			f[fieldCommand] = words[0]
@@ -139,11 +140,11 @@ func Public(f map[string]any, s Server) map[string]any {
 		delete(f, fieldTransport)
 	}
 	// A script given as a URL keeps only what a server URL keeps.
-	if v, ok := f["script"].(string); ok && strings.Contains(v, "://") {
+	if v, ok := f[fieldScript].(string); ok && strings.Contains(v, "://") {
 		if u := safeURL(v); u != "" {
-			f["script"] = u
+			f[fieldScript] = u
 		} else {
-			delete(f, "script")
+			delete(f, fieldScript)
 		}
 	}
 	if _, ok := f[fieldURL]; ok {

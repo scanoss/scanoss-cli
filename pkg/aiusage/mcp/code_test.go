@@ -314,3 +314,22 @@ func TestReadersAndEnvFlags(t *testing.T) {
 		}
 	}
 }
+
+// Real config paths are kept; the command matches the launcher when env leads it.
+func TestConfigPathsAndEnvCommand(t *testing.T) {
+	for _, v := range []string{"$HOME/.cursor/mcp.json", `%APPDATA%\Claude\claude_desktop_config.json`, "mcp_2024_12.json", "${workspaceFolder}/mcp.json"} {
+		if !configPath(v) {
+			t.Errorf("%s: dropped", v)
+		}
+	}
+	for _, v := range []string{"ghp_abc123.toml", `{"mcpServers": {}}.json`} {
+		if configPath(v) {
+			t.Errorf("%s: kept", v)
+		}
+	}
+	f := map[string]any{"command": "env", "args": []any{"-i", "K=sk-PLANTED", "npx", "-y", "@x/y"}}
+	s := FromFields("app.py", 1, f)
+	if out := Public(f, s); out["command"] != "npx" || s.Launcher != "npx" {
+		t.Errorf("command %v, launcher %q; want npx for both", out["command"], s.Launcher)
+	}
+}
