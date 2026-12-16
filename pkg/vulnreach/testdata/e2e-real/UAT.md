@@ -18,13 +18,16 @@ even with GOTOOLCHAIN=local. Start a fresh Bash session without tracing or a ser
 key. The source and CMS results have different row counts.
 
 ```bash
-set -euo pipefail
-umask 077
+OUT=$(mktemp -d)
+export OUT
+printf 'Evidence directory %s\n' "$OUT"
 export GOWORK=off GOPROXY=off
-export OUT="$(mktemp -d)"
 export CLI="$OUT/scanoss-cli"
 export SOURCES PY_SITE EXPECTED_RULES
-: "${SOURCES:?}" "${PY_SITE:?}" "${EXPECTED_RULES:?}"
+(
+set -euo pipefail
+umask 077
+: "${OUT:?}" "${SOURCES:?}" "${PY_SITE:?}" "${EXPECTED_RULES:?}"
 unset CMS_WORKER SCANOSS_API_KEY
 git rev-parse HEAD > "$OUT/revision"
 (cd ../../../.. && go build -mod=readonly -o "$CLI" ./cmd/scanoss-cli)
@@ -33,8 +36,10 @@ sha256sum "$CLI" > "$OUT/cli.sha256"
 ./run-matrix.sh --offline "$SOURCES" "$PY_SITE" > "$OUT/raw.tsv" 2> "$OUT/source.log"
 LC_ALL=C sort "$OUT/raw.tsv" > "$OUT/source.tsv"
 test "$(wc -l < "$OUT/source.tsv")" -eq 33
+)
 ```
 
+Stop if the subshell failed. Keep the printed directory for diagnosis.
 If you also ran the optional worker, first check its successful exit and 39 rows.
 Compare its 33 non-CMS rows to source.tsv. Keep the six cms- rows in the worker
 record. A partial run never qualifies.
@@ -48,7 +53,11 @@ source digests and creates a new report directory. It stages the Rust pair with
 the same lockfile. Allow access only to the fixture inputs and approved endpoint.
 
 ```bash
-python3 -B - <<'PY'
+(
+set -euo pipefail
+umask 077
+: "${OUT:?}"
+python3 -B - <<'PY' > "$OUT/collector.log" 2>&1
 import os, shutil, subprocess, sys
 from pathlib import Path
 import matrix, check_online
@@ -88,17 +97,27 @@ for name in sorted(projects):
                              "--api-url", "https://uat.scanoss.com", "--offline=false",
                              "--no-offline-fallback", "--no-cache", *extra],
                             cwd=folder, env=env, capture_output=True, timeout=600)
-    if result.returncode or key.encode() in result.stdout + result.stderr:
-        sys.exit(f"{name} failed or returned sensitive output. Stop and investigate.")
+    if key.encode() in result.stdout + result.stderr:
+        sys.exit(f"{name} returned sensitive output. Discarded both streams.")
+    if result.returncode:
+        path = reports / f"{name}.stderr"
+        with path.open("xb") as failure:
+            failure.write(result.stderr)
+        sys.exit(f"{name} exited {result.returncode}. Inspect {path} privately.")
     (reports / f"online-nofallback-{name}.json").write_bytes(result.stdout)
     print(name, "collected", flush=True)
 sys.exit(0 if check_online.check(projects, reports, rules) else 1)
 PY
+)
+status=$?
 unset SCANOSS_API_KEY
+printf 'Collector exit %s. Inspect %s/collector.log privately.\n' "$status" "$OUT"
+(test "$status" -eq 0)
 ```
 
 ## 3. Decide and hand over
 
+Redact private paths, headers and identifiers before sharing diagnostics.
 Require exit zero, 24 new JSON files, 31 matches, the approved rules version,
 positive server counts, zero local dependencies and zero without server data.
 The two C projects require an OSS inventory and remain local even with fallback
