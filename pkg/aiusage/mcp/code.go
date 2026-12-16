@@ -129,8 +129,18 @@ func Public(f map[string]any, s Server) map[string]any {
 	// One spelling per transport, the one a config's server has, also when the transport is inferred.
 	if s.Transport != "" {
 		f[fieldTransport] = s.Transport
-	} else if declared := text(f, fieldTransport); declared != "" {
-		f[fieldTransport] = transportOf(declared)
+	} else if declared := transportOf(text(f, fieldTransport)); declared != "" {
+		f[fieldTransport] = declared
+	} else {
+		delete(f, fieldTransport)
+	}
+	// A script given as a URL keeps only what a server URL keeps.
+	if v, ok := f["script"].(string); ok && strings.Contains(v, "://") {
+		if u := safeURL(v); u != "" {
+			f["script"] = u
+		} else {
+			delete(f, "script")
+		}
 	}
 	if _, ok := f[fieldURL]; ok {
 		delete(f, fieldURL)
@@ -154,8 +164,10 @@ func transportOf(declared string) string {
 		return TransportHTTP
 	case t == "ws" || strings.Contains(t, "websocket"):
 		return TransportWebSocket
+	case t == TransportStdio || t == "hosted":
+		return t
 	}
-	return t
+	return ""
 }
 
 // scriptRunner is the interpreter a client starts a server's source file with.

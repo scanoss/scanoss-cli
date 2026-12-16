@@ -34,23 +34,26 @@ import (
 // getter, optionally wrapped in a URL or string conversion, optionally with a harmless default.
 // Everything else is dropped: the filter allows what it knows, it does not look for secrets.
 var (
-	quoted    = `(?:"[^"\\]*"|'[^'\\]*')`
-	literal   = regexp.MustCompile(quoted + "|`[^`]*`")
-	keyLit    = `(?:"([A-Za-z_][\w.-]{0,63})"|'([A-Za-z_][\w.-]{0,63})')`
-	reference = regexp.MustCompile(`^(?:getenv\(\s*` + keyLit + `\s*\)|[A-Za-z_$#][\w.$#]*(?:\??\.?\[\s*` + keyLit + `\s*\]|\.(?:get|getenv)\(\s*` + keyLit + `\s*\)|\??\.[A-Za-z_$#][\w$]*)*)$`)
-	keyName   = regexp.MustCompile(keyLit)
-	wrapper   = regexp.MustCompile(`^(?:new\s+)?(?:URL|str|String)\(`)
-	nonNull   = regexp.MustCompile(`([\w\])])!+([.\[?]|$)`)
-	cleanup   = regexp.MustCompile(`^(.+?)\??\.(?:strip|trim|lower|upper|toLowerCase|toUpperCase)\(\)$`)
-	withOp    = regexp.MustCompile(`^(.+?)\s*(?:\?\?|\|\||\bor\b)\s*(` + quoted + `|None|null|undefined|\d+)$`)
-	withArg   = regexp.MustCompile(`^((?:[A-Za-z_][\w.]*\.)?(?:get|getenv))\(\s*(` + keyLit + `)\s*,\s*(?:default\s*=\s*)?(` + quoted + `|None|null|undefined|\d+)\s*\)$`)
-	comment   = regexp.MustCompile(`//|/\*|(?:^|\s)#`)
+	quoted       = `(?:"[^"\\]*"|'[^'\\]*')`
+	literal      = regexp.MustCompile(quoted + "|`[^`]*`")
+	keyLit       = `(?:"([A-Za-z_][\w.-]{0,63})"|'([A-Za-z_][\w.-]{0,63})')`
+	reference    = regexp.MustCompile(`^(?:getenv\(\s*` + keyLit + `\s*\)|[A-Za-z_$#][\w.$#]*(?:\??\.?\[\s*` + keyLit + `\s*\]|\.(?:get|getenv)\(\s*` + keyLit + `\s*\)|\??\.[A-Za-z_$#][\w$]*)*)$`)
+	keyName      = regexp.MustCompile(keyLit)
+	wrapper      = regexp.MustCompile(`^(?:new\s+)?(?:URL|str|String)\(`)
+	nonNull      = regexp.MustCompile(`([\w\])])!+([.\[?]|$)`)
+	cleanup      = regexp.MustCompile(`^(.+?)\??\.(?:strip|trim|lower|upper|toLowerCase|toUpperCase)\(\)$`)
+	withOp       = regexp.MustCompile(`^(.+?)\s*(?:\?\?|\|\||\bor\b)\s*(` + quoted + `|None|null|undefined|\d+)$`)
+	withArg      = regexp.MustCompile(`^((?:[A-Za-z_][\w.]*\.)?(?:get|getenv))\(\s*(` + keyLit + `)\s*,\s*(?:default\s*=\s*)?(` + quoted + `|None|null|undefined|\d+)\s*\)$`)
+	plainCode    = regexp.MustCompile(`^[\w.$#?!()\[\]{}\s<>:|&,=*+-]+$`)
+	strayHash    = regexp.MustCompile(`(?:^|[^.\w])#|\w#`)
+	plainDefault = regexp.MustCompile(`^["'][a-z][a-z-]{0,19}["']$`)
+	comment      = regexp.MustCompile(`//|/\*|(?:^|\s)#`)
 	// A key name that reads like a token, not a variable: a known token prefix or four digits.
 	tokenLike = regexp.MustCompile(`^(?:(?i:sk|pk|rk|ak|hf|r8|gsk|npm|pypi|ghp|gho|ghs|ghu|github_pat|xox[abpr]|glpat)[-_]|AIza|AKIA|ASIA|eyJ)|\d.*\d.*\d.*\d`)
 	// A path segment that reads as a word: lowercase letters, a few digits, separators.
-	wordSegment = regexp.MustCompile(`^(?:@?[a-z][a-z0-9]*(?:[-_.~][a-z0-9]+)*|v\d{1,3}|\d{4}-\d{2}-\d{2})$`)
+	wordSegment = regexp.MustCompile(`^(?:@?[A-Za-z][A-Za-z0-9]*(?:[-_.~][A-Za-z0-9]+)*|\d{4}-\d{2}-\d{2})$`)
 	// A config file path: a name or path that ends in a config extension.
-	configName = regexp.MustCompile(`^[\w ./\\:~@+-]{1,256}\.(?:json|jsonc|json5|ya?ml|toml)$`)
+	configName = regexp.MustCompile(`^(?:[A-Za-z]:)?[\w ./\\~+-]{1,256}\.(?:json|jsonc|json5|ya?ml|toml|config|conf|ini)$`)
 )
 
 // maxExpr bounds the work spent on one expression; a longer one is not reported.
@@ -66,14 +69,17 @@ func safeExpr(expr string) bool {
 	if e == "" || len(e) > maxExpr || comment.MatchString(literal.ReplaceAllString(e, `""`)) {
 		return false
 	}
-	return !strings.ContainsAny(e, "\"'`") || isReference(e)
+	if !strings.ContainsAny(e, "\"'`") {
+		return plainCode.MatchString(e) && !strayHash.MatchString(e)
+	}
+	return isReference(e)
 }
 
 // isReference reports whether an expression only reads a value: a name, a key or env lookup,
 // inside URL(), str() or .strip() in any order, with a harmless default.
 func isReference(e string) bool {
 	e = nonNull.ReplaceAllString(strings.TrimSpace(e), "$1$2")
-	if m := withOp.FindStringSubmatch(e); m != nil && closing(e, -1) {
+	if m := withOp.FindStringSubmatch(e); m != nil && closing(e) {
 		return isReference(m[1]) && harmlessDefault(m[2])
 	}
 	if m := cleanup.FindStringSubmatch(e); m != nil {
@@ -111,7 +117,7 @@ func unwrap(e string) (string, bool) {
 
 // closing reports whether an operator split at the top level: every parenthesis in the
 // expression is balanced outside string literals.
-func closing(e string, _ int) bool {
+func closing(e string) bool {
 	return balance(literal.ReplaceAllString(e, `""`))
 }
 
@@ -166,6 +172,9 @@ func harmlessDefault(lit string) bool {
 	if strings.Trim(lit, "0123456789") == "" {
 		return true
 	}
+	if plainDefault.MatchString(lit) {
+		return true // a word such as "npx" or "localhost"
+	}
 	v := strings.Trim(lit, `"'`)
 	u, err := url.Parse(v)
 	if err != nil || u.Scheme == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || redactPath(u.Path) != u.Path {
@@ -199,7 +208,27 @@ func wordLike(s string) bool {
 	if strings.Count(s, "-") == 2 && len(s) == 10 && wordSegment.MatchString(s) {
 		return true // a date: 2024-11-05
 	}
-	return len(s) <= 40 && wordSegment.MatchString(s) && digitCount(s) <= 4 && !tokenLike.MatchString(s)
+	return len(s) <= 40 && wordSegment.MatchString(s) && digitCount(s) <= 4 && !tokenLike.MatchString(strings.TrimPrefix(s, "@")) && caseChanges(s) <= 4
+}
+
+// caseChanges counts the switches between lower and upper case: a few in GitHub or TypeScript,
+// many in a random key.
+func caseChanges(s string) int {
+	n, last := 0, 0
+	for _, r := range s {
+		c := 0
+		switch {
+		case r >= 'a' && r <= 'z':
+			c = 1
+		case r >= 'A' && r <= 'Z':
+			c = 2
+		}
+		if c != 0 && last != 0 && c != last {
+			n++
+		}
+		last = c
+	}
+	return n
 }
 
 func digitCount(s string) int {
@@ -212,32 +241,65 @@ func digitCount(s string) int {
 	return n
 }
 
-// programOf splits a command line into the program it runs and its arguments, skipping the
-// environment assignments in front of it (TOKEN=x npx, env -i API_KEY=x npx): they are not
+// programOf returns the program a command runs and its arguments, skipping the environment
+// assignments and env flags in front of it (TOKEN=x npx, env -i API_KEY=x npx): they are not
 // reported.
 func programOf(command string, args []string) (string, []string) {
-	parts := shellWords(command)
-	for len(parts) > 0 {
-		p := parts[0]
-		if strings.Contains(p, "=") || path.Base(p) == "env" || (strings.HasPrefix(p, "-") && len(parts) > 1) {
-			parts = parts[1:]
-			continue
-		}
-		break
-	}
-	if len(parts) == 0 {
+	first := shellWords(command)
+	if len(first) == 0 {
 		return "", args
 	}
-	return parts[0], append(parts[1:len(parts):len(parts)], args...)
+	if c := strings.TrimSpace(command); onePath(c) {
+		return c, args
+	}
+	words := append(first[:len(first):len(first)], args...)
+	sawEnv := false
+	for len(words) > 0 {
+		w := words[0]
+		switch {
+		case strings.Contains(w, "=") && !strings.HasPrefix(w, "-"):
+			words = words[1:]
+		case path.Base(w) == "env":
+			sawEnv, words = true, words[1:]
+		case sawEnv && strings.HasPrefix(w, "-"):
+			words = words[1:]
+			if envFlagWithValue[w] && len(words) > 0 {
+				words = words[1:]
+			}
+		default:
+			return w, words[1:]
+		}
+	}
+	if sawEnv {
+		return "env", nil
+	}
+	return "", nil
 }
+
+// onePath reports whether a command is one program path with spaces in a folder name
+// (C:\\Program Files\\nodejs\\npx.cmd): its last element holds no space and no assignment.
+func onePath(c string) bool {
+	i := strings.LastIndexAny(c, `/\\`)
+	return i > 0 && strings.ContainsAny(c[:i], " ") && !strings.ContainsAny(c[i:], " \t=") && !strings.Contains(c[:i], "=")
+}
+
+// envFlagWithValue are env's flags that take the next word as their value.
+var envFlagWithValue = map[string]bool{"-u": true, "--unset": true, "-C": true, "--chdir": true, "-S": true, "--split-string": true, "-P": true}
 
 // shellWords splits a command line on spaces outside quotes, so a quoted assignment stays one word.
 func shellWords(s string) []string {
 	var words []string
 	var cur strings.Builder
 	var quote rune
+	escaped := false
 	for _, r := range s {
 		switch {
+		case escaped:
+			escaped = false
+			cur.WriteRune(r)
+		case r == '\\' && quote != '\'':
+			escaped = true
+			cur.WriteRune(r)
 		case quote != 0:
 			if r == quote {
 				quote = 0
@@ -263,5 +325,5 @@ func shellWords(s string) []string {
 
 // configPath reports whether a config_file value is a path to a config file, not the config.
 func configPath(v string) bool {
-	return configName.MatchString(v)
+	return configName.MatchString(v) && !tokenLike.MatchString(path.Base(strings.ReplaceAll(v, "\\", "/")))
 }

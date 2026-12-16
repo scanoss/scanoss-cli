@@ -121,7 +121,7 @@ func TestExprSourceReferencesAndLeaks(t *testing.T) {
 		`os.environ.get("MCP_URL", None)`:                                true,
 		`os.environ.get("MCP_SERVER_URL", "https://localhost:3000/sse")`: true,
 		`process.env.MCP_URL ?? "http://localhost:3000/mcp"`:             true,
-		`name or "mcp-server"`:                                           false,
+		`name or "mcp-server"`:                                           true,
 		`config.mcp?.["url"]`:                                            true,
 		`this.#url`:                                                      true,
 		`new URL(process.env["MCP_URL"]!)`:                               true,
@@ -277,5 +277,43 @@ func TestURLRedactsSegmentsThatAreNotWords(t *testing.T) {
 		if got := safeURL(raw); got != want {
 			t.Errorf("%s: %s, want %s", raw, got, want)
 		}
+	}
+}
+
+// A program path with spaces stays whole; env with the program in args keeps the program.
+func TestCommandPathsAndEnvInArgs(t *testing.T) {
+	for _, c := range []struct {
+		command string
+		args    []string
+		want    string
+	}{
+		{`C:\Program Files\nodejs\npx.cmd`, []string{"-y", "@x/y"}, `C:\Program Files\nodejs\npx.cmd`},
+		{"/Applications/My Tools/bin/npx", []string{"-y"}, "/Applications/My Tools/bin/npx"},
+		{"env", []string{"-i", "API_KEY=sk-1", "npx", "-y"}, "npx"},
+		{"env", nil, "env"},
+		{"env -u HOME npx", nil, "npx"},
+		{`API_KEY=sk\ abcdef npx`, nil, "npx"},
+		{"--token ghp_abcdefghij npx", nil, "--token"},
+	} {
+		if got, _ := programOf(c.command, c.args); got != c.want {
+			t.Errorf("%q %q: %q, want %q", c.command, c.args, got, c.want)
+		}
+	}
+	for expr, kept := range map[string]bool{
+		"cfg.url#sk-ant-secret":         false,
+		"cfg.url;sk_live_abc":           false,
+		"cfg.url || /sk-abcdef/.source": false,
+		"this.#url":                     true,
+		"StdioServerParameters(\n command=cmd,\n args=args)": true,
+	} {
+		if got := safeExpr(expr); got != kept {
+			t.Errorf("%q: kept = %v, want %v", expr, got, kept)
+		}
+	}
+	if got := safeURL("https://h.io/@sk-live-abc/mcp"); strings.Contains(got, "sk-live") {
+		t.Errorf("@ segment kept: %s", got)
+	}
+	if got := safeURL("https://gitmcp.io/microsoft/TypeScript"); got != "https://gitmcp.io/microsoft/TypeScript" {
+		t.Errorf("word with capitals redacted: %s", got)
 	}
 }
