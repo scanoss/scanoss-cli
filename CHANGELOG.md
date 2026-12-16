@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.2] - 2026-12-16
+
+### Fixed
+
+- `ai-usage` no longer reports an MCP value's source expression when it holds a
+  string literal, in every field and not only the command and its arguments. A
+  credential written into an MCP URL in code could reach the output.
+
 ## [0.32.1] - 2026-12-16
 
 ### Fixed

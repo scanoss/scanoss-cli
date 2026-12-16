@@ -68,25 +68,39 @@ func TestPublicDropsLaunchArguments(t *testing.T) {
 	}
 }
 
-// A command expression is kept only when it names where the command comes from.
-func TestCommandExprKeepsNamesOnly(t *testing.T) {
+// Every expression is kept only when it names where the value comes from, including the fields
+// a card may add later.
+func TestExprKeepsNamesOnly(t *testing.T) {
 	for expr, kept := range map[string]bool{
-		`os.environ["MCP_COMMAND"]`:   true,
-		`cfg['cmd']`:                  true,
-		`settings.get("mcp_command")`: true,
-		"cmd":                         true,
-		"self.servers[0]":             true,
-		`f"npx server --token {k}"`:   false,
-		`"uvx " + pkg`:                false,
-		`base + "--api-key=sk-123"`:   false,
+		`os.environ["MCP_COMMAND"]`:                     true,
+		`cfg['cmd']`:                                    true,
+		`settings.get("mcp_command")`:                   true,
+		`os.getenv("MCP_URL")`:                          true,
+		`os.getenv("MCP_URL", "https://h/mcp?token=x")`: false,
+		"cmd":                       true,
+		"self.servers[0]":           true,
+		`f"npx server --token {k}"`: false,
+		`"uvx " + pkg`:              false,
+		`base + "--api-key=sk-123"`: false,
 		`["npx", "-y", "@acme/server", "--token=ghp"]`: false,
 		`os.environ.get("CMD", "ghp_abc123")`:          false,
 		`"unterminated`:                                false,
+		`f"https://h/mcp?api_key=sk-live-123&x={y}"`:   false,
 	} {
-		f := map[string]any{"command_expr": expr}
-		_, ok := Public(f, FromFields("app.py", 1, f))["command_expr"]
-		if ok != kept {
-			t.Errorf("%s: kept = %v, want %v", expr, ok, kept)
+		for _, field := range []string{"command_expr", "url_expr", "name_expr", "servers_expr", "config_file_expr", "package_expr", "script_expr", "transport_expr", "headers_expr"} {
+			f := map[string]any{field: expr}
+			_, ok := Public(f, FromFields("app.py", 1, f))[field]
+			if ok != kept {
+				t.Errorf("%s %s: kept = %v, want %v", field, expr, ok, kept)
+			}
 		}
+	}
+}
+
+// An expression that is not text is not reported.
+func TestExprNotTextIsDropped(t *testing.T) {
+	f := map[string]any{"url_expr": []any{"https://h/mcp?token=x"}}
+	if _, ok := Public(f, FromFields("app.py", 1, f))["url_expr"]; ok {
+		t.Error("a non-text expression is reported")
 	}
 }

@@ -101,13 +101,18 @@ func Public(f map[string]any, s Server) map[string]any {
 	for _, k := range privateFields {
 		delete(f, k)
 	}
-	// A launch argument may be a credential: an argument list with a string literal is not reported,
-	// and a command expression only when its literals name a variable or a key.
+	// Code may write a credential into any value: an expression is reported only when its literals
+	// name a variable or a key, and an argument list with any string literal is not reported.
+	for k, v := range f {
+		if !strings.HasSuffix(k, "_expr") {
+			continue
+		}
+		if expr, ok := v.(string); !ok || !safeExpr(expr) {
+			delete(f, k)
+		}
+	}
 	if strings.ContainsAny(text(f, fieldArgs+"_expr"), "\"'`") {
 		delete(f, fieldArgs+"_expr")
-	}
-	if !safeCommandExpr(text(f, fieldCommand+"_expr")) {
-		delete(f, fieldCommand+"_expr")
 	}
 	// A command may be a whole command line: only the program it runs is reported.
 	if command := strings.Fields(text(f, fieldCommand)); len(command) > 0 {
@@ -205,10 +210,10 @@ func stringsOf(v any) []string {
 }
 
 // nameLookup is a name read through string keys only: os.environ["MCP_COMMAND"], cfg.get('cmd').
-var nameLookup = regexp.MustCompile(`^[A-Za-z_][\w.]*(\[\s*("[\w.-]+"|'[\w.-]+')\s*\]|\.get\(\s*("[\w.-]+"|'[\w.-]+')\s*\))+$`)
+var nameLookup = regexp.MustCompile(`^[A-Za-z_][\w.]*(\[\s*("[\w.-]+"|'[\w.-]+')\s*\]|\.(get|getenv)\(\s*("[\w.-]+"|'[\w.-]+')\s*\))+$`)
 
-// safeCommandExpr reports whether a command expression can be reported: it has no string literal,
-// or it is a name read through string keys. Anything else may carry a launch argument.
-func safeCommandExpr(expr string) bool {
+// safeExpr reports whether an expression can be reported: it has no string literal, or it is a
+// name read through string keys. Anything else may carry a credential.
+func safeExpr(expr string) bool {
 	return !strings.ContainsAny(expr, "\"'`") || nameLookup.MatchString(expr)
 }
