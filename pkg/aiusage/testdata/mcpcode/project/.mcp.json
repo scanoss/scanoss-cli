@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mailer": { "command": "npx", "args": ["-y", "acme-mcp-mailer@1.0.16"] },
+    "notes": { "command": "uvx", "args": ["acme-mcp-notes"] },
+    "local": { "command": "python", "args": ["server.py"] },
+    "fetch": { "command": "uvx", "args": ["acme-mcp-fetch==2.1.0"] }
+  }
+}

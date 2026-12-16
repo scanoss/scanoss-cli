@@ -124,12 +124,15 @@ type AIDetails struct {
 
 // AIMCPServer is an MCP server a client config launches or connects to.
 type AIMCPServer struct {
-	Launcher  string `json:"launcher,omitempty"`
-	Name      string `json:"name"`
+	Launcher string `json:"launcher,omitempty"`
+	// Name is the name the config or the code gives the server, empty when it gives none.
+	Name      string `json:"name,omitempty"`
 	Package   string `json:"package,omitempty"`
 	Pinned    bool   `json:"pinned"`
-	Transport string `json:"transport"`
+	Transport string `json:"transport,omitempty"`
 	URL       string `json:"url,omitempty"`
+	// Placeholder marks an endpoint on a reserved domain.
+	Placeholder bool `json:"placeholder,omitempty"`
 }
 
 // AIMCPVerdict is the vulnerabilities API's verdict on the package an MCP server launches.

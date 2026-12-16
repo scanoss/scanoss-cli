@@ -1,0 +1,29 @@
+# Invented rules for tests: acme-mcp is not a real library.
+format: scanoss-cards/4
+rules:
+  ai.test.acme-js-pool:
+    severity: "INFO"
+    message: "The code connects to the MCP servers of a config"
+    ai: {type: mcp_server, api: acme-mcp.Pool, role: client, name: $NAME, command: $COMMAND, args: $ARGS, url: $URL, url_expr: $URL.expr, transport: $TRANSPORT, config_expr: $CONFIG.expr, risk: info, tier: open}
+  ai.test.acme-js-hosted:
+    severity: "INFO"
+    message: "The code gives an agent a hosted MCP server"
+    ai: {type: mcp_server, api: acme-mcp.hosted, role: client, transport: hosted, name: $NAME, url: $URL, risk: info, tier: open}
+cards:
+- rule: ai.test.acme-js-pool
+  javascript:
+    patterns:
+    - pattern-inside: |
+        import { Pool } from 'acme-mcp'
+        ...
+    - pattern: new Pool($CONFIG, ...)
+  for_each: {in: [CONFIG.servers, CONFIG], key: NAME, value: S}
+  extract: {COMMAND: S.command, ARGS: S.args, URL: [S.url.0, S.url], TRANSPORT: S.transport}
+- rule: ai.test.acme-js-hosted
+  javascript:
+    patterns:
+    - pattern-inside: |
+        import { hosted } from 'acme-mcp'
+        ...
+    - pattern: hosted($OPTS)
+  extract: {NAME: OPTS.serverLabel, URL: OPTS.serverUrl}
