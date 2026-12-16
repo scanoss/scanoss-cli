@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `ai-usage` reports again where an MCP launch command comes from when the code
+  reads it from a variable or a config key (`os.environ["MCP_COMMAND"]`). Only a
+  command expression whose literal is a command line is left out.
+
 ## [0.32.0] - 2026-12-16
 
 ### Added

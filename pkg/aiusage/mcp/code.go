@@ -50,9 +50,6 @@ const (
 // credentials.
 var privateFields = []string{fieldArgs, fieldFullCommand, fieldFullCommand + "_expr", fieldInferTransport}
 
-// launchExprs are expressions reported only when they hold no string literal, which may be a credential.
-var launchExprs = []string{fieldArgs + "_expr", fieldCommand + "_expr"}
-
 // FromFields returns the server a card finding at file:line describes with its filled ai block.
 // Its name is the one the code gives it, empty when it gives none.
 func FromFields(file string, line int, f map[string]any) Server {
@@ -103,10 +100,13 @@ func Public(f map[string]any, s Server) map[string]any {
 	for _, k := range privateFields {
 		delete(f, k)
 	}
-	for _, k := range launchExprs {
-		if strings.ContainsAny(text(f, k), "\"'`") {
-			delete(f, k)
-		}
+	// A launch argument may be a credential: an argument list with a string literal is not reported,
+	// nor a command whose literal is a command line.
+	if strings.ContainsAny(text(f, fieldArgs+"_expr"), "\"'`") {
+		delete(f, fieldArgs+"_expr")
+	}
+	if spacedLiteral(text(f, fieldCommand+"_expr")) {
+		delete(f, fieldCommand+"_expr")
 	}
 	// A command may be a whole command line: only the program it runs is reported.
 	if command := strings.Fields(text(f, fieldCommand)); len(command) > 0 {
@@ -201,4 +201,28 @@ func stringsOf(v any) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+// spacedLiteral reports whether a string literal in expr holds whitespace; an unterminated one counts.
+func spacedLiteral(expr string) bool {
+	for i := 0; i < len(expr); i++ {
+		q := expr[i]
+		if q != '"' && q != '\'' && q != '`' {
+			continue
+		}
+		j := i + 1
+		for ; j < len(expr) && expr[j] != q; j++ {
+			if expr[j] == '\\' {
+				j++
+			}
+		}
+		if j >= len(expr) {
+			return true
+		}
+		if strings.ContainsAny(expr[i+1:j], " \t\n") {
+			return true
+		}
+		i = j
+	}
+	return false
 }
