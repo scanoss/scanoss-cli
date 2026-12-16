@@ -531,7 +531,7 @@ What it reports, as `category`:
 | `model_usage` | The model and provider an AI SDK call selects (`model`, or `model_expr` when the argument is not a literal; `model_resolution` says which). |
 | `model_load` | A model load that can run code (`from_pretrained(..., trust_remote_code=True)`, `torch.load` without `weights_only`, pickle). |
 | `prompt_flow` | LLM output that reaches a shell, `eval` or SQL. |
-| `mcp_server` | An MCP server a client config (Claude Desktop, `.mcp.json`, VS Code, Cursor, Cline, Windsurf, Zed) or the code launches or connects to. A value the code does not fix is reported as an expression (`*_expr`); launch arguments are never reported. |
+| `mcp_server` | An MCP server a client config (Claude Desktop, `.mcp.json`, VS Code, Cursor, Cline, Windsurf, Zed) or the code launches or connects to. A value the code does not fix is reported as an expression (`*_expr`) only when it says where the value comes from (a name, `os.getenv("X")`, `process.env.X`); any other expression may hold a credential and is not reported. A URL keeps only its host and the path words `mcp`, `sse`, `api` and the like, with other segments shown as `***`; launch arguments are never reported. |
 
 **Rules.** The AI rules are downloaded from the SCANOSS API with your API key (`--ruleset`,
 default `ai@latest`), verified, and cached encrypted under `~/.scanoss/scanoss-cli/cache/rulesets`.
