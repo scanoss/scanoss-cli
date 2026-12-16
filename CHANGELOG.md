@@ -12,11 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `ai-usage` no longer reports text from the code that could hold a credential
-  for an MCP server: an expression with a literal or a comment in any field, the
-  arguments and environment around a command, a `config_file` that holds the
-  config itself, and URL path segments that look like a key. Source references
-  such as `new URL(process.env["MCP_URL"])` or an env read with a plain default
-  are still reported.
+  for an MCP server. An expression is reported only when it reads a variable,
+  a key or an environment variable, with no default or a local one; commands
+  show only the program; a `config_file` must be a config path; and URL path
+  segments that are not plain words are shown as `REDACTED`.
 
 ## [0.32.1] - 2026-12-16
 

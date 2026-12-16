@@ -121,9 +121,18 @@ func TestExprSourceReferencesAndLeaks(t *testing.T) {
 		`os.environ.get("MCP_URL", None)`:                                true,
 		`os.environ.get("MCP_SERVER_URL", "https://localhost:3000/sse")`: true,
 		`process.env.MCP_URL ?? "http://localhost:3000/mcp"`:             true,
-		`name or "mcp-server"`:                                           true,
+		`name or "mcp-server"`:                                           false,
 		`config.mcp?.["url"]`:                                            true,
 		`this.#url`:                                                      true,
+		`new URL(process.env["MCP_URL"]!)`:                               true,
+		`new URL(process.env.MCP_URL!)`:                                  true,
+		`new URL(process.env.MCP_URL ?? "http://localhost:3001/sse")`:    true,
+		`new URL(process.env.MCP_URL || "http://localhost:3001/sse")`:    true,
+		`str(os.getenv("MCP_URL")).strip()`:                              true,
+		`String(process.env["MCP_URL"]).trim()`:                          true,
+		`new URL(process.env.MCP_URL || "https://h/sse?token=abc")`:      false,
+		`str(os.getenv("MCP_URL")) + "?key=sk-1"`:                        false,
+		`URL(os.environ["A"]) + URL("https://h/?k=sk-live")`:             false,
 		`new URL(base /* sk-live-123 */)`:                                false,
 		`base // sk-live-123`:                                            false,
 		`os.environ.get("MCP_URL", "https://h/mcp?token=x")`:             false,
@@ -187,11 +196,83 @@ func TestConfigFileOnlyAPath(t *testing.T) {
 // A path segment that looks like a key is dropped from a reported URL.
 func TestURLDropsKeysInThePath(t *testing.T) {
 	for raw, want := range map[string]string{
-		"https://actions.zapier.com/mcp/sk-ak-XXXXXXXX/sse":      "https://actions.zapier.com/mcp/sse",
-		"https://h.example/mcp/a1b2c3d4e5f6a7b8c9d0e1f2a3b4/sse": "https://h.example/mcp/sse",
+		"https://actions.zapier.com/mcp/sk-ak-XXXXXXXX/sse":      "https://actions.zapier.com/mcp/REDACTED/sse",
+		"https://h.example/mcp/a1b2c3d4e5f6a7b8c9d0e1f2a3b4/sse": "https://h.example/mcp/REDACTED/sse",
 		"https://user:pw@mcp.example.com/mcp?token=x#f":          "https://mcp.example.com/mcp",
 		"https://mcp.example.com/v1/mcp":                         "https://mcp.example.com/v1/mcp",
 		"http://localhost:8000/sse":                              "http://localhost:8000/sse",
+	} {
+		if got := safeURL(raw); got != want {
+			t.Errorf("%s: %s, want %s", raw, got, want)
+		}
+	}
+}
+
+// The second round of cases: defaults, keys, comments and commands that may carry a credential.
+func TestExprAllowsOnlyKnownShapes(t *testing.T) {
+	for expr, kept := range map[string]bool{
+		`os.getenv("X", "")`:                                                     true,
+		`config.get("mcp.url", '')`:                                              true,
+		`os.getenv("PORT", 8000)`:                                                true,
+		`os.getenv("X") or None`:                                                 true,
+		`os.getenv("X", default="http://localhost:8000/mcp")`:                    true,
+		`process.env["X"]?.trim()`:                                               true,
+		`os.getenv("MCP_TOKEN", "hunter2")`:                                      false,
+		`os.environ.get("API_KEY", "Zx9qWvT3mR8kLpnBYtQwErTy")`:                  false,
+		`os.getenv("URL", "hf_abcdefghijklmnopqr")`:                              false,
+		`os.getenv("URL", "https://h.io/Zx9qWvT3mR8kLp2nB7Yt")`:                  false,
+		`os.getenv("URL", "https://mcp.acme.com/mcp")`:                           false,
+		`os.getenv("sk-proj-Zx9qWvT3mR8k12345")`:                                 false,
+		`cfg["ghp_abcdefghijklmnop0123"]`:                                        false,
+		"StdioServerParameters(\n command=cmd,  # token sk-proj-abc123def456\n)": false,
+	} {
+		f := map[string]any{"url_expr": expr}
+		if _, ok := Public(f, FromFields("app.py", 1, f))["url_expr"]; ok != kept {
+			t.Errorf("%s: kept = %v, want %v", expr, ok, kept)
+		}
+	}
+}
+
+// A config's command reports only its program, whatever stands in front of it.
+func TestParseCommandSkipsAssignments(t *testing.T) {
+	for _, cfg := range []string{
+		`{"mcpServers": {"a": {"command": "API_KEY=sk-proj-abc123 npx -y @x/y"}}}`,
+		`{"mcpServers": {"a": {"command": "API_KEY=sk-proj-abc123 npx", "args": ["-y", "@x/y"]}}}`,
+		`{"mcpServers": {"a": {"command": "env -i TOKEN=ghp_abc npx -y @x/y"}}}`,
+		`{"mcpServers": {"a": {"command": "TOKEN=\"sk-abc def\" npx -y @x/y"}}}`,
+	} {
+		servers, err := Parse("mcp.json", []byte(cfg))
+		if err != nil || len(servers) != 1 || servers[0].Launcher != "npx" || servers[0].Package != "pkg:npm/%40x/y" {
+			t.Errorf("%s: servers = %+v, %v", cfg, servers, err)
+		}
+	}
+}
+
+// A config_file is reported only when it is a path to a config file.
+func TestConfigFileMustBeAConfigPath(t *testing.T) {
+	for v, kept := range map[string]bool{
+		"/etc/agent/mcp.json": true,
+		"servers.yaml":        true,
+		"token: sk-abc":       false,
+		"--key=sk-abc":        false,
+		"sk-proj-abc123def":   false,
+	} {
+		f := map[string]any{"config_file": v}
+		if _, ok := Public(f, FromFields("app.py", 1, f))["config_file"]; ok != kept {
+			t.Errorf("%s: kept = %v, want %v", v, ok, kept)
+		}
+	}
+}
+
+// URL path segments that do not read as words are replaced, never dropped silently.
+func TestURLRedactsSegmentsThatAreNotWords(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://api.example.com/tenants/3f2b8c1e-4d5a-4b6c-9e7f-0a1b2c3d4e5f/mcp": "https://api.example.com/tenants/REDACTED/mcp",
+		"https://h.io/mcp/Zx9qWvTmRkLpnBYtQwErTyUiOp":                              "https://h.io/mcp/REDACTED",
+		"https://h.io/hf_abcdefghijklmnopqrstuv/mcp":                               "https://h.io/REDACTED/mcp",
+		"https://server.smithery.ai/@owner/name/mcp":                               "https://server.smithery.ai/@owner/name/mcp",
+		"https://h.io/2024-11-05/mcp":                                              "https://h.io/2024-11-05/mcp",
+		"https://h.io/servers/github-issues/mcp":                                   "https://h.io/servers/github-issues/mcp",
 	} {
 		if got := safeURL(raw); got != want {
 			t.Errorf("%s: %s, want %s", raw, got, want)

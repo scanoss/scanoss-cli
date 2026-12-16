@@ -30,117 +30,200 @@ import (
 	"strings"
 )
 
-// What an expression may be made of to be reported: a name, read through string keys or an
-// env getter, optionally wrapped in a URL or string conversion, optionally with a default.
+// What an expression may be made of to be reported: a name read through string keys or an env
+// getter, optionally wrapped in a URL or string conversion, optionally with a harmless default.
+// Everything else is dropped: the filter allows what it knows, it does not look for secrets.
 var (
-	quoted     = `(?:"[^"\\]*"|'[^'\\]*')`
-	literal    = regexp.MustCompile(quoted + "|`[^`]*`")
-	keyLit     = `(?:"[\w.-]+"|'[\w.-]+')`
-	reference  = regexp.MustCompile(`^(?:getenv\(\s*` + keyLit + `\s*\)|[A-Za-z_$][\w.$]*(?:\??\.?\[\s*` + keyLit + `\s*\]|\.(?:get|getenv)\(\s*` + keyLit + `\s*\)|\.[A-Za-z_$][\w$]*)*)$`)
-	wrapper    = regexp.MustCompile(`^(?:new\s+)?(?:URL|str|String)\(\s*(.+?)\s*\)$`)
-	cleanup    = regexp.MustCompile(`^(.+?)\.(?:strip|trim|lower|upper|toLowerCase|toUpperCase)\(\)$`)
-	withOp     = regexp.MustCompile(`^(.+?)\s*(?:\?\?|\|\||\bor\b)\s*(` + quoted + `)$`)
-	withArg    = regexp.MustCompile(`^((?:[A-Za-z_][\w.]*\.)?(?:get|getenv))\(\s*(` + keyLit + `)\s*,\s*(` + quoted + `|None|null|undefined)\s*\)$`)
-	plainWord  = regexp.MustCompile(`^[\w.-]{1,40}$`)
-	secretLike = regexp.MustCompile(`^(?:(?i:sk|pk|rk|ak|ghp|gho|ghs|ghu|github_pat|xox[abpr]|glpat)[-_]|AKIA|ASIA|eyJ)`)
+	quoted    = `(?:"[^"\\]*"|'[^'\\]*')`
+	literal   = regexp.MustCompile(quoted + "|`[^`]*`")
+	keyLit    = `(?:"([A-Za-z_][\w.-]{0,63})"|'([A-Za-z_][\w.-]{0,63})')`
+	reference = regexp.MustCompile(`^(?:getenv\(\s*` + keyLit + `\s*\)|[A-Za-z_$#][\w.$#]*(?:\??\.?\[\s*` + keyLit + `\s*\]|\.(?:get|getenv)\(\s*` + keyLit + `\s*\)|\??\.[A-Za-z_$#][\w$]*)*)$`)
+	keyName   = regexp.MustCompile(keyLit)
+	wrapper   = regexp.MustCompile(`^(?:new\s+)?(?:URL|str|String)\(`)
+	nonNull   = regexp.MustCompile(`([\w\])])!+([.\[?]|$)`)
+	cleanup   = regexp.MustCompile(`^(.+?)\??\.(?:strip|trim|lower|upper|toLowerCase|toUpperCase)\(\)$`)
+	withOp    = regexp.MustCompile(`^(.+?)\s*(?:\?\?|\|\||\bor\b)\s*(` + quoted + `|None|null|undefined|\d+)$`)
+	withArg   = regexp.MustCompile(`^((?:[A-Za-z_][\w.]*\.)?(?:get|getenv))\(\s*(` + keyLit + `)\s*,\s*(?:default\s*=\s*)?(` + quoted + `|None|null|undefined|\d+)\s*\)$`)
+	comment   = regexp.MustCompile(`//|/\*|(?:^|\s)#`)
+	// A key name that reads like a token, not a variable: a known token prefix or four digits.
+	tokenLike = regexp.MustCompile(`^(?:(?i:sk|pk|rk|ak|hf|r8|gsk|npm|pypi|ghp|gho|ghs|ghu|github_pat|xox[abpr]|glpat)[-_]|AIza|AKIA|ASIA|eyJ)|\d.*\d.*\d.*\d`)
+	// A path segment that reads as a word: lowercase letters, a few digits, separators.
+	wordSegment = regexp.MustCompile(`^(?:@?[a-z][a-z0-9]*(?:[-_.~][a-z0-9]+)*|v\d{1,3}|\d{4}-\d{2}-\d{2})$`)
+	// A config file path: a name or path that ends in a config extension.
+	configName = regexp.MustCompile(`^[\w ./\\:~@+-]{1,256}\.(?:json|jsonc|json5|ya?ml|toml)$`)
 )
+
+// maxExpr bounds the work spent on one expression; a longer one is not reported.
+const maxExpr = 512
+
+// RedactedSegment stands in for a URL path segment that is not reported.
+const RedactedSegment = "REDACTED"
 
 // safeExpr reports whether an expression can be reported: it says where a value comes from and
 // holds no other text. A comment or any other string literal may carry a credential.
 func safeExpr(expr string) bool {
 	e := strings.TrimSpace(expr)
-	if code := literal.ReplaceAllString(e, `""`); e == "" || strings.Contains(code, "/*") || strings.Contains(code, "//") {
+	if e == "" || len(e) > maxExpr || comment.MatchString(literal.ReplaceAllString(e, `""`)) {
 		return false
 	}
-	if !strings.ContainsAny(e, "\"'`") {
-		return true
-	}
-	if m := withOp.FindStringSubmatch(e); m != nil {
-		return isReference(m[1]) && harmlessDefault(m[2])
-	}
-	return isReference(e)
+	return !strings.ContainsAny(e, "\"'`") || isReference(e)
 }
 
 // isReference reports whether an expression only reads a value: a name, a key or env lookup,
-// a getter with a harmless default, inside URL(), str() or .strip().
+// inside URL(), str() or .strip() in any order, with a harmless default.
 func isReference(e string) bool {
-	for {
-		e = strings.TrimSpace(e)
-		if m := wrapper.FindStringSubmatch(e); m != nil {
-			e = m[1]
-			continue
-		}
-		if m := cleanup.FindStringSubmatch(e); m != nil {
-			e = m[1]
-			continue
-		}
-		break
+	e = nonNull.ReplaceAllString(strings.TrimSpace(e), "$1$2")
+	if m := withOp.FindStringSubmatch(e); m != nil && closing(e, -1) {
+		return isReference(m[1]) && harmlessDefault(m[2])
+	}
+	if m := cleanup.FindStringSubmatch(e); m != nil {
+		return isReference(m[1])
+	}
+	if inner, ok := unwrap(e); ok {
+		return isReference(inner)
 	}
 	if m := withArg.FindStringSubmatch(e); m != nil {
-		return reference.MatchString(m[1]+"("+m[2]+")") && harmlessDefault(m[3])
+		return safeKeys(m[2]) && harmlessDefault(m[len(m)-1])
 	}
-	return reference.MatchString(e)
+	return reference.MatchString(e) && safeKeys(e)
 }
 
-// harmlessDefault reports whether a default value can be shown: no value, a short plain word,
-// or a URL with no credentials, query or secret-looking path.
+// safeKeys reports whether every string key an expression reads names a variable, not a value
+// pasted in its place.
+func safeKeys(e string) bool {
+	for _, m := range keyName.FindAllStringSubmatch(e, -1) {
+		if tokenLike.MatchString(m[1] + m[2]) {
+			return false
+		}
+	}
+	return true
+}
+
+// unwrap returns what URL(...), new URL(...), str(...) or String(...) is given, when that call
+// is the whole expression.
+func unwrap(e string) (string, bool) {
+	m := wrapper.FindStringIndex(e)
+	if m == nil || closeOf(e, m[1]-1) != len(e)-1 {
+		return "", false
+	}
+	return e[m[1] : len(e)-1], true
+}
+
+// closing reports whether an operator split at the top level: every parenthesis in the
+// expression is balanced outside string literals.
+func closing(e string, _ int) bool {
+	return balance(literal.ReplaceAllString(e, `""`))
+}
+
+func balance(code string) bool {
+	depth := 0
+	for _, r := range code {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
+// closeOf returns the index of the parenthesis that closes the one at open, skipping string
+// literals, or -1.
+func closeOf(e string, open int) int {
+	depth := 0
+	var quote rune
+	for i, r := range e[open:] {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '\'' || r == '`':
+			quote = r
+		case r == '(':
+			depth++
+		case r == ')':
+			depth--
+			if depth == 0 {
+				return open + i
+			}
+		}
+	}
+	return -1
+}
+
+// harmlessDefault reports whether a default value can be shown: none, empty, a number, or a
+// URL on the local machine or a reserved example domain. Any other text may be a credential.
 func harmlessDefault(lit string) bool {
 	switch lit {
-	case "None", "null", "undefined":
+	case "None", "null", "undefined", `""`, "''":
+		return true
+	}
+	if strings.Trim(lit, "0123456789") == "" {
 		return true
 	}
 	v := strings.Trim(lit, `"'`)
-	if plainWord.MatchString(v) && !secretSegment(v) {
-		return true
-	}
 	u, err := url.Parse(v)
-	return err == nil && u.Scheme != "" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
-		len(u.Path) <= 32 && redactPath(u.Path) == u.Path
-}
-
-// secretSegment reports whether a URL path segment or word looks like a key: a known token
-// prefix, or a long run of letters and digits.
-func secretSegment(s string) bool {
-	if secretLike.MatchString(s) {
-		return true
-	}
-	if len(s) < 24 {
+	if err != nil || u.Scheme == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || redactPath(u.Path) != u.Path {
 		return false
 	}
-	var letters, digits int
-	for _, r := range s {
-		switch {
-		case r >= '0' && r <= '9':
-			digits++
-		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'):
-			letters++
-		}
+	switch host := u.Hostname(); {
+	case host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1":
+		return true
+	default:
+		return placeholderHost(v)
 	}
-	return letters > 0 && digits >= 4
 }
 
-// redactPath drops the segments of a URL path that look like a key, as hosted MCP services that
-// put the key in the path do.
+// redactPath replaces each segment of a URL path that does not read as a word with a
+// placeholder: hosted MCP services put keys and tenant ids there.
 func redactPath(p string) string {
 	if p == "" {
 		return p
 	}
 	parts := strings.Split(p, "/")
-	kept := parts[:0]
-	for _, s := range parts {
-		if !secretSegment(s) {
-			kept = append(kept, s)
+	for i, s := range parts {
+		if s != "" && !wordLike(s) {
+			parts[i] = RedactedSegment
 		}
 	}
-	return strings.Join(kept, "/")
+	return strings.Join(parts, "/")
+}
+
+// wordLike reports whether a path segment reads as a word: short, lowercase, few digits.
+func wordLike(s string) bool {
+	if strings.Count(s, "-") == 2 && len(s) == 10 && wordSegment.MatchString(s) {
+		return true // a date: 2024-11-05
+	}
+	return len(s) <= 40 && wordSegment.MatchString(s) && digitCount(s) <= 4 && !tokenLike.MatchString(s)
+}
+
+func digitCount(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			n++
+		}
+	}
+	return n
 }
 
 // programOf splits a command line into the program it runs and its arguments, skipping the
-// environment assignments in front of it (TOKEN=x npx, env API_KEY=x npx): they are not reported.
+// environment assignments in front of it (TOKEN=x npx, env -i API_KEY=x npx): they are not
+// reported.
 func programOf(command string, args []string) (string, []string) {
-	parts := strings.Fields(command)
-	for len(parts) > 0 && (strings.Contains(parts[0], "=") || path.Base(parts[0]) == "env") {
-		parts = parts[1:]
+	parts := shellWords(command)
+	for len(parts) > 0 {
+		p := parts[0]
+		if strings.Contains(p, "=") || path.Base(p) == "env" || (strings.HasPrefix(p, "-") && len(parts) > 1) {
+			parts = parts[1:]
+			continue
+		}
+		break
 	}
 	if len(parts) == 0 {
 		return "", args
@@ -148,7 +231,37 @@ func programOf(command string, args []string) (string, []string) {
 	return parts[0], append(parts[1:len(parts):len(parts)], args...)
 }
 
-// configPath reports whether a config_file value is a path, not the config itself.
+// shellWords splits a command line on spaces outside quotes, so a quoted assignment stays one word.
+func shellWords(s string) []string {
+	var words []string
+	var cur strings.Builder
+	var quote rune
+	for _, r := range s {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+			cur.WriteRune(r)
+		case r == '"' || r == '\'':
+			quote = r
+			cur.WriteRune(r)
+		case r == ' ' || r == '\t' || r == '\n':
+			if cur.Len() > 0 {
+				words = append(words, cur.String())
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if cur.Len() > 0 {
+		words = append(words, cur.String())
+	}
+	return words
+}
+
+// configPath reports whether a config_file value is a path to a config file, not the config.
 func configPath(v string) bool {
-	return v != "" && len(v) <= 512 && !strings.ContainsAny(v, "{}[]\"'\n\r")
+	return configName.MatchString(v)
 }

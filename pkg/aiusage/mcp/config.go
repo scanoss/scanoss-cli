@@ -224,10 +224,7 @@ func commandOf(spec *node) (string, []string) {
 			}
 		}
 	}
-	if fields := strings.Fields(command); len(args) == 0 && len(fields) > 1 {
-		return fields[0], fields[1:]
-	}
-	return strings.TrimSpace(command), args
+	return programOf(command, args)
 }
 
 // safeURL keeps the scheme, host and path of a URL: userinfo and query strings carry tokens.
