@@ -117,6 +117,7 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 			apps[c.BOMRef] = c
 		}
 	}
+	// Two servers named mailer run different packages: the second one takes a numbered ref.
 	mailer, charts := apps["mcp:mailer"], apps["mcp:charts"]
 	if len(apps) != 3 || mailer.Name != "acme-mcp-mailer" || mailer.Version != "1.0.16" || mailer.PackageURL != "pkg:npm/acme-mcp-mailer@1.0.16" || len(*mailer.Evidence.Occurrences) != 2 {
 		t.Fatalf("mcp components = %+v", apps)
@@ -128,7 +129,8 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 	for _, p := range *mailer.Properties {
 		props[p.Name] = p.Value
 	}
-	if props["scanoss:ai:type"] != "mcp_server" || props["scanoss:ai:mcp:transport"] != "stdio" || props["scanoss:ai:mcp:launcher"] != "npx" {
+	if props["scanoss:ai:type"] != "mcp_server" || props["scanoss:ai:mcp:transport"] != "stdio" || props["scanoss:ai:mcp:launcher"] != "npx" ||
+		props["scanoss:ai:mcp:name"] != "mailer" || props["scanoss:ai:mcp:verdict_ids"] != "MAL-2025-0001" {
 		t.Fatalf("mailer properties = %v", props)
 	}
 	if bom.Services == nil || len(*bom.Services) != 1 || (*bom.Services)[0].BOMRef != "mcp:docs" || (*(*bom.Services)[0].Endpoints)[0] != "https://mcp.example.com/sse" {
@@ -148,6 +150,41 @@ func TestCycloneDXRendersMCPServers(t *testing.T) {
 	}
 	if (*ghsa.Ratings)[0].Severity != cdx.SeverityHigh || (*ghsa.CWEs)[0] != 1395 || (*ghsa.Affects)[0].Ref != "mcp:mailer-2" {
 		t.Fatalf("vulnerable vulnerability = %+v", ghsa)
+	}
+}
+
+// Unnamed servers never merge, even with the same launch data; a named server's expressions are
+// part of its launch data.
+func TestCycloneDXMCPIdentityOfUnnamedAndExpressionServers(t *testing.T) {
+	fetch := AIMCPServer{Transport: "stdio", Launcher: "uvx", Package: "pkg:pypi/acme-mcp-fetch@2.1.0", Pinned: true}
+	named := fetch
+	named.Name = "fetch"
+	withExpr := func(f AIUsageFinding, expr string) AIUsageFinding {
+		f.Metadata.AI.Extra = map[string]any{"args_expr": expr}
+		return f
+	}
+	usage := &AIUsage{Format: AIUsageFormat, Findings: []AIUsageFinding{
+		mcpFinding("a.py", 1, fetch, "unknown", "info"),
+		mcpFinding("b.py", 2, fetch, "unknown", "info"),
+		withExpr(mcpFinding("a.py", 3, named, "unknown", "info"), "ARGS"),
+		withExpr(mcpFinding("b.py", 4, named, "unknown", "info"), "OTHER"),
+	}}
+	out, err := Generate(Inventory{}, FormatCycloneDX, WithProjectName("proj"), WithAIUsage(usage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom cdx.BOM
+	if err := json.Unmarshal([]byte(out), &bom); err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, c := range *bom.Components {
+		if strings.HasPrefix(c.BOMRef, "mcp:") {
+			refs = append(refs, c.BOMRef)
+		}
+	}
+	if want := []string{"mcp:a.py:1", "mcp:b.py:2", "mcp:fetch", "mcp:fetch-2"}; !reflect.DeepEqual(refs, want) {
+		t.Fatalf("mcp refs = %v, want %v", refs, want)
 	}
 }
 

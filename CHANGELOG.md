@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-16
+
+### Fixed
+
+- `ai-usage` reports again where an MCP launch command comes from when the code
+  reads it from a variable or a config key (`os.environ["MCP_COMMAND"]`). Any
+  other command expression with a string literal is still left out.
+
+## [0.32.0] - 2026-12-16
+
+### Added
+
+- `ai-usage` reports MCP servers launched or defined in code, one finding per
+  server, with the same package and verdict as one in `.mcp.json`. A value the
+  code does not fix is reported as an expression, never guessed.
+
+### Fixed
+
+- The AI-BOM gives each MCP server found in code its own CycloneDX component,
+  named and identified by its launch data. They were merged into one nameless
+  component.
+
+### Changed
+
+- AI-BOM MCP servers carry new `scanoss:ai:mcp:*` properties (`api`, `role`,
+  `url`, `verdict_ids`, `placeholder`, `<field>_expr`). Servers from `.mcp.json`
+  follow the same identity rule, so two of one name with different launch data
+  now get `mcp:<name>` and `mcp:<name>-2`.
+
+## [0.31.4] - 2026-12-16
+
+### Changed
+
+- `--classify-snippets` docs and flag help: `/v3/file-contents/` is public on
+  `api.scanoss.com` and needs no API key.
+- When the server refuses file contents (401/403), the summary no longer blames the
+  API key: it says the server may need one or keep the endpoint private.
+
+## [0.31.3] - 2026-12-15
+
 ### Changed
 
 - `vulnerabilities reach` skips unrelated language directories before decoding rules.

@@ -44,6 +44,27 @@ var risks = map[string]struct {
 	StatusUnpinned:   {risk: "low"},
 }
 
+// Apply records server s and its verdict v on an ai block, raising its risk to the verdict's.
+func Apply(ai *sbom.AIDetails, s Server, v Verdict) {
+	Describe(ai, s)
+	ai.Verdict = &sbom.AIMCPVerdict{Status: v.Status, Source: VerdictSource, IDs: v.IDs}
+	if r, ok := risks[v.Status]; ok {
+		ai.Risk = r.risk
+		if r.owasp != "" {
+			ai.OWASP, ai.CWE = r.owasp, r.cwe
+		}
+	}
+	// A malicious package without a version may not be the version that runs.
+	if v.Status == StatusMalicious && !s.Pinned {
+		ai.Risk = "high"
+	}
+}
+
+// Describe records server s on an ai block, with no verdict.
+func Describe(ai *sbom.AIDetails, s Server) {
+	ai.MCP = &sbom.AIMCPServer{Name: s.Name, Transport: s.Transport, Launcher: s.Launcher, Package: s.Package, URL: s.URL, Pinned: s.Pinned, Placeholder: s.Placeholder}
+}
+
 // Findings renders each server with its verdict as an ai_usage finding.
 func Findings(servers []Server, verdicts []Verdict) []sbom.AIUsageFinding {
 	out := make([]sbom.AIUsageFinding, 0, len(servers))
@@ -52,22 +73,8 @@ func Findings(servers []Server, verdicts []Verdict) []sbom.AIUsageFinding {
 		if i < len(verdicts) {
 			v = verdicts[i]
 		}
-		ai := sbom.AIDetails{
-			Type:    Category,
-			Risk:    "info",
-			MCP:     &sbom.AIMCPServer{Name: s.Name, Transport: s.Transport, Launcher: s.Launcher, Package: s.Package, URL: s.URL, Pinned: s.Pinned},
-			Verdict: &sbom.AIMCPVerdict{Status: v.Status, Source: VerdictSource, IDs: v.IDs},
-		}
-		if r, ok := risks[v.Status]; ok {
-			ai.Risk = r.risk
-			if r.owasp != "" {
-				ai.OWASP, ai.CWE = r.owasp, r.cwe
-			}
-		}
-		// A malicious package without a version may not be the version that runs.
-		if v.Status == StatusMalicious && !s.Pinned {
-			ai.Risk = "high"
-		}
+		ai := sbom.AIDetails{Type: Category, Risk: "info"}
+		Apply(&ai, s, v)
 		out = append(out, sbom.AIUsageFinding{
 			RuleID:       RuleID,
 			Category:     Category,
