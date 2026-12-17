@@ -1167,10 +1167,12 @@ scanoss-cli geoprovenance countries --purl 'pkg:github/scanoss/engine' --api-key
 
 Remediation Intelligence for exact component versions: the risk band and what limits it, any
 hard stop, the advisory findings and the ranked upgrade, replace or remove actions. Each entry
-echoes `purl` and `requirement` and carries the stored `version`; a miss carries `info_code`
-(`COMPONENT_NOT_FOUND`, `VERSION_NOT_FOUND`, `INVALID_PURL`) instead. Entries come back in
-request order, `status` counts the hits over every chunk, and `data_as_of` is the oldest date
-among them.
+echoes `purl` and `requirement` and carries the stored `version`. A miss carries no assessment:
+its `status` is `ERROR` with one `severity` `error` detail naming the reason
+(`COMPONENT_NOT_FOUND`, `VERSION_NOT_FOUND`, `INVALID_PURL`), and `info_code` gives the same reason
+for older clients; servers that predate the per-item `status` send only `info_code`. Entries come
+back in request order, the batch `status` counts the hits over every chunk, and `data_as_of` is the
+oldest date among them.
 
 ```bash
 scanoss-cli remediation --purl 'pkg:golang/github.com/gorilla/mux@v1.8.1' --api-key "$SCANOSS_API_KEY"
@@ -1183,11 +1185,12 @@ A version range is not resolved (`VERSION_NOT_FOUND`).
 (`pkg:pypi/requests`, Go modules by module path `pkg:golang/github.com/owner/repo`), while a scan
 match is often named by its repository (`pkg:github/psf/requests`). When a repository purl has no
 assessment of its own and exactly one package published from it has the requested version, the API
-answers with that package's assessment: `info_code` `WARNING`, `info_message` `Showing results for
-pkg:pypi/requests, published from this source repository`, and `version` the version served. The
-entry still echoes the `purl` that was asked, and `status` counts it as resolved. With `--include
-remediation`, the raw output names the package in `alternative_purl` (and the version in
-`alternative_version`), so a reader does not have to parse the message:
+answers with that package's assessment: `status` `OK` with a `SOURCE_FALLBACK` detail whose
+`data.served_purl` is the package, `version` the version served, and for older clients `info_code`
+`WARNING` with `info_message` `Showing results for pkg:pypi/requests, published from this source
+repository`. The entry still echoes the `purl` that was asked, and the batch `status` counts it as
+resolved. With `--include remediation`, the raw output names the package in `alternative_purl` (and
+the version in `alternative_version`), so a reader does not have to read either:
 
 ```json
 "remediation": {
@@ -1196,18 +1199,35 @@ remediation`, the raw output names the package in `alternative_purl` (and the ve
   "info_code": "WARNING",
   "info_message": "Showing results for pkg:pypi/requests, published from this source repository",
   "risk": { "band": "watch", "...": "..." },
+  "status": {
+    "code": "OK",
+    "details": [
+      {
+        "code": "SOURCE_FALLBACK",
+        "data": { "served_purl": "pkg:pypi/requests" },
+        "message": "Showing results for pkg:pypi/requests, published from this source repository",
+        "severity": "info"
+      }
+    ]
+  },
   "version": "2.31.0"
 }
 ```
 
 A repository that publishes no package with that version, or more than one, stays
 `COMPONENT_NOT_FOUND`. Other `WARNING` messages (a different version of the same component, a
-generic attribution file) name no other purl and get no `alternative_purl`. In the SDK,
-`scanoss.AlternativeFrom(info_code, info_message)` reads the source fallback of any endpoint; the
-remediation message names the package without a version, so take it from the entry's `version`:
+generic attribution file) name no other purl and get no `alternative_purl`.
+
+In the SDK, `scanoss.ItemAlternative(status, info_code, info_message)` reads the source fallback:
+from the `SOURCE_FALLBACK` detail when the entry has a `status`, and from `info_message` when it
+comes from a server that sends none (`scanoss.AlternativeFrom(info_code, info_message)` is that
+second reading alone). `scanoss.ItemResolved(status, info_code)` says whether an entry carries an
+answer: `status.code` `OK` when there is a status, otherwise the `info_code` rules. When both are
+there and disagree, the status wins; detail codes the SDK does not know are ignored. Remediation
+names the package without a version, so take it from the entry's `version`:
 
 ```go
-alt, ok := scanoss.AlternativeFrom(entry.InfoCode, entry.InfoMessage)
+alt, ok := scanoss.ItemAlternative(entry.Status, entry.InfoCode, entry.InfoMessage)
 if ok && alt.Version == "" && entry.Version != nil {
 	alt.Version = *entry.Version
 }

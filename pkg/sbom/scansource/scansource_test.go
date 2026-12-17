@@ -662,3 +662,61 @@ func TestRemediationSourceFallback(t *testing.T) {
 		t.Errorf("a WARNING that names no other purl got an alternative: %s", other)
 	}
 }
+
+// From a server that sends the per-item status, the package comes from the SOURCE_FALLBACK detail's
+// served_purl, not from info_message, and the status is kept in the answer as the API sent it. A
+// status without that detail adds nothing, whatever info_message says.
+func TestRemediationSourceFallbackFromStatus(t *testing.T) {
+	var resp scanossapi.RemediationResponse
+	if err := json.Unmarshal([]byte(`{"components":[
+		{"purl":"pkg:github/psf/requests@v2.31.0","version":"2.31.0","info_code":"WARNING",
+		 "info_message":"Showing results for pkg:pypi/not-this-one, published from this source repository",
+		 "status":{"code":"OK","details":[{"severity":"info","code":"SOURCE_FALLBACK","message":"m",
+		   "data":{"served_purl":"pkg:pypi/requests"}}]},"risk":{"band":"watch"}},
+		{"purl":"pkg:github/acme/lib@v1.0.0","info_code":"WARNING",
+		 "info_message":"Showing results for pkg:pypi/lib, published from this source repository",
+		 "status":{"code":"ERROR","details":[{"severity":"error","code":"COMPONENT_NOT_FOUND","message":"m"}]}}],
+		"status":{"status":"PARTIAL_SUCCESS","message":"Resolved 1 of 2 purls"}}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	got := Remediation(&resp)
+
+	var fb map[string]any
+	if err := json.Unmarshal(got[Key("pkg:github/psf/requests@v2.31.0", "")], &fb); err != nil {
+		t.Fatalf("fallback answer is not an object: %v", err)
+	}
+	if fb["alternative_purl"] != "pkg:pypi/requests" || fb["alternative_version"] != "2.31.0" {
+		t.Errorf("fallback answer = %v, want alternative_purl pkg:pypi/requests (from served_purl) and alternative_version 2.31.0", fb)
+	}
+	if st, _ := fb["status"].(map[string]any); st == nil || st["code"] != "OK" {
+		t.Errorf("fallback answer lost the item status: %v", fb)
+	}
+
+	other := string(got[Key("pkg:github/acme/lib@v1.0.0", "")])
+	if strings.Contains(other, "alternative_") {
+		t.Errorf("an ERROR item got an alternative from its info_message: %s", other)
+	}
+}
+
+// A served_purl with its own version names the version served; the entry's version only fills in
+// when served_purl has none.
+func TestRemediationSourceFallbackServedVersion(t *testing.T) {
+	var resp scanossapi.RemediationResponse
+	if err := json.Unmarshal([]byte(`{"components":[
+		{"purl":"pkg:github/psf/requests@v2.31.1","version":"2.31.0",
+		 "status":{"code":"OK","details":[{"severity":"info","code":"SOURCE_FALLBACK","message":"m",
+		   "data":{"served_purl":"pkg:pypi/requests@2.31.1"}}]},"risk":{"band":"watch"}}],
+		"status":{"status":"SUCCESS","message":"Resolved 1 of 1 purls"}}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	var fb map[string]any
+	if err := json.Unmarshal(Remediation(&resp)[Key("pkg:github/psf/requests@v2.31.1", "")], &fb); err != nil {
+		t.Fatalf("fallback answer is not an object: %v", err)
+	}
+	if fb["alternative_purl"] != "pkg:pypi/requests" || fb["alternative_version"] != "2.31.1" {
+		t.Errorf("fallback answer = %v, want alternative_purl pkg:pypi/requests and alternative_version 2.31.1 from served_purl", fb)
+	}
+	if fb["version"] != "2.31.0" {
+		t.Errorf("version = %v, want the entry's 2.31.0 kept as the API sent it", fb["version"])
+	}
+}

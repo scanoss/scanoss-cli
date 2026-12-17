@@ -61,14 +61,6 @@ func TestAlternativeFrom(t *testing.T) {
 			Alternative{Purl: "pkg:github/psf/requests", Version: "v2.31.0"}, true},
 		{"source code purl, versions disagree", warning, "Showing results from the source code purl (pkg:github/psf/requests@v2.30.0) version v2.31.0",
 			Alternative{}, false},
-		// Forward-compatible: a dedicated code whose message is exactly purl@version.
-		{"ALTERNATIVE_PURL", infoCodeAlternativePurl, "pkg:pypi/requests@2.31.0",
-			Alternative{Purl: "pkg:pypi/requests", Version: "2.31.0"}, true},
-		{"ALTERNATIVE_PURL with qualifiers", infoCodeAlternativePurl, "pkg:maven/org.example/lib@1.0?type=jar",
-			Alternative{Purl: "pkg:maven/org.example/lib?type=jar", Version: "1.0"}, true},
-		{"ALTERNATIVE_PURL without version", infoCodeAlternativePurl, "pkg:pypi/requests", Alternative{}, false},
-		{"ALTERNATIVE_PURL with prose", infoCodeAlternativePurl, "Showing results for pkg:pypi/requests@2.31.0", Alternative{}, false},
-
 		// WARNINGs that are not another purl.
 		{"version fallback", warning, "Showing results from version 2.30.0", Alternative{}, false},
 		{"generic attribution", warning, "showing generic attribution file for the declared license MIT", Alternative{}, false},
@@ -89,6 +81,7 @@ func TestAlternativeFrom(t *testing.T) {
 		// The message alone is not enough: the code must say fallback.
 		{"not found with fallback text", scanossapi.InfoCodeCOMPONENTNOTFOUND, "Showing results for pkg:pypi/requests, published from this source repository", Alternative{}, false},
 		{"requirement not met", scanossapi.InfoCodeREQUIREMENTNOTMET, "Showing results from the source code purl (pkg:pypi/requests)", Alternative{}, false},
+		{"code no API sends", scanossapi.InfoCode("ALTERNATIVE_PURL"), "pkg:pypi/requests@2.31.0", Alternative{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
