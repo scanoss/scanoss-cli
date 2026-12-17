@@ -68,3 +68,5 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
+
+replace github.com/scanoss/scanoss.api-sdk => ./third_party/scanoss.api-sdk
