@@ -59,14 +59,47 @@ func TestNewObfuscatorAssignsSortedIDs(t *testing.T) {
 }
 
 // An extensionless name keeps no suffix: the id is the bare sequence number, as scanoss.py does.
+// A recognised extension is kept; an unrecognised one (.gz here) is dropped, not uploaded.
 func TestNewObfuscatorExtensionlessID(t *testing.T) {
-	obf := NewObfuscator([]string{"Makefile", "a.tar.gz"}, "")
-	// Sorted labels: Makefile, a.tar.gz. filepath.Ext keeps only the final ".gz".
+	obf := NewObfuscator([]string{"Makefile", "a.tar.gz", "src/main.go"}, "")
+	// Sorted labels: Makefile, a.tar.gz, src/main.go.
 	if got, _ := obf.idFor("Makefile"); got != "0" {
 		t.Errorf("Makefile id = %q; want %q", got, "0")
 	}
-	if got, _ := obf.idFor("a.tar.gz"); got != "1.gz" {
-		t.Errorf("a.tar.gz id = %q; want %q", got, "1.gz")
+	// .gz is not a recognised source extension, so it is not kept.
+	if got, _ := obf.idFor("a.tar.gz"); got != "1" {
+		t.Errorf("a.tar.gz id = %q; want %q (unrecognised extension must be dropped)", got, "1")
+	}
+	if got, _ := obf.idFor("src/main.go"); got != "2.go" {
+		t.Errorf("src/main.go id = %q; want %q", got, "2.go")
+	}
+}
+
+// The extension an id keeps is uploaded, so it must never be the confidential part of a name.
+// A suffix the matcher does not recognise — a client/product codename used as an extension, or
+// a dotfile whose whole name is its "extension" — is dropped, leaving a bare numeric id.
+func TestObfuscatorDoesNotLeakNameThroughExtension(t *testing.T) {
+	cases := []struct {
+		name   string
+		wantID string
+	}{
+		{"deploy/Dockerfile.acmecorp", "0"}, // confidential suffix, not a real extension
+		{"config.projectfalcon", "0"},       // ditto
+		{".acmecorp", "0"},                  // dotfile: ext == base, no stem → bare id
+		{".gitignore", "0"},                 // dotfile, unrecognised
+		{"src/main.c", "0.c"},               // real extension kept
+		{"README.md", "0.md"},               // real extension kept
+	}
+	for _, c := range cases {
+		obf := NewObfuscator([]string{c.name}, "")
+		id, _ := obf.idFor(c.name)
+		if id != c.wantID {
+			t.Errorf("idFor(%q) = %q; want %q", c.name, id, c.wantID)
+		}
+		// Belt and braces: no part of the stem may appear in the id.
+		if stem := strings.TrimSuffix(filepath.Base(c.name), filepath.Ext(c.name)); stem != "" && strings.Contains(id, strings.TrimPrefix(stem, ".")) {
+			t.Errorf("idFor(%q) = %q leaked the name stem", c.name, id)
+		}
 	}
 }
 

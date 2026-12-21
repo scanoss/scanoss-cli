@@ -200,6 +200,12 @@ extension (`0.c`, `1.h`, …) and with its size zeroed, instead of the real path
 size. The engine matches on the extension and the fingerprint hashes, so matching
 still works.
 
+The extension is kept only when it is one the matcher recognizes (`.c`, `.go`,
+`.py`, …). A suffix that is not — a client or product codename used as an
+extension (`Dockerfile.acmecorp`, `config.falcon`), or a dotfile whose whole name
+is its "extension" (`.acmecorp`) — is dropped, leaving a bare id like `3`, so no
+part of a filename leaks through an unusual extension.
+
 ```bash
 # Scan without sending any path, filename or file size to the API.
 # The results still show the real paths — they are restored locally.

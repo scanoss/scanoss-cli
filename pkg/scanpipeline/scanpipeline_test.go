@@ -438,6 +438,46 @@ func TestRunObfuscatesUploadButReportsRealPaths(t *testing.T) {
 	}
 }
 
+// A scan that fails after the WFP was streamed still hands back the obfuscation map, so the
+// caller can write it next to a saved (obfuscated) WFP and recover the real paths later. The
+// WFP is fully streamed before the upload, so a saved WFP without its map would be unreadable.
+func TestRunReturnsPathMapWhenScanFails(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "code.c"), []byte(strings.Repeat("int x;\n", 40)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Accept the upload, then report the scan failed.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			w.WriteHeader(http.StatusAccepted)
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{"scan_id":"s1","status":"failed","phase":"scanning"}`))
+		}
+	}))
+	defer srv.Close()
+
+	var wfpCopy bytes.Buffer
+	res, err := Run(context.Background(), Options{
+		Client:      mustNewClient(t, srv.URL),
+		SourcePath:  root,
+		ScanFilters: filter.Scanning(nil),
+		ScanOptions: []scanoss.ScanOption{scanoss.WithPollInterval(10 * time.Millisecond)},
+		Obfuscate:   true,
+		WFPWriter:   &wfpCopy, // the saved WFP a caller would keep with --save-wfp
+	})
+	if err == nil {
+		t.Fatal("expected the scan to fail")
+	}
+	// The WFP is on disk (obfuscated), and the map that reverses it came back despite the error.
+	if !strings.Contains(wfpCopy.String(), "file=") {
+		t.Errorf("WFP was not streamed before the failure:\n%s", wfpCopy.String())
+	}
+	if res.PathMap["0.c"] != "code.c" {
+		t.Errorf("PathMap[0.c] = %q; want %q (map must survive a failed scan)", res.PathMap["0.c"], "code.c")
+	}
+}
+
 // With the deps layer requested, Run resolves the lockfile beside the scanned code into the
 // inventory's dependency graph: the resolved packages are declared components and the root is
 // in Dependencies, while the manifest the lockfile covers contributes no flat range entry.

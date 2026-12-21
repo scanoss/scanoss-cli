@@ -552,29 +552,34 @@ func runScan(cmd *cobra.Command, args []string) error {
 		FilterFalsePositives: classify.filter,
 	})
 	prog.finish()
-	if err != nil {
-		return renderAPIError(fmt.Errorf("scan failed: %w", err))
-	}
-	if c := result.Classification; c != nil {
-		reportClassification(*c, classify.filter)
-	}
-	// Close before claiming success: a buffered write error can surface only here,
-	// and "saved" must not be printed over an incomplete file.
+
+	// Finalize a saved WFP and its obfuscation map regardless of the scan's outcome. The WFP is
+	// fully streamed during fingerprinting, before the upload, so a scan that then fails (an API
+	// error, a timeout, a Ctrl-C after upload) still leaves a complete WFP on disk — and for an
+	// obfuscated scan its map is the only thing that can turn it back into real paths with
+	// `scan wfp --path-map`. Writing them only on success would strand that WFP exactly when the
+	// documented recovery is needed. Close before claiming "saved": a buffered write error can
+	// surface only here, and that must not be printed over an incomplete file.
 	if wfpOut != nil {
 		if cerr := wfpOut.Close(); cerr != nil {
 			warnf("failed to write WFP file: %v", cerr)
 		} else {
 			okf("WFP fingerprints saved to %s", saveWFPFile)
-			// A saved obfuscated WFP is unusable without its id→path map: write it next to the
-			// WFP so a later `scan wfp <file> --path-map <file>.map.json` can restore real paths.
 			if len(result.PathMap) > 0 {
-				if err := writeObfuscationMap(mapPathFor(saveWFPFile), result.PathMap); err != nil {
-					warnf("failed to write obfuscation map: %v", err)
+				if werr := writeObfuscationMap(mapPathFor(saveWFPFile), result.PathMap); werr != nil {
+					warnf("failed to write obfuscation map: %v", werr)
 				} else {
 					okf("Obfuscation map saved to %s", mapPathFor(saveWFPFile))
 				}
 			}
 		}
+	}
+
+	if err != nil {
+		return renderAPIError(fmt.Errorf("scan failed: %w", err))
+	}
+	if c := result.Classification; c != nil {
+		reportClassification(*c, classify.filter)
 	}
 
 	if err := emitInventory(cmd, result.Inventory, ai, targetPath); err != nil {

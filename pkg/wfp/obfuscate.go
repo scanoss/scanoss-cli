@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // relLabel is the path a file is labelled by in its WFP "file=" line: relative to root in
@@ -46,11 +47,72 @@ func relLabel(filePath, root string) string {
 	return filePath
 }
 
-// obfExt is the suffix an obfuscated id keeps from a path: the final extension including the
-// dot (".c", ".tar.gz" → ".gz"), or empty for an extensionless name. The engine matches on it,
-// so it is the one thing about the path the obfuscated id preserves.
+// obfExt is the suffix an obfuscated id keeps from a path, and the one thing about the path an
+// obfuscated id reveals — so it is kept only when it is safe to reveal. A file extension is
+// kept only when it is one the matcher recognises (knownExt); any other suffix gives the engine
+// nothing to match on and can itself be the confidential part of a name — `Dockerfile.acmecorp`,
+// `config.client`, or a dotfile like `.acmecorp` whose whole name is its "extension". Those are
+// dropped, so the id is a bare number and no part of the name leaves the machine.
+//
+// The returned extension keeps its original case; only recognition is case-insensitive.
 func obfExt(label string) string {
-	return filepath.Ext(label)
+	base := filepath.Base(label)
+	ext := filepath.Ext(base)
+	// No extension, or a name that is all extension (a dotfile — ext == base, no stem before
+	// the dot): nothing safe to keep.
+	if ext == "" || ext == base {
+		return ""
+	}
+	if knownExt[strings.ToLower(ext)] {
+		return ext
+	}
+	return ""
+}
+
+// knownExt is the set of file extensions (lowercase, leading dot) an obfuscated id may keep.
+// It errs toward privacy: an extension not listed here is dropped rather than uploaded, at
+// worst costing the engine a hint it mostly does not need (matching is on the fingerprint
+// hashes). It covers the common source, web, markup, data/config, build and docs extensions
+// real projects carry; add to it rather than loosening obfExt to a length/charset heuristic,
+// which would let a short confidential suffix (`.acme`) through.
+var knownExt = map[string]bool{
+	// C / C++ / Objective-C
+	".c": true, ".h": true, ".cc": true, ".cpp": true, ".cxx": true, ".hpp": true,
+	".hxx": true, ".hh": true, ".inl": true, ".ino": true, ".cu": true, ".cuh": true,
+	".m": true, ".mm": true,
+	// JVM
+	".java": true, ".kt": true, ".kts": true, ".scala": true, ".sc": true,
+	".groovy": true, ".gradle": true, ".clj": true, ".cljs": true, ".cljc": true,
+	// Go / Rust / Swift / C#
+	".go": true, ".rs": true, ".swift": true, ".cs": true,
+	// Scripting
+	".py": true, ".pyw": true, ".pyx": true, ".pyi": true, ".rb": true, ".rake": true,
+	".php": true, ".phtml": true, ".pl": true, ".pm": true, ".tcl": true, ".lua": true,
+	".r": true, ".jl": true, ".dart": true,
+	// JS / TS / web
+	".js": true, ".mjs": true, ".cjs": true, ".jsx": true, ".ts": true, ".tsx": true,
+	".coffee": true, ".vue": true, ".svelte": true, ".astro": true,
+	".html": true, ".htm": true, ".xhtml": true, ".css": true, ".scss": true,
+	".sass": true, ".less": true, ".styl": true, ".erb": true, ".ejs": true, ".hbs": true,
+	// Functional / other languages
+	".hs": true, ".lhs": true, ".ex": true, ".exs": true, ".erl": true, ".hrl": true,
+	".ml": true, ".mli": true, ".fs": true, ".fsx": true, ".elm": true, ".nim": true,
+	".zig": true, ".d": true, ".v": true, ".sv": true, ".vhd": true, ".vhdl": true,
+	".ada": true, ".adb": true, ".ads": true, ".pas": true, ".vb": true,
+	".f": true, ".f90": true, ".f95": true, ".for": true, ".asm": true, ".s": true,
+	// Shell
+	".sh": true, ".bash": true, ".zsh": true, ".ksh": true, ".fish": true,
+	".ps1": true, ".psm1": true, ".bat": true, ".cmd": true, ".awk": true,
+	// Markup / data / config
+	".xml": true, ".xsl": true, ".xslt": true, ".svg": true, ".json": true,
+	".json5": true, ".yaml": true, ".yml": true, ".toml": true, ".ini": true,
+	".cfg": true, ".conf": true, ".config": true, ".properties": true, ".proto": true,
+	".graphql": true, ".gql": true, ".csv": true, ".tsv": true, ".plist": true,
+	// Build
+	".cmake": true, ".mk": true, ".make": true, ".bazel": true, ".bzl": true, ".ninja": true,
+	// Docs / query
+	".md": true, ".markdown": true, ".mdx": true, ".rst": true, ".adoc": true,
+	".txt": true, ".tex": true, ".sql": true, ".psql": true,
 }
 
 // Obfuscator replaces each scanned file's path in the WFP with an opaque id that keeps only

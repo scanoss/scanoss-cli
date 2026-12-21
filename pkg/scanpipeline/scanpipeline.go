@@ -409,7 +409,11 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 
 	wg.Wait()
 	if scanErr != nil {
-		return Result{}, scanErr
+		// Hand back the obfuscation map even on failure: the WFP was fully streamed to the
+		// caller's WFPWriter before the upload, so a scan that then failed still leaves a usable
+		// saved WFP, and its map is what lets `scan wfp --path-map` recover the real paths.
+		// Without this the documented recovery path strands an unreadable obfuscated WFP.
+		return Result{PathMap: obf.ReverseMap()}, scanErr
 	}
 	// Nothing was fingerprinted. Fatal only when the manifest stage produced nothing either:
 	// otherwise the declared components are a real inventory, and discarding them would throw
