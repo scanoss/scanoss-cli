@@ -178,7 +178,11 @@ fixtures, and scans offline. It never builds or runs the example apps.
   path, not coverage of every crate in the lock.
 - C: the synthetic scan result identifies the vendored copy in both projects. Calling
   `cJSON_Minify` must reach the probe; creating and deleting an object must not. This checks
-  native call resolution, not the file matching service.
+  native call resolution, not the file matching service. For a live inventory test,
+  verify that both vendored files match cJSON 1.7.10 and that `src/main.c` remains
+  application code. The earlier minimal entry point also matched third-party code
+  and the live positive returned a false negative. Record such a match separately
+  instead of accepting it as a negative control.
 
 The probes in `rust-c-cards/` are scoped to these fixture versions. A matched probe is a
 reachability expectation, not evidence that a vulnerability is exploitable.
