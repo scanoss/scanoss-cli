@@ -206,6 +206,17 @@ extension (`Dockerfile.acmecorp`, `config.falcon`), or a dotfile whose whole nam
 is its "extension" (`.acmecorp`) — is dropped, leaving a bare id like `3`, so no
 part of a filename leaks through an unusual extension.
 
+**Effect on matching precision.** Snippet and full-file matching is driven by the
+fingerprint hashes, so which files match, their matched line ranges and the
+licences they carry are unaffected. What the real path also feeds is secondary: the
+engine uses a file's folder and path to help decide which component a file
+*originates* from (the `F` folder and `O` origin-by-path context scopes of a
+full-file match, and some of the component ranking). With the path hidden those
+signals are gone, so the component a file is attributed to, and the order
+components are reported in, can be slightly less precise. `scanoss.py` accepts the
+same tradeoff. If path-accurate attribution matters more than hiding the paths,
+run the scan without `--obfuscate`.
+
 ```bash
 # Scan without sending any path, filename or file size to the API.
 # The results still show the real paths — they are restored locally.
