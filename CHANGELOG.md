@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `scan --obfuscate` keeps file paths, filenames and sizes out of the fingerprints
+  sent to the API: each `file=` line is uploaded under an opaque id that keeps only
+  the extension (`0.c`, `1.h`, …) with a zeroed size. The id-to-path map stays on the
+  machine and is never uploaded; the results, SBOMs and reports show the real paths,
+  the same as a scan without the flag. `wfp --obfuscate` (requires `-o`) and
+  `scan --obfuscate --save-wfp` write the map next to the WFP as `<file>.map.json`,
+  and `scan wfp --path-map <file>` restores the real paths of an obfuscated WFP.
+  Declared-dependency resolution reads manifests locally and sends no path, so it is
+  unaffected. See [Obfuscating paths](CLIENT_HELP.md#obfuscating-paths---obfuscate).
+
 ## [0.33.0] - 2026-12-22
 
 ### Added

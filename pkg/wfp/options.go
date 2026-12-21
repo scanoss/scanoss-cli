@@ -33,9 +33,10 @@ type Option func(*options)
 // fingerprints the way a caller passing no option would. That is why the filter is recorded as
 // its opt-out, keepHeaders, rather than as skipHeaders.
 type options struct {
-	keepHeaders      bool // true fingerprints each file whole; see WithoutSkipHeaders
-	skipHeadersLimit int  // 0 = no limit
-	wfp2             bool // true also appends a token-aware wfp2= block per file; see WithWFP2
+	keepHeaders      bool        // true fingerprints each file whole; see WithoutSkipHeaders
+	skipHeadersLimit int         // 0 = no limit
+	wfp2             bool        // true also appends a token-aware wfp2= block per file; see WithWFP2
+	obfuscator       *Obfuscator // when set, the "file=" path is replaced by an opaque id and the size hidden; see WithObfuscation
 }
 
 // WithSkipHeaders drops the leading licence header, documentation comments and imports of each
@@ -76,6 +77,17 @@ func WithoutSkipHeaders() Option {
 // scan request must carry the enable_wfp2 opt-in, which the API capability-gates).
 func WithWFP2() Option {
 	return func(o *options) { o.wfp2 = true }
+}
+
+// WithObfuscation replaces each file's path in its "file=" line with the opaque id the
+// obfuscator assigned it, keeping only the extension, and sends the size as 0 — so a scan
+// uploads no path, filename or size. The real paths are restored from the scan result with the
+// obfuscator's ReverseMap (see scanoss.WithPathDeobfuscation).
+//
+// A nil obfuscator leaves fingerprinting unchanged. Off by default: without it the WFP is
+// byte-for-byte what it is today.
+func WithObfuscation(o *Obfuscator) Option {
+	return func(opts *options) { opts.obfuscator = o }
 }
 
 func resolveOptions(opts []Option) options {

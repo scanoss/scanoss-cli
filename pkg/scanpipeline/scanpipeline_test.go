@@ -26,13 +26,16 @@ package scanpipeline
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -357,6 +360,81 @@ func TestRunStreamsWFPToWriter(t *testing.T) {
 	}
 	if findComponent(res.Inventory, "pkg:npm/lodash") == nil {
 		t.Errorf("inventory missing the detected component; got %+v", res.Inventory.Components)
+	}
+}
+
+// The "done when" of issue #304: with Obfuscate, the uploaded WFP carries no real path,
+// filename or size, yet the inventory the caller receives — and so the results, SBOM and
+// reports built from it — show the real paths. The id→path map is handed back for saving.
+func TestRunObfuscatesUploadButReportsRealPaths(t *testing.T) {
+	root := t.TempDir()
+	// A nested, identifying path: a single file, so NewObfuscator assigns it the id "0.c".
+	rel := filepath.Join("clientname", "secret_module.c")
+	if err := os.MkdirAll(filepath.Join(root, "clientname"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, rel), []byte(strings.Repeat("int x;\n", 40)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var uploaded bytes.Buffer // every POSTed WFP chunk, reassembled in arrival order
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			uploaded.Write(b)
+			mu.Unlock()
+			w.WriteHeader(http.StatusAccepted)
+		case http.MethodGet:
+			// The server echoes back the obfuscated id the client sent as the file path.
+			_, _ = w.Write([]byte(`{"scan_id":"s1","status":"completed","phase":"done",
+				"result":{"files":[{"path":"0.c","match_type":"file","matches":[{"url_hash":"h1"}]}],
+				"components":{"h1":{"purls":["pkg:npm/lodash"],"version":"4.17.20"}}}}`))
+		}
+	}))
+	defer srv.Close()
+
+	res, err := Run(context.Background(), Options{
+		Client:      mustNewClient(t, srv.URL),
+		SourcePath:  root,
+		ScanFilters: filter.Scanning(nil),
+		ScanOptions: []scanoss.ScanOption{scanoss.WithPollInterval(10 * time.Millisecond)},
+		Obfuscate:   true,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	// What left the machine: an obfuscated file= line, and nothing of the real path.
+	mu.Lock()
+	sent := uploaded.String()
+	mu.Unlock()
+	if !strings.Contains(sent, "file=") {
+		t.Fatalf("no WFP was uploaded:\n%s", sent)
+	}
+	for _, leak := range []string{"clientname", "secret_module", "secret_module.c"} {
+		if strings.Contains(sent, leak) {
+			t.Errorf("uploaded WFP leaked %q:\n%s", leak, sent)
+		}
+	}
+	if !regexp.MustCompile(`file=[0-9a-f]{16},0,0\.c`).MatchString(sent) {
+		t.Errorf("uploaded file= line is not obfuscated (want ...,0,0.c):\n%s", sent)
+	}
+
+	// What the caller receives: the real path, restored from the obfuscated result.
+	comp := findComponent(res.Inventory, "pkg:npm/lodash")
+	if comp == nil {
+		t.Fatalf("inventory missing the detected component; got %+v", res.Inventory.Components)
+	}
+	wantPath := filepath.ToSlash(rel)
+	if len(comp.Evidence) != 1 || comp.Evidence[0].Path != wantPath {
+		t.Errorf("evidence path = %+v; want %q", comp.Evidence, wantPath)
+	}
+	// The map handed back for saving reconnects the id to the real path.
+	if res.PathMap["0.c"] != wantPath {
+		t.Errorf("PathMap[0.c] = %q; want %q", res.PathMap["0.c"], wantPath)
 	}
 }
 

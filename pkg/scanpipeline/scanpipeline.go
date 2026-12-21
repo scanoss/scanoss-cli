@@ -98,6 +98,13 @@ type Options struct {
 	// default; the WFP and the request are then byte-for-byte unchanged.
 	WFP2 bool
 
+	// Obfuscate keeps file paths and filenames out of what the scan uploads: each "file="
+	// line carries an opaque id (extension kept) and a zeroed size instead of the path
+	// (wfp.WithObfuscation), and the result is turned back into real paths before the BOM
+	// rules and the inventory see it (scanoss.WithPathDeobfuscation). The id→path map is
+	// returned on Result.PathMap for a caller that saves the WFP. Off by default.
+	Obfuscate bool
+
 	// WFPWriter, when set, receives the WFP as it is generated, block by block. It is how a
 	// caller keeps the WFP: pass a file to save it, a bytes.Buffer to hold it in memory. Nil
 	// discards it after upload, which costs nothing. Block order is completion order.
@@ -162,6 +169,12 @@ type Result struct {
 	// Classification reports the snippet classification. Nil unless Options.ClassifySnippets was
 	// set and the scan produced an inventory.
 	Classification *ClassifySummary
+
+	// PathMap is the obfuscation map (opaque id → real path) when Options.Obfuscate was set,
+	// nil otherwise. The scan already used it to restore the result's paths; it is handed back
+	// so a caller saving the obfuscated WFP (Options.WFPWriter) can persist the map next to it
+	// — a raw .wfp alone cannot be turned back into real paths. See wfp.WriteMap.
+	PathMap map[string]string
 }
 
 // Run executes the full pipeline over Options.SourcePath: collect the files (applying the
@@ -229,6 +242,15 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	// excluded count subtracts.
 	emit(Progress{Layer: LayerCollect, Status: StatusCompleted, Done: len(files), Total: len(files) + skipped})
 
+	// Built from the collected files and the resolved root — the exact inputs the fingerprinter
+	// gets — so each worker looks up its id with no synchronisation, and the same id→path map
+	// restores the result's paths below. Only the detected-component paths are obfuscated; the
+	// declared dependencies resolve locally and send no path. Nil when not opted in.
+	var obf *wfp.Obfuscator
+	if opts.Obfuscate {
+		obf = wfp.NewObfuscator(files, scanRoot)
+	}
+
 	threads := opts.Threads
 	if threads < 1 {
 		threads = 1
@@ -281,8 +303,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		// A fresh slice rather than appending to the caller's WFPOptions: append would write
 		// into their backing array when it has spare capacity (see the scanOpts note below).
 		wfpOpts := opts.WFPOptions
-		if opts.WFP2 {
-			wfpOpts = append(append([]wfp.Option{}, opts.WFPOptions...), wfp.WithWFP2())
+		if opts.WFP2 || obf != nil {
+			wfpOpts = append([]wfp.Option{}, opts.WFPOptions...)
+			if opts.WFP2 {
+				wfpOpts = append(wfpOpts, wfp.WithWFP2())
+			}
+			if obf != nil {
+				wfpOpts = append(wfpOpts, wfp.WithObfuscation(obf))
+			}
 		}
 		fileErrs, err := wfp.Stream(files, threads, scanRoot, buffered, r.Fingerprinting, wfpOpts...)
 		procErrors = fileErrs
@@ -324,13 +352,18 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		// A fresh slice rather than appending to the caller's: append writes into their array
 		// whenever it has spare capacity, so the caller's Options would sprout an option it never
 		// asked for. Options is exported, so the slice is theirs to reuse.
-		scanOpts := make([]scanoss.ScanOption, 0, len(opts.ScanOptions)+3)
+		scanOpts := make([]scanoss.ScanOption, 0, len(opts.ScanOptions)+4)
 		scanOpts = append(scanOpts, opts.ScanOptions...)
 		scanOpts = append(scanOpts, scanoss.WithScanReporter(r))
 		// The wfp2 opt-in rides the scan request. Paired with wfp.WithWFP2 above, so the
 		// server is told to keep the wfp2= blocks the fingerprinter just wrote.
 		if opts.WFP2 {
 			scanOpts = append(scanOpts, scanoss.WithWFP2())
+		}
+		// Restore the real paths the fingerprinter obfuscated above, before the BOM rules and
+		// the inventory (both key on the path) see the result. Paired with wfp.WithObfuscation.
+		if obf != nil {
+			scanOpts = append(scanOpts, scanoss.WithPathDeobfuscation(obf.ReverseMap()))
 		}
 		// The BOM identify verdict cannot ride back on the envelope (an API SDK type), so it is
 		// collected here and handed to the adapter below. Written from this goroutine and read
@@ -409,6 +442,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		ProcessErrors:  procErrors,
 		EnrichError:    enrichErr,
 		Classification: classification,
+		PathMap:        obf.ReverseMap(), // nil when not obfuscated; obf.ReverseMap handles a nil obf
 	}, nil
 }
 
