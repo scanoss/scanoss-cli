@@ -32,6 +32,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # github.com/scanoss/scanoss.go is a library too: consumers ignore this
+      # module's replace directives, so a tag that builds only through one (a
+      # vendored, unreleased dependency under third_party/) does not compile for
+      # them. Fail before anything is published.
+      - name: Refuse go.mod replace directives
+        run: |
+          if grep -Eq '^[[:space:]]*replace([[:space:]]|\()' go.mod || [ -e third_party ]; then
+            echo "::error::go.mod has replace directives or third_party/ exists; consumers of github.com/scanoss/scanoss.go would not build. Bump the real dependency instead."
+            exit 1
+          fi
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
