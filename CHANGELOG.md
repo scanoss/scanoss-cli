@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Per-item status in remediation answers** (scanoss.api#409). Each entry of
+- **Per-item status in remediation answers.** Each entry of
   `/v3/remediation/intelligence` can carry `status`: `code` `OK` or `ERROR`, with `details`. When
   it does, the SDK reads only the status: the merged batch `status` counts an entry as resolved
   when its `status.code` is `OK` (`ERROR` or any other code is not resolved, whatever `info_code`
@@ -21,17 +21,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking (SDK):** `scanoss.ItemAlternative(status *scanossapi.ItemStatus) (Alternative, bool)`
-  takes only the item's status. The served package comes only from the per-item `status`;
-  `info_message` is never parsed. A source fallback answered by a server that predates the
-  per-item `status` keeps its assessment and still counts as resolved (by its `info_code`), but
-  names no package: no `alternative_purl` / `alternative_version` in the raw output. Use a
-  scanoss.api release that sends `status` on remediation answers.
+- **Breaking:** the served package of a source fallback comes only from the per-item `status`
+  (`scanoss.ItemAlternative(status *scanossapi.ItemStatus) (Alternative, bool)`, a new function
+  whose signature is final); `info_message` is never parsed. A remediation fallback answered by a
+  server that predates the per-item `status` keeps its assessment and still counts as resolved
+  (by its `info_code`), but names no package: no `alternative_purl` / `alternative_version` in the
+  raw output. Use a SCANOSS API release that sends `status` on remediation answers.
 
 ### Removed
 
 - **Breaking (SDK):** `scanoss.AlternativeFrom(info_code, info_message)` and the parsing of the
-  source-fallback text in `info_message`. Use `scanoss.ItemAlternative(entry.Status)`.
+  source-fallback text in `info_message`. For remediation answers use
+  `scanoss.ItemAlternative(entry.Status)`. The other endpoints (licenses, crypto, copyright,
+  components, geo) have no replacement until their answers carry `status`: their source
+  fallbacks are no longer named by the SDK.
 
 ## [0.32.2] - 2026-12-16
 
