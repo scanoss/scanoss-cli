@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-22
+
 ### Added
 
 - **Per-item status in remediation answers.** Each entry of
@@ -26,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose signature is final); `info_message` is never parsed. A remediation fallback answered by a
   server that predates the per-item `status` keeps its assessment and still counts as resolved
   (by its `info_code`), but names no package: no `alternative_purl` / `alternative_version` in the
-  raw output. Use a SCANOSS API release that sends `status` on remediation answers.
+  raw output. Use a SCANOSS API release that sends `status` on remediation answers (scanoss.api
+  v0.77.0 or later).
 
 ### Removed
 
