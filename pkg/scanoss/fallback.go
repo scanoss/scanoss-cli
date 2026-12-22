@@ -53,9 +53,7 @@ func alternative(purl string) (Alternative, bool) {
 	if err != nil || p.Type == "" || p.Name == "" {
 		return Alternative{}, false
 	}
-	if p.Version == "" {
-		return Alternative{Purl: purl}, true
-	}
+	// withoutVersion also drops an empty "@" the parser reads as no version.
 	return Alternative{Purl: withoutVersion(purl), Version: p.Version}, true
 }
 

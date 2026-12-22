@@ -40,6 +40,7 @@ func TestAlternativePurl(t *testing.T) {
 		{"pkg:npm/%40angular/core", Alternative{Purl: "pkg:npm/%40angular/core"}, true},
 		{"pkg:pypi/requests@2.31.0", Alternative{Purl: "pkg:pypi/requests", Version: "2.31.0"}, true},
 		{"pkg:maven/org.example/lib@1.0?type=jar", Alternative{Purl: "pkg:maven/org.example/lib?type=jar", Version: "1.0"}, true},
+		{"pkg:pypi/requests@", Alternative{Purl: "pkg:pypi/requests"}, true},
 
 		{"", Alternative{}, false},
 		{"requests", Alternative{}, false},

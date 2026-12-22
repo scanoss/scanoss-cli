@@ -45,10 +45,11 @@ upgrade, replace or remove actions.
 
 Remediation Intelligence answers for exact versions only. Give the version in the purl
 (pkg:npm/left-pad@1.3.0) or as an exact --requirement; a range comes back VERSION_NOT_FOUND.
-A component it has no record for comes back COMPONENT_NOT_FOUND. A repository purl
+A component it has no record for comes back COMPONENT_NOT_FOUND. Each entry carries a status:
+OK when it has an assessment, ERROR (with the reason) when it has none. A repository purl
 (pkg:github/psf/requests@v2.31.0) with no record of its own is answered with the package
-published from it, info_code WARNING and info_message "Showing results for pkg:pypi/requests,
-published from this source repository"; the entry keeps the purl asked and counts as resolved.
+published from it: status OK with a SOURCE_FALLBACK detail whose data.served_purl names the
+package (pkg:pypi/requests); the entry keeps the purl asked and counts as resolved.
 
 The input is a list of PURLs, split into chunks and sent concurrently by a pool of workers
 (at most 500 per chunk). The combined status counts every chunk, and data_as_of is the oldest

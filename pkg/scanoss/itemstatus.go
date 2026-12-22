@@ -27,10 +27,10 @@ import (
 	scanossapi "github.com/scanoss/scanoss.api-sdk"
 )
 
-// The per-item status the API sends next to info_code and info_message (scanoss.api#409): a code,
-// OK when the item carries data and ERROR when it carries none, and details whose codes are an
-// open set, each with a severity. A detail code this SDK does not know is never an error; only the
-// status code decides whether an item is resolved.
+// The per-item status the API sends next to info_code and info_message: a code, OK when the item
+// carries data and ERROR when it carries none, and details whose codes are an open set, each with
+// a severity. A detail code this SDK does not know is never an error; only the status code decides
+// whether an item is resolved.
 const (
 	// detailSourceFallback says the data comes from another package than the one asked, the one
 	// published from the requested purl's source repository, named in data[dataServedPurl].

@@ -130,6 +130,23 @@ func TestItemStatus(t *testing.T) {
 			`{"purl":"pkg:github/psf/requests","status":{"code":"PARTIAL","details":[{"severity":"info",` +
 				`"code":"SOURCE_FALLBACK","message":"m","data":{"served_purl":"pkg:pypi/requests"}}]}}`,
 			false, Alternative{}, false},
+		{"ERROR with a SOURCE_FALLBACK detail: no alternative",
+			`{"purl":"pkg:github/psf/requests","status":{"code":"ERROR","details":[` +
+				`{"severity":"error","code":"COMPONENT_NOT_FOUND","message":"m"},` +
+				`{"severity":"info","code":"SOURCE_FALLBACK","message":"m","data":{"served_purl":"pkg:pypi/requests"}}]}}`,
+			false, Alternative{}, false},
+		{"status null: read as a server without status",
+			`{"purl":"pkg:github/psf/requests","info_code":"WARNING",` + fallbackMsg + `,"status":null}`,
+			true, Alternative{}, false},
+		{"first SOURCE_FALLBACK without a valid served_purl, second with one",
+			`{"purl":"pkg:github/psf/requests","status":{"code":"OK","details":[` +
+				`{"severity":"info","code":"SOURCE_FALLBACK","message":"m","data":{"served_purl":"not a purl"}},` +
+				`{"severity":"info","code":"SOURCE_FALLBACK","message":"m","data":{"served_purl":"pkg:pypi/requests"}}]}}`,
+			true, Alternative{Purl: "pkg:pypi/requests"}, true},
+		{"served_purl with an empty version",
+			`{"purl":"pkg:github/psf/requests","status":{"code":"OK","details":[{"severity":"info",` +
+				`"code":"SOURCE_FALLBACK","message":"m","data":{"served_purl":"pkg:pypi/requests@"}}]}}`,
+			true, Alternative{Purl: "pkg:pypi/requests"}, true},
 		{"lower-case ok is not OK",
 			`{"purl":"pkg:npm/a@1.0.0","status":{"code":"ok"},"risk":{}}`,
 			false, Alternative{}, false},
