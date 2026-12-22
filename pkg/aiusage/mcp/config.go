@@ -27,13 +27,13 @@ package mcp
 
 import (
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/url"
-	"os"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
+
+	"github.com/scanoss/reach/configfile"
 )
 
 // Transports of an MCP server.
@@ -68,75 +68,54 @@ type Server struct {
 	pkg launch
 }
 
-// configNames are the MCP client config files, by base name: Claude Desktop, Claude Code
-// (.mcp.json), VS Code and Cursor (mcp.json), Cline and Windsurf.
-var configNames = map[string]bool{
-	"claude_desktop_config.json": true,
-	".mcp.json":                  true,
-	"mcp.json":                   true,
-	"cline_mcp_settings.json":    true,
-	"mcp_config.json":            true,
+// configPatterns are the MCP client config files: Claude Desktop, Claude Code (.mcp.json), VS
+// Code and Cursor (mcp.json), Cline and Windsurf, and the settings.json of VS Code
+// (mcp.servers) and Zed (context_servers).
+var configPatterns = []configfile.Pattern{
+	{Glob: "**/claude_desktop_config.json", Format: configfile.FormatJSON},
+	{Glob: "**/.mcp.json", Format: configfile.FormatJSON},
+	{Glob: "**/mcp.json", Format: configfile.FormatJSON},
+	{Glob: "**/cline_mcp_settings.json", Format: configfile.FormatJSON},
+	{Glob: "**/mcp_config.json", Format: configfile.FormatJSON},
+	{Glob: "**/.vscode/settings.json", Format: configfile.FormatJSON},
+	{Glob: "**/.zed/settings.json", Format: configfile.FormatJSON},
 }
 
-// settingsDirs hold a settings.json that may list MCP servers: VS Code (mcp.servers) and Zed
-// (context_servers).
-var settingsDirs = map[string]bool{".vscode": true, ".zed": true}
-
 // skipDirs hold installed or generated code, never a project's own config.
-var skipDirs = map[string]bool{
+type skipDirs map[string]bool
+
+func (s skipDirs) ShouldSkip(p string, isDir bool) bool { return isDir && s[path.Base(p)] }
+
+var installedDirs = skipDirs{
 	".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true,
 	"__pycache__": true, ".tox": true, "site-packages": true, "bower_components": true,
 }
 
-// maxConfigSize bounds what is read as a config; a larger JSON file is not a client config.
-const maxConfigSize = 4 << 20
-
 // IsConfig reports whether rel, a slash-separated path, names an MCP client config.
 func IsConfig(rel string) bool {
-	base := filepath.Base(rel)
-	if configNames[base] {
-		return true
+	for _, p := range configPatterns {
+		if configfile.MatchGlob(p.Glob, rel) {
+			return true
+		}
 	}
-	return base == "settings.json" && settingsDirs[filepath.Base(filepath.Dir(rel))]
+	return false
 }
 
 // Find returns the servers of every MCP client config under root, ordered by file and line.
-// A config that does not parse is skipped with a warning.
 func Find(root string) ([]Server, error) {
+	entries, warnings, err := configfile.Scan(root, configfile.Options{Patterns: configPatterns, Skip: installedDirs})
+	for _, w := range warnings {
+		slog.Debug("mcp: config skipped", "file", w.File, "reason", w.Reason)
+	}
 	var out []Server
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if path == root {
-				return err
-			}
-			return nil
+	for start := 0; start < len(entries); {
+		end := start
+		for end < len(entries) && entries[end].File == entries[start].File {
+			end++
 		}
-		if d.IsDir() {
-			if path != root && skipDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil || !d.Type().IsRegular() || !IsConfig(rel) {
-			return nil
-		}
-		if info, err := d.Info(); err != nil || info.Size() > maxConfigSize {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			slog.Warn("mcp: cannot read config", "file", rel, "err", err)
-			return nil
-		}
-		servers, err := Parse(filepath.ToSlash(rel), data)
-		if err != nil {
-			slog.Warn("mcp: config skipped", "file", rel, "err", err)
-			return nil
-		}
-		out = append(out, servers...)
-		return nil
-	})
+		out = append(out, serversOf(entries[start].File, treeOf(entries[start:end]))...)
+		start = end
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].File != out[j].File {
 			return out[i].File < out[j].File
@@ -149,10 +128,14 @@ func Find(root string) ([]Server, error) {
 // Parse returns the servers one MCP client config declares. Environment variables, headers and
 // launch arguments are never copied: that is where configs keep credentials.
 func Parse(file string, data []byte) ([]Server, error) {
-	root, err := parseJSONC(data)
+	entries, err := configfile.Parse(configfile.FormatJSON, file, data)
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", file, err)
 	}
+	return serversOf(file, treeOf(entries)), nil
+}
+
+func serversOf(file string, root *node) []Server {
 	var entries []member
 	for _, key := range []string{"mcpServers", "servers", "context_servers"} {
 		if m := root.get(key); m != nil && m.val.isObj {
@@ -171,7 +154,7 @@ func Parse(file string, data []byte) ([]Server, error) {
 			out = append(out, s)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func parseServer(file string, e member) (Server, bool) {

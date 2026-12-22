@@ -26,6 +26,8 @@ package mcp
 import (
 	"reflect"
 	"testing"
+
+	"github.com/scanoss/reach/configfile"
 )
 
 // public strips the unexported launch so servers compare on what is reported.
@@ -91,10 +93,11 @@ func TestParseIgnoresWhatIsNotAServer(t *testing.T) {
 // Comments and trailing commas are blanked without touching strings or moving lines.
 func TestStripJSONC(t *testing.T) {
 	in := "{\n  \"a\": \"x // y, /* z */\", // c\n  /* b\n */ \"b\": [1,],\n}"
-	root, err := parseJSONC([]byte(in))
+	entries, err := configfile.Parse(configfile.FormatJSON, "x.json", []byte(in))
 	if err != nil {
 		t.Fatal(err)
 	}
+	root := treeOf(entries)
 	if root.stringOf("a") != "x // y, /* z */" || root.get("b").line != 4 {
 		t.Fatalf("parsed %+v", root.members)
 	}
