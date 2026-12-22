@@ -96,7 +96,8 @@ scanoss-cli wfp ./my-project --min-size 100
 Flags: `-t, --threads` (10), `-o, --output`, `--settings`, `--gitignore` (true),
 `--min-size` (bytes, default 0), `--max-size` (0 = unlimited), `--all-extensions`,
 `--all-folders`, `--all-hidden`, `--skip-headers` (**default true**),
-`--skip-headers-limit` (0 = no limit).
+`--skip-headers-limit` (0 = no limit), `--obfuscate` (requires `-o`; see
+[Obfuscating paths](#obfuscating-paths---obfuscate)).
 
 `--skip-headers` drops each file's leading licence header, documentation comments
 and imports from its fingerprint, so two files sharing nothing but a common
@@ -170,7 +171,8 @@ defaults), `--skip-headers`
 (**default true**, `--skip-headers=false` to disable), `--skip-headers-limit`
 (0 = no limit), `--classify-snippets`, `--classify-threshold` (0.7),
 `--classify-filter` (see [Snippet classification](#snippet-classification---classify-snippets);
-`scan <path>` only).
+`scan <path>` only), `--obfuscate` (`scan <path>` only), `--path-map`
+(`scan wfp` only) — see [Obfuscating paths](#obfuscating-paths---obfuscate).
 
 `-i, --identify` and `-n, --ignore` name a component list; see
 [BOM rules](#bom-rules). `--skip-headers` applies while fingerprinting, so
@@ -187,6 +189,74 @@ the server's defaults apply (2 for full-file matches plus the context picks, 1
 per snippet block). A value that is not a positive integer or `all` is rejected
 before anything is uploaded. `results` does not take it: it only polls a scan
 that was already uploaded.
+
+### Obfuscating paths (`--obfuscate`)
+
+In a path-sensitive environment, the file paths and filenames in a fingerprint
+can themselves be confidential — they can expose internal project structure,
+client names, or product code names. `--obfuscate` keeps them out of what is
+uploaded: each file's `file=` line is sent under an opaque id that keeps only the
+extension (`0.c`, `1.h`, …) and with its size zeroed, instead of the real path and
+size. The engine matches on the extension and the fingerprint hashes, so matching
+still works.
+
+The extension is kept only when it is one the matcher recognizes (`.c`, `.go`,
+`.py`, …). A suffix that is not — a client or product codename used as an
+extension (`Dockerfile.acmecorp`, `config.falcon`), or a dotfile whose whole name
+is its "extension" (`.acmecorp`) — is dropped, leaving a bare id like `3`, so no
+part of a filename leaks through an unusual extension.
+
+**Effect on matching precision.** Snippet and full-file matching is driven by the
+fingerprint hashes, so which files match, their matched line ranges and the
+licences they carry are unaffected. What the real path also feeds is secondary: the
+engine uses a file's folder and path to help decide which component a file
+*originates* from (the `F` folder and `O` origin-by-path context scopes of a
+full-file match, and some of the component ranking). With the path hidden those
+signals are gone, so the component a file is attributed to, and the order
+components are reported in, can be slightly less precise. `scanoss.py` accepts the
+same tradeoff. If path-accurate attribution matters more than hiding the paths,
+run the scan without `--obfuscate`.
+
+```bash
+# Scan without sending any path, filename or file size to the API.
+# The results still show the real paths — they are restored locally.
+scanoss-cli scan ./my-project --api-key "$SCANOSS_API_KEY" --obfuscate
+```
+
+The id-to-path map is kept **only on your machine** and is never uploaded. It is
+what turns the ids in the scan result back into real paths, so the results, the
+SBOMs and the reports read exactly as they would without the flag.
+
+**What still leaves the machine:** the whole-file hash (a CRC64 of the contents),
+the snippet fingerprint hashes, and — for a matched OSS file — the path of that
+file *inside the matched open-source component* (never your path). Only your own
+paths, filenames and file sizes are withheld.
+
+**Saving an obfuscated WFP for a later scan.** A raw `.wfp` full of opaque ids
+cannot be turned back into real paths on its own, so the map is written next to
+it as `<file>.map.json`. Pass it back with `--path-map` when you scan the saved
+WFP:
+
+```bash
+# Generate an obfuscated WFP and its map (requires -o):
+scanoss-cli wfp ./my-project -o project.wfp --obfuscate
+#   writes project.wfp and project.wfp.map.json
+
+# Likewise from a scan, keeping the uploaded WFP:
+scanoss-cli scan ./my-project --api-key "$SCANOSS_API_KEY" \
+  --obfuscate --save-wfp project.wfp
+#   writes project.wfp and project.wfp.map.json
+
+# Scan the saved WFP later and restore the real paths in the results:
+scanoss-cli scan wfp project.wfp --api-key "$SCANOSS_API_KEY" \
+  --path-map project.wfp.map.json
+```
+
+**Limitations.** The map lives only in the run that produced it, so resuming an
+interrupted obfuscated scan with [`results <scan-id>`](#resuming-a-scan-results)
+reports the opaque ids, not real paths — re-run the scan, or keep the WFP with
+`--save-wfp` and scan it with `--path-map`. Declared-dependency resolution reads
+manifests locally and sends no path, so it is unaffected.
 
 ### Skipping files
 

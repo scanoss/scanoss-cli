@@ -111,6 +111,7 @@ type scanOptions struct {
 	rankThreshold int                      // drop matches ranked worse than this (WithRankingThreshold)
 	maxComponents ComponentLimit           // components the server reports, sent with every block (WithMaxComponents)
 	enableWFP2    bool                     // send the wfp2 opt-in with every block (WithWFP2)
+	pathMap       map[string]string        // opaque id → real path; restores obfuscated result paths (WithPathDeobfuscation)
 	pollInterval  time.Duration            // scan status poll cadence (WithPollInterval)
 	reporter      ScanReporter             // receives this scan's stages (WithScanReporter)
 	onScanID      func(string)             // receives this scan's id once it is resumable (WithScanIDNotify)
@@ -240,6 +241,19 @@ func WithWFP2() ScanOption {
 	return func(o *scanOptions) { o.enableWFP2 = true }
 }
 
+// WithPathDeobfuscation restores the real file paths of a scan whose WFP was obfuscated
+// (wfp.WithObfuscation). idToPath is the obfuscator's ReverseMap — opaque id → real path. It
+// rewrites each scanned file path in the result from its id back to the real path before the
+// BOM rules, the ranking filter and anything downstream (the inventory, snippet classification,
+// the SBOM) see it, so path-keyed logic works unchanged and the output carries real paths.
+//
+// It is the counterpart of the obfuscation the fingerprinter applied; a scan of a WFP that was
+// not obfuscated passes a nil or empty map and is untouched. For `scan wfp`, the map is loaded
+// from the file written next to the obfuscated WFP (wfp.ReadMap).
+func WithPathDeobfuscation(idToPath map[string]string) ScanOption {
+	return func(o *scanOptions) { o.pathMap = idToPath }
+}
+
 // WithPollInterval sets how often the scan status endpoint is polled while waiting
 // for a scan to finish (default DefaultScanPollInterval). Values <= 0 are ignored.
 // Very small intervals increase load on the server. Applies to the full scan flow
@@ -355,9 +369,30 @@ func (s scanService) scan(ctx context.Context, r io.ReaderAt, size int64, o scan
 	if err != nil {
 		return scanossapi.ScanEnvelope{}, err
 	}
+	deobfuscatePaths(env.Result, o.pathMap)
 	s.applyBOM(env, o)
 	logging.Debug("scan complete", "scanID", scanID)
 	return env, nil
+}
+
+// deobfuscatePaths rewrites each scanned file path in the result from the opaque id an
+// obfuscated scan sent back to its real path, using the id→path map the client kept locally.
+// It runs before the BOM rules and the inventory, which key on the path, so they work against
+// real paths exactly as an un-obfuscated scan would. A nil or empty map, or a nil result,
+// leaves everything unchanged — the common case of a scan that was never obfuscated.
+//
+// Only FileResult.Path is the user's path; a match's OssFilePath is the OSS file on the
+// server, which was never obfuscated. An id with no entry in the map is left as-is rather than
+// dropped, so a partial or stale map degrades to visible ids, never to lost files.
+func deobfuscatePaths(result *scanossapi.ScanResult, idToPath map[string]string) {
+	if result == nil || len(idToPath) == 0 {
+		return
+	}
+	for i := range result.Files {
+		if real, ok := idToPath[result.Files[i].Path]; ok {
+			result.Files[i].Path = real
+		}
+	}
 }
 
 // upload generates the scan id (UUIDv7) client-side, uploads every WFP chunk
@@ -697,6 +732,7 @@ func (s scanService) Wait(ctx context.Context, scanID string, opts ...ScanOption
 	if err != nil {
 		return scanossapi.ScanEnvelope{}, err
 	}
+	deobfuscatePaths(env.Result, o.pathMap)
 	s.applyBOM(env, o)
 	return env, nil
 }

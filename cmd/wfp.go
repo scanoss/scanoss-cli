@@ -65,6 +65,9 @@ func init() {
 	wfpCmd.Flags().Bool("gitignore", true, "Honor .gitignore files when collecting files")
 	wfpCmd.Flags().Bool("all-hidden", false, "Include hidden files and folders, version-control metadata included")
 	wfpCmd.Flags().Bool("enable-wfp2", false, "Also emit token-aware (wfp2) fingerprint blocks alongside the classic ones")
+	// Keep paths/filenames (and the size) out of the generated WFP. Requires -o: the id→path map
+	// is written next to the WFP file (<output>.map.json), and stdout has nowhere to put it.
+	wfpCmd.Flags().Bool("obfuscate", false, "Replace file paths/filenames with opaque ids in the WFP (requires -o; writes the id→path map next to the output as <output>.map.json)")
 	addSkipHeaderFlags(wfpCmd)
 }
 
@@ -91,6 +94,7 @@ func runWFP(cmd *cobra.Command, args []string) error {
 	applyGitignore, _ := cmd.Flags().GetBool("gitignore")
 	allHidden, _ := cmd.Flags().GetBool("all-hidden")
 	enableWFP2, _ := cmd.Flags().GetBool("enable-wfp2")
+	obfuscate, _ := cmd.Flags().GetBool("obfuscate")
 
 	// Validate configuration
 	if threads < 1 {
@@ -98,6 +102,12 @@ func runWFP(cmd *cobra.Command, args []string) error {
 	}
 	if err := validateSizeBounds(minSize, maxSize); err != nil {
 		return err
+	}
+	// Obfuscation needs a file to sit the id→path map next to; a map on stdout, interleaved
+	// with the WFP, would be unusable. Fail fast rather than fingerprint and then have nowhere
+	// to write the map.
+	if obfuscate && outputFile == "" {
+		return usageError(cmd, "--obfuscate requires -o/--output: the id→path map is written next to the WFP file (<output>.map.json), and stdout has nowhere to put it")
 	}
 
 	// Fingerprinting rules, not scanning ones: scanoss.json keeps the two
@@ -157,6 +167,14 @@ func runWFP(cmd *cobra.Command, args []string) error {
 	if enableWFP2 {
 		wfpOpts = append(wfpOpts, wfp.WithWFP2())
 	}
+	// --obfuscate replaces each file's path with an opaque id (extension kept) and hides the
+	// size. The id→path map is written next to the output below, so the WFP can be scanned
+	// later with `scan wfp <file> --path-map <file>.map.json` and still report real paths.
+	var obf *wfp.Obfuscator
+	if obfuscate {
+		obf = wfp.NewObfuscator(files, scanRoot)
+		wfpOpts = append(wfpOpts, wfp.WithObfuscation(obf))
+	}
 	fp := wfp.Files(files, threads, scanRoot, func(done, total int) {
 		bar.SetCurrent(int64(done))
 	}, wfpOpts...)
@@ -165,6 +183,14 @@ func runWFP(cmd *cobra.Command, args []string) error {
 
 	if err := writer.Write(string(fp.WFP)); err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing: %v\n", err)
+	}
+	if obf != nil {
+		mapPath := mapPathFor(outputFile)
+		if err := writeObfuscationMap(mapPath, obf.ReverseMap()); err != nil {
+			warnf("failed to write obfuscation map: %v", err)
+		} else {
+			okf("Obfuscation map saved to %s", mapPath)
+		}
 	}
 	if len(fp.Errors) > 0 {
 		warnf("Completed with %d errors", len(fp.Errors))

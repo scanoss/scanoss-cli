@@ -29,7 +29,6 @@ import (
 	"hash/crc32"
 	"hash/crc64"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -109,17 +108,25 @@ func generateFingerprint(filePath string, root string, opts options) (*FileFinge
 	}
 
 	// The "file=" line uses the path relative to the scan root when one is given.
-	label := filePath
-	if root != "" {
-		if rel, relErr := filepath.Rel(root, filePath); relErr == nil {
-			label = filepath.ToSlash(rel)
-		}
-	}
+	label := relLabel(filePath, root)
 
 	// Whole-file hash: CRC64 (ECMA), 16 hex digits. It covers the whole file even when the
 	// header lines below are dropped from the snippet minutiae: the file= line states what was
 	// read, not what was fingerprinted.
 	hashHex := fmt.Sprintf("%016x", crc64.Checksum(f, crc64ECMA))
+
+	// Obfuscation replaces the path with an opaque id (extension kept) and hides the size, so
+	// nothing identifying the file leaves the machine. Fail safe: if a file the obfuscator does
+	// not know slips through, emit the content hash as the id rather than the real path — the
+	// one thing obfuscation must never do is leak a path it was asked to hide.
+	fileLabel, fileSize := label, len(f)
+	if opts.obfuscator != nil {
+		id, ok := opts.obfuscator.idFor(filePath)
+		if !ok {
+			id = hashHex + obfExt(label)
+		}
+		fileLabel, fileSize = id, 0
+	}
 
 	// How many leading lines are preamble rather than code. The filter is on unless the caller
 	// passed WithoutSkipHeaders, and it drops nothing from a file whose language it does not know.
@@ -132,7 +139,7 @@ func generateFingerprint(filePath string, root string, opts options) (*FileFinge
 	// concat, which is O(n²) in the output size on large files.
 	var sb strings.Builder
 	sb.Grow(len(f)/8 + 64)
-	fmt.Fprintf(&sb, "file=%s,%d,%s\n", hashHex, len(f), label)
+	fmt.Fprintf(&sb, "file=%s,%d,%s\n", hashHex, fileSize, fileLabel)
 
 	// Generate winnowing fingerprint
 	lines := 1
