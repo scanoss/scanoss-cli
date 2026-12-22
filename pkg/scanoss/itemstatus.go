@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+/*
+ * Copyright (c) 2026, SCANOSS
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package scanoss
+
+import (
+	scanossapi "github.com/scanoss/scanoss.api-sdk"
+)
+
+// The per-item status the API sends next to info_code and info_message: a code, OK when the item
+// carries data and ERROR when it carries none, and details whose codes are an open set, each with
+// a severity. A detail code this SDK does not know is never an error; only the status code decides
+// whether an item is resolved.
+const (
+	// detailSourceFallback says the data comes from another package than the one asked, the one
+	// published from the requested purl's source repository, named in data[dataServedPurl].
+	detailSourceFallback = "SOURCE_FALLBACK"
+	// dataServedPurl is the data key of a SOURCE_FALLBACK detail with the purl of the package
+	// whose data is served.
+	dataServedPurl = "served_purl"
+)
+
+// ItemResolved reports whether an item of a batch response carries an answer, the way the API
+// counts it in the batch status. Pass the item's Status and InfoCode.
+//
+// When the item has a status, only its code decides: OK is resolved, and ERROR or any other code
+// is not, whatever info_code says. Only an item without a status (a server that predates it) is
+// read by info_code, as before: resolved when it is absent, WARNING (a source fallback) or
+// REQUIREMENT_NOT_MET.
+func ItemResolved(status *scanossapi.ItemStatus, code *scanossapi.InfoCode) bool {
+	if status != nil {
+		return status.Code == scanossapi.ItemStatusCodeOK
+	}
+	if code == nil {
+		return true
+	}
+	switch *code {
+	case "", scanossapi.InfoCodeWARNING, scanossapi.InfoCodeREQUIREMENTNOTMET:
+		return true
+	}
+	return false
+}
+
+// ItemAlternative reports whether the API answered an item with another purl's data (a source
+// fallback), and which. Pass the item's Status.
+//
+// Only the per-item status is read: the item is an alternative when its code is OK and a
+// SOURCE_FALLBACK detail names a purl that parses in data.served_purl. Messages are never parsed,
+// an item whose status code is not OK is never an alternative, and an item without a status (a
+// server that predates it) names no alternative.
+//
+// Purl has no version. Version is the one in served_purl, if any; the remediation endpoint names
+// the package without one, and the version served is the item's own version.
+func ItemAlternative(status *scanossapi.ItemStatus) (Alternative, bool) {
+	if status == nil || status.Code != scanossapi.ItemStatusCodeOK || status.Details == nil {
+		return Alternative{}, false
+	}
+	for _, d := range *status.Details {
+		if d.Code != detailSourceFallback || d.Data == nil {
+			continue
+		}
+		if a, ok := alternative((*d.Data)[dataServedPurl]); ok {
+			return a, true
+		}
+	}
+	return Alternative{}, false
+}

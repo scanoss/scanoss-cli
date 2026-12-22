@@ -194,9 +194,10 @@ func TestRemediationComponentsSourceFallback(t *testing.T) {
 	if fb.Purl != "pkg:github/psf/requests@v2.31.0" {
 		t.Fatalf("entry 0 purl = %q, want the purl asked", fb.Purl)
 	}
-	alt, ok := AlternativeFrom(fb.InfoCode, fb.InfoMessage)
-	if !ok || alt.Purl != "pkg:pypi/requests" {
-		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests", alt, ok)
+	// remediationStub answers like a server without status: the fallback is resolved by its
+	// info_code, but names no served package, since info_message is never parsed.
+	if alt, ok := ItemAlternative(fb.Status); ok {
+		t.Errorf("alternative = %+v, want none from a server without status", alt)
 	}
 	if fb.Version == nil || *fb.Version != "2.31.0" {
 		t.Errorf("served version = %v, want 2.31.0", fb.Version)
@@ -226,6 +227,194 @@ func TestRemediationStatusCountsLikeTheAPI(t *testing.T) {
 	}
 	if st := remediationStatus(comps[:1], 2); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 1 of 3 purls" {
 		t.Errorf("with 2 unanswered: status = %+v, want PARTIAL_SUCCESS \"Resolved 1 of 3 purls\"", st)
+	}
+
+	// With a per-item status, its code counts, not info_code.
+	ok := &scanossapi.ItemStatus{Code: scanossapi.ItemStatusCodeOK}
+	failed := &scanossapi.ItemStatus{Code: scanossapi.ItemStatusCodeERROR}
+	withStatus := []scanossapi.ComponentRemediationInfo{
+		{Purl: "a", Status: ok},
+		{Purl: "b", InfoCode: code(scanossapi.InfoCodeCOMPONENTNOTFOUND), Status: ok},
+		{Purl: "c", InfoCode: code(scanossapi.InfoCodeWARNING), Status: failed},
+		{Purl: "d", InfoCode: code(scanossapi.InfoCodeCOMPONENTNOTFOUND), Status: failed},
+	}
+	if st := remediationStatus(withStatus, 0); st.Status != "PARTIAL_SUCCESS" || st.Message != "Resolved 2 of 4 purls" {
+		t.Errorf("with status: %+v, want PARTIAL_SUCCESS \"Resolved 2 of 4 purls\"", st)
+	}
+}
+
+// fixedRemediationStub answers each purl with the entry in answers, as is, so a test can mix
+// servers that send the per-item status with servers that predate it, or send a broken one. The
+// batch status it sends is a placeholder: over several chunks the SDK computes its own.
+func fixedRemediationStub(t *testing.T, answers map[string]string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var purls []string
+		if r.Method == http.MethodGet {
+			purls = []string{r.URL.Query().Get("purl")}
+		} else {
+			var req componentsRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			for _, c := range req.Components {
+				purls = append(purls, c.Purl)
+			}
+		}
+		var entries []string
+		for _, p := range purls {
+			a, ok := answers[p]
+			if !ok {
+				t.Errorf("stub asked for %q, which it has no answer for", p)
+				http.Error(w, "unexpected purl", http.StatusBadRequest)
+				return
+			}
+			entries = append(entries, a)
+		}
+		fmt.Fprintf(w, `{"components":[%s],"status":{"status":"SUCCESS","message":"Resolved %d of %d purls"}}`,
+			strings.Join(entries, ","), len(entries), len(entries))
+	}))
+}
+
+// Entries as a server with the per-item status sends them.
+const (
+	newServerOK = `{"purl":"pkg:npm/a@1","version":"1","status":{"code":"OK"},"risk":{"band":"watch"}}`
+	// The message names another package on purpose: the served package comes from data.
+	newServerFallback = `{"purl":"pkg:github/psf/requests@v2.31.0","version":"2.31.0",` +
+		`"info_code":"WARNING","info_message":"Showing results for pkg:pypi/not-this-one, published from this source repository",` +
+		`"status":{"code":"OK","details":[{"severity":"info","code":"SOURCE_FALLBACK",` +
+		`"message":"Showing results for pkg:pypi/not-this-one, published from this source repository",` +
+		`"data":{"served_purl":"pkg:pypi/requests"}},{"severity":"warning","code":"SOMETHING_NEW","message":"m"}]},` +
+		`"risk":{"band":"watch"}}`
+	newServerMiss = `{"purl":"pkg:npm/nolib@1","info_code":"COMPONENT_NOT_FOUND","info_message":"Component not found",` +
+		`"status":{"code":"ERROR","details":[{"severity":"error","code":"COMPONENT_NOT_FOUND","message":"Component not found"}]}}`
+	// Disagreeing on purpose: the status says there is no data.
+	newServerDisagrees = `{"purl":"pkg:npm/odd@1","info_code":"WARNING","info_message":"Showing results from version 1",` +
+		`"status":{"code":"ERROR","details":[{"severity":"error","code":"VERSION_NOT_FOUND","message":"m"}]}}`
+)
+
+// A server that sends the per-item status, read over several chunks: the merged batch status counts
+// the status codes, and the source fallback is named by its SOURCE_FALLBACK detail.
+func TestRemediationComponentsItemStatus(t *testing.T) {
+	srv := fixedRemediationStub(t, map[string]string{
+		"pkg:npm/a@1":                     newServerOK,
+		"pkg:github/psf/requests@v2.31.0": newServerFallback,
+		"pkg:npm/nolib@1":                 newServerMiss,
+		"pkg:npm/odd@1":                   newServerDisagrees,
+	})
+	defer srv.Close()
+	client := mustNew(t, Config{APIURL: srv.URL, ChunkSize: 1})
+
+	comps := Components("pkg:npm/a@1", "pkg:github/psf/requests@v2.31.0", "pkg:npm/nolib@1", "pkg:npm/odd@1")
+	got, err := client.Remediation.Components(context.Background(), comps)
+	if err != nil {
+		t.Fatalf("Components: %v", err)
+	}
+	if got.Status.Status != "PARTIAL_SUCCESS" || got.Status.Message != "Resolved 2 of 4 purls" {
+		t.Errorf("status = %+v, want PARTIAL_SUCCESS \"Resolved 2 of 4 purls\"", got.Status)
+	}
+	fb := got.Components[1]
+	if fb.Status == nil || fb.Status.Code != scanossapi.ItemStatusCodeOK {
+		t.Fatalf("fallback status = %+v, want OK", fb.Status)
+	}
+	if alt, ok := ItemAlternative(fb.Status); !ok || alt.Purl != "pkg:pypi/requests" {
+		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests", alt, ok)
+	}
+	for _, i := range []int{0, 2, 3} {
+		c := got.Components[i]
+		if alt, ok := ItemAlternative(c.Status); ok {
+			t.Errorf("%s: alternative %+v, want none", c.Purl, alt)
+		}
+	}
+}
+
+// One batch answered by two servers, one chunk each (a rolling deploy): the chunk without status is
+// resolved by info_code, the other by its status, and the merged status counts both. Only the chunk
+// with status names a served package.
+func TestRemediationComponentsMixedServers(t *testing.T) {
+	srv := fixedRemediationStub(t, map[string]string{
+		// Older server: no status.
+		"pkg:github/psf/requests@v2.31.0": `{"purl":"pkg:github/psf/requests@v2.31.0","version":"2.31.0","info_code":"WARNING",` +
+			`"info_message":"Showing results for pkg:pypi/requests, published from this source repository","risk":{"band":"watch"}}`,
+		"pkg:npm/old-miss@1": `{"purl":"pkg:npm/old-miss@1","info_code":"COMPONENT_NOT_FOUND","info_message":"Component not found"}`,
+		// Newer server.
+		"pkg:npm/a@1":   newServerOK,
+		"pkg:npm/odd@1": newServerDisagrees,
+	})
+	defer srv.Close()
+	client := mustNew(t, Config{APIURL: srv.URL, ChunkSize: 2, Workers: 1})
+
+	comps := Components("pkg:github/psf/requests@v2.31.0", "pkg:npm/old-miss@1", "pkg:npm/a@1", "pkg:npm/odd@1")
+	got, err := client.Remediation.Components(context.Background(), comps)
+	if err != nil {
+		t.Fatalf("Components: %v", err)
+	}
+	if got.Status.Status != "PARTIAL_SUCCESS" || got.Status.Message != "Resolved 2 of 4 purls" {
+		t.Errorf("status = %+v, want PARTIAL_SUCCESS \"Resolved 2 of 4 purls\"", got.Status)
+	}
+	wantResolved := []bool{true, false, true, false}
+	for i, c := range got.Components {
+		if c.Purl != comps[i].Purl {
+			t.Fatalf("entry %d = %q, want %q (request order)", i, c.Purl, comps[i].Purl)
+		}
+		if r := ItemResolved(c.Status, c.InfoCode); r != wantResolved[i] {
+			t.Errorf("%s: resolved = %v, want %v", c.Purl, r, wantResolved[i])
+		}
+	}
+	old := got.Components[0]
+	if old.Status != nil {
+		t.Fatalf("older server entry has a status: %+v", old.Status)
+	}
+	if alt, ok := ItemAlternative(old.Status); ok {
+		t.Errorf("older server fallback: alternative = %+v; want none (info_message is not parsed)", alt)
+	}
+}
+
+// The single-component endpoint carries the per-item status the same way.
+func TestRemediationComponentItemStatus(t *testing.T) {
+	srv := fixedRemediationStub(t, map[string]string{"pkg:github/psf/requests@v2.31.0": newServerFallback})
+	defer srv.Close()
+	client := mustNew(t, Config{APIURL: srv.URL})
+
+	got, err := client.Remediation.Component(context.Background(), Component{Purl: "pkg:github/psf/requests@v2.31.0"})
+	if err != nil {
+		t.Fatalf("Component: %v", err)
+	}
+	if len(got.Components) != 1 {
+		t.Fatalf("entries = %d, want 1", len(got.Components))
+	}
+	c := got.Components[0]
+	if !ItemResolved(c.Status, c.InfoCode) {
+		t.Errorf("status %+v: want resolved", c.Status)
+	}
+	if alt, ok := ItemAlternative(c.Status); !ok || alt.Purl != "pkg:pypi/requests" {
+		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests from served_purl", alt, ok)
+	}
+}
+
+// Current behaviour, pinned so a change to it is deliberate: a status that does not decode into the
+// published types (here a data value that is not a string) fails the decoding of the response it
+// came in, as any other malformed field does, so the whole call fails rather than that one entry.
+// Unknown detail codes and severities are not malformed and decode fine (see TestItemStatus).
+func TestRemediationComponentsMalformedStatus(t *testing.T) {
+	srv := fixedRemediationStub(t, map[string]string{
+		"pkg:npm/a@1": newServerOK,
+		"pkg:npm/bad@1": `{"purl":"pkg:npm/bad@1","version":"1","status":{"code":"OK","details":[` +
+			`{"severity":"info","code":"SOMETHING_NEW","message":"m","data":{"count":3}}]},"risk":{"band":"watch"}}`,
+	})
+	defer srv.Close()
+	client := mustNew(t, Config{APIURL: srv.URL, ChunkSize: 1})
+
+	got, err := client.Remediation.Components(context.Background(), Components("pkg:npm/a@1", "pkg:npm/bad@1"))
+	if err == nil {
+		t.Fatalf("Components = %+v, nil; want a decoding error", got)
+	}
+	if !strings.Contains(err.Error(), "decoding the remediation response") || !strings.Contains(err.Error(), "status") {
+		t.Errorf("err = %v, want a decoding error naming status", err)
+	}
+	if got != nil {
+		t.Errorf("answer = %+v, want none", got)
 	}
 }
 

@@ -28,84 +28,24 @@ import (
 	"unicode"
 
 	"github.com/package-url/packageurl-go"
-	scanossapi "github.com/scanoss/scanoss.api-sdk"
 )
 
 // Alternative is the component an API answer actually describes when the API had no data for the
 // purl it was asked about and answered with another one (a source fallback): the package published
-// from a source repository, or the source repository of a package.
+// from a source repository. See ItemAlternative.
 //
 // The answer stays keyed by the purl that was asked; Alternative only says whose data it carries.
 type Alternative struct {
 	// Purl is the purl the data comes from, as the API named it, without its version.
 	Purl string
-	// Version is the version the data comes from, when the message says it. Empty otherwise.
+	// Version is the version in the purl the API named, when it carries one. Empty otherwise: the
+	// remediation endpoint names the package without a version, and the version served is the
+	// item's own version.
 	Version string
 }
 
-// infoCodeAlternativePurl is the dedicated code the API may adopt for a source fallback, with an
-// info_message that is exactly "purl@version". Forward-compatible: no API release sends it yet.
-const infoCodeAlternativePurl scanossapi.InfoCode = "ALTERNATIVE_PURL"
-
-// The source-fallback messages the API sends with info_code WARNING (scanoss.api
-// pkg/common/status.go and pkg/remediation/service.go). Other WARNINGs, such as a different
-// version of the same component or a generic attribution file, are not alternatives.
-const (
-	// Remediation Intelligence: "Showing results for pkg:pypi/requests, published from this source repository".
-	publishedFromPrefix = "Showing results for "
-	publishedFromSuffix = ", published from this source repository"
-	// Every other endpoint: "Showing results from the source code purl (<purl>)", or with
-	// " version <v>" after it when the source purl was served at another version.
-	sourcePurlPrefix  = "Showing results from the source code purl ("
-	sourcePurlSuffix  = ")"
-	sourceVersionPart = ") version "
-)
-
-// AlternativeFrom reports whether an entry's info_code and info_message say the API answered with
-// another purl's data, and which. It is true only for info_code WARNING with one of the API's
-// source-fallback messages (or the forward-compatible ALTERNATIVE_PURL with "purl@version"), and
-// only when the purl in it parses. Anything else, including a reworded message, is false: the
-// purl is never guessed.
-func AlternativeFrom(code *scanossapi.InfoCode, msg *string) (Alternative, bool) {
-	if code == nil || msg == nil {
-		return Alternative{}, false
-	}
-	m := *msg
-	switch *code {
-	case scanossapi.InfoCodeWARNING:
-		if rest, ok := strings.CutPrefix(m, publishedFromPrefix); ok {
-			if p, ok := strings.CutSuffix(rest, publishedFromSuffix); ok {
-				return alternative(p, "")
-			}
-			return Alternative{}, false
-		}
-		if rest, ok := strings.CutPrefix(m, sourcePurlPrefix); ok {
-			if i := strings.LastIndex(rest, sourceVersionPart); i >= 0 {
-				v := rest[i+len(sourceVersionPart):]
-				if !isToken(v) {
-					return Alternative{}, false
-				}
-				return alternative(rest[:i], v)
-			}
-			if p, ok := strings.CutSuffix(rest, sourcePurlSuffix); ok {
-				return alternative(p, "")
-			}
-		}
-		return Alternative{}, false
-	case infoCodeAlternativePurl:
-		a, ok := alternative(m, "")
-		if !ok || a.Version == "" {
-			return Alternative{}, false
-		}
-		return a, true
-	}
-	return Alternative{}, false
-}
-
-// alternative validates purl and splits off its version. version is the one the message gave
-// separately, if any; when the purl carries a different one the message contradicts itself and
-// is rejected.
-func alternative(purl, version string) (Alternative, bool) {
+// alternative validates purl and splits off its version, if any.
+func alternative(purl string) (Alternative, bool) {
 	if !isToken(purl) {
 		return Alternative{}, false
 	}
@@ -113,15 +53,8 @@ func alternative(purl, version string) (Alternative, bool) {
 	if err != nil || p.Type == "" || p.Name == "" {
 		return Alternative{}, false
 	}
-	base := purl
-	if p.Version != "" {
-		if version != "" && version != p.Version {
-			return Alternative{}, false
-		}
-		version = p.Version
-		base = withoutVersion(purl)
-	}
-	return Alternative{Purl: base, Version: version}, true
+	// withoutVersion also drops an empty "@" the parser reads as no version.
+	return Alternative{Purl: withoutVersion(purl), Version: p.Version}, true
 }
 
 // withoutVersion drops the "@version" segment of a purl that has one, keeping its qualifiers and
@@ -138,8 +71,7 @@ func withoutVersion(purl string) string {
 	return head + tail
 }
 
-// isToken reports whether s is non-empty and has no whitespace, as a purl or a version in a
-// message must be.
+// isToken reports whether s is non-empty and has no whitespace, as a purl must be.
 func isToken(s string) bool {
 	return s != "" && strings.IndexFunc(s, unicode.IsSpace) < 0
 }

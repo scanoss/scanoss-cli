@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-22
+
+### Added
+
+- **Per-item status in remediation answers.** Each entry of
+  `/v3/remediation/intelligence` can carry `status`: `code` `OK` or `ERROR`, with `details`. When
+  it does, the SDK reads only the status: the merged batch `status` counts an entry as resolved
+  when its `status.code` is `OK` (`ERROR` or any other code is not resolved, whatever `info_code`
+  says), and a source fallback names its package from the `SOURCE_FALLBACK` detail's
+  `data.served_purl` (raw `remediation.alternative_purl` / `alternative_version`). Detail codes the
+  SDK does not know are ignored. With `--include remediation` the raw output keeps the entry's
+  `status` as the API sends it. In the SDK, `scanoss.ItemResolved(status, info_code)` and
+  `scanoss.ItemAlternative(status)`.
+
+### Changed
+
+- **Breaking:** the served package of a source fallback comes only from the per-item `status`
+  (`scanoss.ItemAlternative(status *scanossapi.ItemStatus) (Alternative, bool)`, a new function
+  whose signature is final); `info_message` is never parsed. A remediation fallback answered by a
+  server that predates the per-item `status` keeps its assessment and still counts as resolved
+  (by its `info_code`), but names no package: no `alternative_purl` / `alternative_version` in the
+  raw output. Use a SCANOSS API release that sends `status` on remediation answers (scanoss.api
+  v0.77.0 or later).
+
+### Removed
+
+- **Breaking (SDK):** `scanoss.AlternativeFrom(info_code, info_message)` and the parsing of the
+  source-fallback text in `info_message`. For remediation answers use
+  `scanoss.ItemAlternative(entry.Status)`. The other endpoints (licenses, crypto, copyright,
+  components, geo) have no replacement until their answers carry `status`: their source
+  fallbacks are no longer named by the SDK.
+
 ## [0.32.2] - 2026-12-16
 
 ### Fixed
