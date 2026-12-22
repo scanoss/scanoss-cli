@@ -115,17 +115,24 @@ func TestItemStatus(t *testing.T) {
 			`{"purl":"pkg:github/psf/requests","info_code":"WARNING",` + fallbackMsg + `,"status":{"code":"OK"}}`,
 			true, Alternative{}, false},
 
-		// A status code the API does not define: read as from a server without status.
+		// A status code the API does not define: not resolved and no alternative, whatever
+		// info_code says. info_code is only read when there is no status at all.
 		{"unknown status code, legacy miss",
 			`{"purl":"pkg:npm/a","info_code":"COMPONENT_NOT_FOUND","info_message":"m","status":{"code":"PARTIAL"}}`,
 			false, Alternative{}, false},
+		{"unknown status code, no info_code",
+			`{"purl":"pkg:npm/a@1.0.0","version":"1.0.0","status":{"code":"PARTIAL"},"risk":{}}`,
+			false, Alternative{}, false},
 		{"empty status, legacy WARNING fallback",
 			`{"purl":"pkg:github/psf/requests","info_code":"WARNING",` + fallbackMsg + `,"status":{}}`,
-			true, Alternative{}, false},
+			false, Alternative{}, false},
 		{"unknown status code with a SOURCE_FALLBACK detail",
 			`{"purl":"pkg:github/psf/requests","status":{"code":"PARTIAL","details":[{"severity":"info",` +
 				`"code":"SOURCE_FALLBACK","message":"m","data":{"served_purl":"pkg:pypi/requests"}}]}}`,
-			true, Alternative{}, false},
+			false, Alternative{}, false},
+		{"lower-case ok is not OK",
+			`{"purl":"pkg:npm/a@1.0.0","status":{"code":"ok"},"risk":{}}`,
+			false, Alternative{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -154,5 +161,10 @@ func TestItemStatusNil(t *testing.T) {
 	}
 	if !ItemResolved(ok, nil) {
 		t.Error("OK status alone: want resolved")
+	}
+	unknown := &scanossapi.ItemStatus{Code: scanossapi.ItemStatusCode("PARTIAL")}
+	warning := scanossapi.InfoCodeWARNING
+	if ItemResolved(unknown, nil) || ItemResolved(unknown, &warning) {
+		t.Error("a status with an unknown code: want not resolved, whatever info_code says")
 	}
 }

@@ -41,16 +41,15 @@ const (
 )
 
 // ItemResolved reports whether an item of a batch response carries an answer, the way the API
-// counts it in the batch status. Pass the item's Status and InfoCode, which every item that has
-// them carries under those names.
+// counts it in the batch status. Pass the item's Status and InfoCode.
 //
-// When the item has a status, its code decides: OK is resolved and ERROR is not, whatever
-// info_code says. Without one (a server that predates the per-item status), or with a code other
-// than OK or ERROR, info_code decides as before: resolved when it is absent, WARNING (a source
-// fallback, see ItemAlternative) or REQUIREMENT_NOT_MET.
+// When the item has a status, only its code decides: OK is resolved, and ERROR or any other code
+// is not, whatever info_code says. Only an item without a status (a server that predates it) is
+// read by info_code, as before: resolved when it is absent, WARNING (a source fallback) or
+// REQUIREMENT_NOT_MET.
 func ItemResolved(status *scanossapi.ItemStatus, code *scanossapi.InfoCode) bool {
-	if ok, known := statusOK(status); known {
-		return ok
+	if status != nil {
+		return status.Code == scanossapi.ItemStatusCodeOK
 	}
 	if code == nil {
 		return true
@@ -85,20 +84,4 @@ func ItemAlternative(status *scanossapi.ItemStatus) (Alternative, bool) {
 		}
 	}
 	return Alternative{}, false
-}
-
-// statusOK reads a per-item status code. known is false when there is no status or its code is
-// neither OK nor ERROR, the only two the API defines: the caller then reads info_code as for a
-// server that does not send a status.
-func statusOK(st *scanossapi.ItemStatus) (ok, known bool) {
-	if st == nil {
-		return false, false
-	}
-	switch st.Code {
-	case scanossapi.ItemStatusCodeOK:
-		return true, true
-	case scanossapi.ItemStatusCodeERROR:
-		return false, true
-	}
-	return false, false
 }
