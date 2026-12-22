@@ -90,8 +90,8 @@ func TestParseIgnoresWhatIsNotAServer(t *testing.T) {
 	}
 }
 
-// Comments and trailing commas are blanked without touching strings or moving lines.
-func TestStripJSONC(t *testing.T) {
+// JSONC comments and trailing commas are read without touching strings or moving lines.
+func TestJSONCConfigsAreRead(t *testing.T) {
 	in := "{\n  \"a\": \"x // y, /* z */\", // c\n  /* b\n */ \"b\": [1,],\n}"
 	entries, err := configfile.Parse(configfile.FormatJSON, "x.json", []byte(in))
 	if err != nil {

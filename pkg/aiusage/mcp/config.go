@@ -81,11 +81,11 @@ var configPatterns = []configfile.Pattern{
 	{Glob: "**/.zed/settings.json", Format: configfile.FormatJSON},
 }
 
-// skipDirs hold installed or generated code, never a project's own config.
 type skipDirs map[string]bool
 
 func (s skipDirs) ShouldSkip(p string, isDir bool) bool { return isDir && s[path.Base(p)] }
 
+// installedDirs hold installed or generated code, never a project's own config.
 var installedDirs = skipDirs{
 	".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true,
 	"__pycache__": true, ".tox": true, "site-packages": true, "bower_components": true,
@@ -105,7 +105,7 @@ func IsConfig(rel string) bool {
 func Find(root string) ([]Server, error) {
 	entries, warnings, err := configfile.Scan(root, configfile.Options{Patterns: configPatterns, Skip: installedDirs})
 	for _, w := range warnings {
-		slog.Debug("mcp: config skipped", "file", w.File, "reason", w.Reason)
+		slog.Warn("mcp: config skipped", "file", w.File, "reason", w.Reason)
 	}
 	var out []Server
 	for start := 0; start < len(entries); {
