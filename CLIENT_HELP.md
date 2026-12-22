@@ -1190,7 +1190,9 @@ answers with that package's assessment: `status` `OK` with a `SOURCE_FALLBACK` d
 `WARNING` with `info_message` `Showing results for pkg:pypi/requests, published from this source
 repository`. The entry still echoes the `purl` that was asked, and the batch `status` counts it as
 resolved. With `--include remediation`, the raw output names the package in `alternative_purl` (and
-the version in `alternative_version`), so a reader does not have to read either:
+the version in `alternative_version`), taken only from the `SOURCE_FALLBACK` detail's
+`data.served_purl`; `info_message` is never parsed, so a fallback answered by a server that predates
+the per-item `status` keeps its assessment but gets no `alternative_purl`:
 
 ```json
 "remediation": {
@@ -1215,19 +1217,19 @@ the version in `alternative_version`), so a reader does not have to read either:
 ```
 
 A repository that publishes no package with that version, or more than one, stays
-`COMPONENT_NOT_FOUND`. Other `WARNING` messages (a different version of the same component, a
-generic attribution file) name no other purl and get no `alternative_purl`.
+`COMPONENT_NOT_FOUND`. Entries without a `SOURCE_FALLBACK` detail (including other `WARNING`
+messages, such as a different version of the same component) get no `alternative_purl`.
 
-In the SDK, `scanoss.ItemAlternative(status, info_code, info_message)` reads the source fallback:
-from the `SOURCE_FALLBACK` detail when the entry has a `status`, and from `info_message` when it
-comes from a server that sends none (`scanoss.AlternativeFrom(info_code, info_message)` is that
-second reading alone). `scanoss.ItemResolved(status, info_code)` says whether an entry carries an
-answer: `status.code` `OK` when there is a status, otherwise the `info_code` rules. When both are
-there and disagree, the status wins; detail codes the SDK does not know are ignored. Remediation
-names the package without a version, so take it from the entry's `version`:
+In the SDK, `scanoss.ItemAlternative(status)` reads the source fallback, only from an `OK` status's
+`SOURCE_FALLBACK` detail (`data.served_purl`); an entry without a `status` names no package.
+`scanoss.ItemResolved(status, info_code)` says whether an entry carries an answer: when there is a
+status, only `status.code` `OK` is resolved (`ERROR` and any other code are not, whatever
+`info_code` says); `info_code` is read only for an entry without a status. Detail codes the SDK does
+not know are ignored. Remediation names the package without a version, so take it from the entry's
+`version`:
 
 ```go
-alt, ok := scanoss.ItemAlternative(entry.Status, entry.InfoCode, entry.InfoMessage)
+alt, ok := scanoss.ItemAlternative(entry.Status)
 if ok && alt.Version == "" && entry.Version != nil {
 	alt.Version = *entry.Version
 }

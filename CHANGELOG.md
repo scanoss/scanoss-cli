@@ -11,23 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Per-item status in remediation answers** (scanoss.api#409). Each entry of
   `/v3/remediation/intelligence` can carry `status`: `code` `OK` or `ERROR`, with `details`. When
-  it does, the SDK reads it first: the merged batch `status` counts an entry as resolved when its
-  `status.code` is `OK`, and a source fallback names its package from the `SOURCE_FALLBACK`
-  detail's `data.served_purl` (raw `remediation.alternative_purl`), not from `info_message`. When
-  `status` and `info_code` disagree, `status` wins. Answers from servers without `status` are read
-  as before. Detail codes the SDK does not know are ignored. With `--include remediation` the raw
-  output keeps the entry's `status` as the API sends it. In the SDK,
-  `scanoss.ItemResolved(status, info_code)` and
-  `scanoss.ItemAlternative(status, info_code, info_message)`; `scanoss.AlternativeFrom` keeps
-  reading `info_message` alone.
-- SDK users should switch from `scanoss.AlternativeFrom(info_code, info_message)` to
-  `scanoss.ItemAlternative(status, info_code, info_message)`: `AlternativeFrom` reads only the
-  legacy fields and finds no source fallback once the API stops sending them.
+  it does, the SDK reads only the status: the merged batch `status` counts an entry as resolved
+  when its `status.code` is `OK` (`ERROR` or any other code is not resolved, whatever `info_code`
+  says), and a source fallback names its package from the `SOURCE_FALLBACK` detail's
+  `data.served_purl` (raw `remediation.alternative_purl` / `alternative_version`). Detail codes the
+  SDK does not know are ignored. With `--include remediation` the raw output keeps the entry's
+  `status` as the API sends it. In the SDK, `scanoss.ItemResolved(status, info_code)` and
+  `scanoss.ItemAlternative(status)`.
+
+### Changed
+
+- **Breaking (SDK):** `scanoss.ItemAlternative(status *scanossapi.ItemStatus) (Alternative, bool)`
+  takes only the item's status. The served package comes only from the per-item `status`;
+  `info_message` is never parsed. A source fallback answered by a server that predates the
+  per-item `status` keeps its assessment and still counts as resolved (by its `info_code`), but
+  names no package: no `alternative_purl` / `alternative_version` in the raw output. Use a
+  scanoss.api release that sends `status` on remediation answers.
 
 ### Removed
 
-- `scanoss.AlternativeFrom` no longer accepts `info_code` `ALTERNATIVE_PURL`, a code no API
-  release sent; the per-item status replaces it.
+- **Breaking (SDK):** `scanoss.AlternativeFrom(info_code, info_message)` and the parsing of the
+  source-fallback text in `info_message`. Use `scanoss.ItemAlternative(entry.Status)`.
 
 ## [0.32.2] - 2026-12-16
 
