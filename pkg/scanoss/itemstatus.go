@@ -63,28 +63,24 @@ func ItemResolved(status *scanossapi.ItemStatus, code *scanossapi.InfoCode) bool
 }
 
 // ItemAlternative reports whether the API answered an item with another purl's data (a source
-// fallback), and which. Pass the item's Status, InfoCode and InfoMessage.
+// fallback), and which. Pass the item's Status.
 //
-// When the item has a status, only the status is read: the item is an alternative when its code
-// is OK and a SOURCE_FALLBACK detail names a purl that parses in data.served_purl. The messages
-// are not parsed, and an ERROR item is never an alternative. Without a status (a server that
-// predates it), or with a code other than OK or ERROR, it is AlternativeFrom(code, msg).
+// Only the per-item status is read: the item is an alternative when its code is OK and a
+// SOURCE_FALLBACK detail names a purl that parses in data.served_purl. Messages are never parsed,
+// an item whose status code is not OK is never an alternative, and an item without a status (a
+// server that predates it) names no alternative.
 //
-// As with AlternativeFrom, Purl has no version; Version is the one in served_purl, if any. The
-// remediation endpoint names the package without one: take it from the item's version.
-func ItemAlternative(status *scanossapi.ItemStatus, code *scanossapi.InfoCode, msg *string) (Alternative, bool) {
-	ok, known := statusOK(status)
-	if !known {
-		return AlternativeFrom(code, msg)
-	}
-	if !ok || status.Details == nil {
+// Purl has no version. Version is the one in served_purl, if any; the remediation endpoint names
+// the package without one, and the version served is the item's own version.
+func ItemAlternative(status *scanossapi.ItemStatus) (Alternative, bool) {
+	if status == nil || status.Code != scanossapi.ItemStatusCodeOK || status.Details == nil {
 		return Alternative{}, false
 	}
 	for _, d := range *status.Details {
 		if d.Code != detailSourceFallback || d.Data == nil {
 			continue
 		}
-		if a, ok := alternative((*d.Data)[dataServedPurl], ""); ok {
+		if a, ok := alternative((*d.Data)[dataServedPurl]); ok {
 			return a, true
 		}
 	}

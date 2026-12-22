@@ -194,9 +194,10 @@ func TestRemediationComponentsSourceFallback(t *testing.T) {
 	if fb.Purl != "pkg:github/psf/requests@v2.31.0" {
 		t.Fatalf("entry 0 purl = %q, want the purl asked", fb.Purl)
 	}
-	alt, ok := AlternativeFrom(fb.InfoCode, fb.InfoMessage)
-	if !ok || alt.Purl != "pkg:pypi/requests" {
-		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests", alt, ok)
+	// remediationStub answers like a server without status: the fallback is resolved by its
+	// info_code, but names no served package, since info_message is never parsed.
+	if alt, ok := ItemAlternative(fb.Status); ok {
+		t.Errorf("alternative = %+v, want none from a server without status", alt)
 	}
 	if fb.Version == nil || *fb.Version != "2.31.0" {
 		t.Errorf("served version = %v, want 2.31.0", fb.Version)
@@ -317,19 +318,20 @@ func TestRemediationComponentsItemStatus(t *testing.T) {
 	if fb.Status == nil || fb.Status.Code != scanossapi.ItemStatusCodeOK {
 		t.Fatalf("fallback status = %+v, want OK", fb.Status)
 	}
-	if alt, ok := ItemAlternative(fb.Status, fb.InfoCode, fb.InfoMessage); !ok || alt.Purl != "pkg:pypi/requests" {
+	if alt, ok := ItemAlternative(fb.Status); !ok || alt.Purl != "pkg:pypi/requests" {
 		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests", alt, ok)
 	}
 	for _, i := range []int{0, 2, 3} {
 		c := got.Components[i]
-		if alt, ok := ItemAlternative(c.Status, c.InfoCode, c.InfoMessage); ok {
+		if alt, ok := ItemAlternative(c.Status); ok {
 			t.Errorf("%s: alternative %+v, want none", c.Purl, alt)
 		}
 	}
 }
 
 // One batch answered by two servers, one chunk each (a rolling deploy): the chunk without status is
-// read by info_code and info_message, the other by its status, and the merged status counts both.
+// resolved by info_code, the other by its status, and the merged status counts both. Only the chunk
+// with status names a served package.
 func TestRemediationComponentsMixedServers(t *testing.T) {
 	srv := fixedRemediationStub(t, map[string]string{
 		// Older server: no status.
@@ -364,8 +366,8 @@ func TestRemediationComponentsMixedServers(t *testing.T) {
 	if old.Status != nil {
 		t.Fatalf("older server entry has a status: %+v", old.Status)
 	}
-	if alt, ok := ItemAlternative(old.Status, old.InfoCode, old.InfoMessage); !ok || alt.Purl != "pkg:pypi/requests" {
-		t.Errorf("older server fallback: alternative = %+v, %v; want pkg:pypi/requests from info_message", alt, ok)
+	if alt, ok := ItemAlternative(old.Status); ok {
+		t.Errorf("older server fallback: alternative = %+v; want none (info_message is not parsed)", alt)
 	}
 }
 
@@ -386,7 +388,7 @@ func TestRemediationComponentItemStatus(t *testing.T) {
 	if !ItemResolved(c.Status, c.InfoCode) {
 		t.Errorf("status %+v: want resolved", c.Status)
 	}
-	if alt, ok := ItemAlternative(c.Status, c.InfoCode, c.InfoMessage); !ok || alt.Purl != "pkg:pypi/requests" {
+	if alt, ok := ItemAlternative(c.Status); !ok || alt.Purl != "pkg:pypi/requests" {
 		t.Errorf("alternative = %+v, %v; want pkg:pypi/requests from served_purl", alt, ok)
 	}
 }

@@ -23,101 +23,35 @@
 
 package scanoss
 
-import (
-	"testing"
-
-	scanossapi "github.com/scanoss/scanoss.api-sdk"
-)
+import "testing"
 
 func ptr[T any](v T) *T { return &v }
 
-// AlternativeFrom recognises the API's source-fallback messages, as production sends them, and
-// nothing else.
-func TestAlternativeFrom(t *testing.T) {
-	warning := scanossapi.InfoCodeWARNING
+// alternative accepts only a purl that parses, splits off its version and keeps qualifiers and
+// subpath as written. Nothing is guessed.
+func TestAlternativePurl(t *testing.T) {
 	tests := []struct {
-		name string
-		code scanossapi.InfoCode
-		msg  string
+		purl string
 		want Alternative
 		ok   bool
 	}{
-		// Remediation Intelligence, a repository answered with the package published from it.
-		{"remediation requests", warning, "Showing results for pkg:pypi/requests, published from this source repository",
-			Alternative{Purl: "pkg:pypi/requests"}, true},
-		{"remediation flask", warning, "Showing results for pkg:pypi/flask, published from this source repository",
-			Alternative{Purl: "pkg:pypi/flask"}, true},
-		{"remediation gorilla/mux", warning, "Showing results for pkg:golang/github.com/gorilla/mux, published from this source repository",
-			Alternative{Purl: "pkg:golang/github.com/gorilla/mux"}, true},
-		{"remediation versioned purl", warning, "Showing results for pkg:pypi/requests@2.31.0, published from this source repository",
-			Alternative{Purl: "pkg:pypi/requests", Version: "2.31.0"}, true},
-		// crypto, licenses, copyright, components, geo: SourceFallbackMessage.
-		{"source code purl", warning, "Showing results from the source code purl (pkg:github/psf/requests)",
-			Alternative{Purl: "pkg:github/psf/requests"}, true},
-		{"source code purl npm scope", warning, "Showing results from the source code purl (pkg:npm/%40angular/core)",
-			Alternative{Purl: "pkg:npm/%40angular/core"}, true},
-		// copyright: SourceVersionFallbackMessage.
-		{"source code purl at version", warning, "Showing results from the source code purl (pkg:github/psf/requests) version v2.31.0",
-			Alternative{Purl: "pkg:github/psf/requests", Version: "v2.31.0"}, true},
-		{"source code purl, versions disagree", warning, "Showing results from the source code purl (pkg:github/psf/requests@v2.30.0) version v2.31.0",
-			Alternative{}, false},
-		// WARNINGs that are not another purl.
-		{"version fallback", warning, "Showing results from version 2.30.0", Alternative{}, false},
-		{"generic attribution", warning, "showing generic attribution file for the declared license MIT", Alternative{}, false},
+		{"pkg:pypi/requests", Alternative{Purl: "pkg:pypi/requests"}, true},
+		{"pkg:golang/github.com/gorilla/mux", Alternative{Purl: "pkg:golang/github.com/gorilla/mux"}, true},
+		{"pkg:npm/%40angular/core", Alternative{Purl: "pkg:npm/%40angular/core"}, true},
+		{"pkg:pypi/requests@2.31.0", Alternative{Purl: "pkg:pypi/requests", Version: "2.31.0"}, true},
+		{"pkg:maven/org.example/lib@1.0?type=jar", Alternative{Purl: "pkg:maven/org.example/lib?type=jar", Version: "1.0"}, true},
 
-		// Reworded or broken messages: never guess.
-		{"reworded", warning, "Results for pkg:pypi/requests, published from this source repository", Alternative{}, false},
-		{"lower case", warning, "showing results for pkg:pypi/requests, published from this source repository", Alternative{}, false},
-		{"trailing text", warning, "Showing results for pkg:pypi/requests, published from this source repository.", Alternative{}, false},
-		{"no closing paren", warning, "Showing results from the source code purl (pkg:pypi/requests", Alternative{}, false},
-		{"empty purl", warning, "Showing results for , published from this source repository", Alternative{}, false},
-		{"not a purl", warning, "Showing results for requests, published from this source repository", Alternative{}, false},
-		{"purl without name", warning, "Showing results from the source code purl (pkg:pypi/)", Alternative{}, false},
-		{"purl with spaces", warning, "Showing results for pkg:pypi/requests and pkg:pypi/flask, published from this source repository", Alternative{}, false},
-		{"empty version", warning, "Showing results from the source code purl (pkg:pypi/requests) version ", Alternative{}, false},
-		{"garbage", warning, "¯\\_(ツ)_/¯", Alternative{}, false},
-		{"empty", warning, "", Alternative{}, false},
-
-		// The message alone is not enough: the code must say fallback.
-		{"not found with fallback text", scanossapi.InfoCodeCOMPONENTNOTFOUND, "Showing results for pkg:pypi/requests, published from this source repository", Alternative{}, false},
-		{"requirement not met", scanossapi.InfoCodeREQUIREMENTNOTMET, "Showing results from the source code purl (pkg:pypi/requests)", Alternative{}, false},
-		{"code no API sends", scanossapi.InfoCode("ALTERNATIVE_PURL"), "pkg:pypi/requests@2.31.0", Alternative{}, false},
+		{"", Alternative{}, false},
+		{"requests", Alternative{}, false},
+		{"pkg:pypi/", Alternative{}, false},
+		{"pkg:pypi/requests pkg:pypi/flask", Alternative{}, false},
+		{"Showing results for pkg:pypi/requests, published from this source repository", Alternative{}, false},
+		{"¯\\_(ツ)_/¯", Alternative{}, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok := AlternativeFrom(ptr(tt.code), ptr(tt.msg))
-			if ok != tt.ok || got != tt.want {
-				t.Errorf("AlternativeFrom(%s, %q) = %+v, %v; want %+v, %v", tt.code, tt.msg, got, ok, tt.want, tt.ok)
-			}
-		})
-	}
-}
-
-func TestAlternativeFromNil(t *testing.T) {
-	warning := scanossapi.InfoCodeWARNING
-	msg := "Showing results for pkg:pypi/requests, published from this source repository"
-	if _, ok := AlternativeFrom(nil, &msg); ok {
-		t.Error("no info_code: want false")
-	}
-	if _, ok := AlternativeFrom(&warning, nil); ok {
-		t.Error("no info_message: want false")
-	}
-}
-
-// A remediation fallback message names the package without a version: the caller takes it from
-// the entry, which is the version served. A message whose purl has a version keeps it.
-func TestAlternativeFromRemediationVersion(t *testing.T) {
-	warning := scanossapi.InfoCodeWARNING
-	got, ok := AlternativeFrom(&warning, ptr("Showing results for pkg:pypi/requests, published from this source repository"))
-	if !ok || got != (Alternative{Purl: "pkg:pypi/requests"}) {
-		t.Errorf("no version in the message = %+v, %v; want pkg:pypi/requests and no version", got, ok)
-	}
-	got, _ = AlternativeFrom(&warning, ptr("Showing results for pkg:pypi/requests@2.31.1, published from this source repository"))
-	if got.Version != "2.31.1" {
-		t.Errorf("version = %q, want the purl's 2.31.1", got.Version)
-	}
-	notFound := scanossapi.InfoCodeCOMPONENTNOTFOUND
-	if _, ok := AlternativeFrom(&notFound, ptr("Component not found")); ok {
-		t.Error("a miss is not an alternative")
+		got, ok := alternative(tt.purl)
+		if ok != tt.ok || got != tt.want {
+			t.Errorf("alternative(%q) = %+v, %v; want %+v, %v", tt.purl, got, ok, tt.want, tt.ok)
+		}
 	}
 }

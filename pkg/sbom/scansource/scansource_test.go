@@ -629,9 +629,9 @@ func TestRemediation(t *testing.T) {
 	}
 }
 
-// A source fallback keeps the API's answer and adds the package it describes, so a raw reader does
-// not have to parse info_message; any other WARNING gets nothing added.
-func TestRemediationSourceFallback(t *testing.T) {
+// From a server without the per-item status, a source fallback keeps the API's answer as it was
+// sent but names no package: info_message is never parsed. No other WARNING gets anything either.
+func TestRemediationSourceFallbackWithoutStatus(t *testing.T) {
 	var resp scanossapi.RemediationResponse
 	if err := json.Unmarshal([]byte(`{"components":[
 		{"purl":"pkg:github/psf/requests@v2.31.0","version":"2.31.0","info_code":"WARNING",
@@ -647,8 +647,11 @@ func TestRemediationSourceFallback(t *testing.T) {
 	if err := json.Unmarshal(got[Key("pkg:github/psf/requests@v2.31.0", "")], &fb); err != nil {
 		t.Fatalf("fallback answer is not an object: %v", err)
 	}
-	if fb["alternative_purl"] != "pkg:pypi/requests" || fb["alternative_version"] != "2.31.0" {
-		t.Errorf("fallback answer = %v, want alternative_purl pkg:pypi/requests and alternative_version 2.31.0", fb)
+	if _, ok := fb["alternative_purl"]; ok {
+		t.Errorf("fallback answer without status = %v, want no alternative_purl (info_message is not parsed)", fb)
+	}
+	if _, ok := fb["alternative_version"]; ok {
+		t.Errorf("fallback answer without status = %v, want no alternative_version", fb)
 	}
 	if fb["info_code"] != "WARNING" || fb["risk"] == nil || fb["version"] != "2.31.0" {
 		t.Errorf("fallback answer lost what the API said: %v", fb)

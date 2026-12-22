@@ -41,8 +41,9 @@ func item(t *testing.T, raw string) scanossapi.ComponentRemediationInfo {
 	return c
 }
 
-// The per-item status decides when the server sends it; without it the legacy info_code and
-// info_message are read as before; and when both are there and disagree, the status wins.
+// The per-item status decides when the server sends it; without it the legacy info_code says
+// whether the item is resolved, and no served package is named; when both are there and disagree,
+// the status wins.
 func TestItemStatus(t *testing.T) {
 	const fallbackMsg = `"info_message":"Showing results for pkg:pypi/requests, published from this source repository"`
 	tests := []struct {
@@ -89,8 +90,10 @@ func TestItemStatus(t *testing.T) {
 
 		// A server that predates status: the legacy reading, unchanged.
 		{"old server, hit", `{"purl":"pkg:npm/a@1.0.0","version":"1.0.0","risk":{}}`, true, Alternative{}, false},
+		// A source fallback from a server without status is resolved by its info_code but names no
+		// package: info_message is never parsed.
 		{"old server, WARNING source fallback", `{"purl":"pkg:github/psf/requests","info_code":"WARNING",` + fallbackMsg + `}`,
-			true, Alternative{Purl: "pkg:pypi/requests"}, true},
+			true, Alternative{}, false},
 		{"old server, other WARNING", `{"purl":"pkg:npm/a","info_code":"WARNING","info_message":"Showing results from version 1.0.0"}`,
 			true, Alternative{}, false},
 		{"old server, REQUIREMENT_NOT_MET", `{"purl":"pkg:npm/a","info_code":"REQUIREMENT_NOT_MET","info_message":"m"}`,
@@ -118,7 +121,11 @@ func TestItemStatus(t *testing.T) {
 			false, Alternative{}, false},
 		{"empty status, legacy WARNING fallback",
 			`{"purl":"pkg:github/psf/requests","info_code":"WARNING",` + fallbackMsg + `,"status":{}}`,
-			true, Alternative{Purl: "pkg:pypi/requests"}, true},
+			true, Alternative{}, false},
+		{"unknown status code with a SOURCE_FALLBACK detail",
+			`{"purl":"pkg:github/psf/requests","status":{"code":"PARTIAL","details":[{"severity":"info",` +
+				`"code":"SOURCE_FALLBACK","message":"m","data":{"served_purl":"pkg:pypi/requests"}}]}}`,
+			true, Alternative{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,7 +133,7 @@ func TestItemStatus(t *testing.T) {
 			if got := ItemResolved(c.Status, c.InfoCode); got != tt.resolved {
 				t.Errorf("ItemResolved = %v, want %v", got, tt.resolved)
 			}
-			alt, ok := ItemAlternative(c.Status, c.InfoCode, c.InfoMessage)
+			alt, ok := ItemAlternative(c.Status)
 			if ok != tt.altOK || alt != tt.alt {
 				t.Errorf("ItemAlternative = %+v, %v; want %+v, %v", alt, ok, tt.alt, tt.altOK)
 			}
@@ -138,11 +145,11 @@ func TestItemStatusNil(t *testing.T) {
 	if !ItemResolved(nil, nil) {
 		t.Error("no status and no info_code: want resolved")
 	}
-	if _, ok := ItemAlternative(nil, nil, nil); ok {
-		t.Error("no status and no info fields: want no alternative")
+	if _, ok := ItemAlternative(nil); ok {
+		t.Error("no status: want no alternative")
 	}
 	ok := &scanossapi.ItemStatus{Code: scanossapi.ItemStatusCodeOK}
-	if _, found := ItemAlternative(ok, nil, nil); found {
+	if _, found := ItemAlternative(ok); found {
 		t.Error("OK with no details: want no alternative")
 	}
 	if !ItemResolved(ok, nil) {
