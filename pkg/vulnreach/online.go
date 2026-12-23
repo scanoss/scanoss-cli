@@ -200,6 +200,9 @@ func askGroup(ctx context.Context, root, eco string, deps []appreach.Dependency,
 	if err != nil {
 		return nil, err
 	}
+	if callSites, err = wireCallSites(callSites); err != nil {
+		return nil, fmt.Errorf("encode the call sites: %w", err)
+	}
 	maxChains := opts.MaxChains
 	if maxChains > engine.MaxChainsHigh {
 		slog.Warn("--max-chains is above what the server keeps", "max", engine.MaxChainsHigh)

@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `vulnerabilities reach --offline=false` sends only what the API reads of the project's call
+  graph. The request no longer carries the source lines of the calls, and is 2.5 to 4 times
+  smaller on two large projects (178 MB to 41 MB, 64 MB to 25 MB). The verdicts do not change.
 - Update `github.com/scanoss/reach` to v0.84.2, collapsing high-fan-out
   interface and abstract dispatch in call graphs and fragment stitching to cut
   peak memory usage and build time on large packages.
