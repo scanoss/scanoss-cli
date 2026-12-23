@@ -24,6 +24,8 @@
 package vulnreach
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -516,6 +518,72 @@ func TestAnalyzeOnlineFailures(t *testing.T) {
 	api.srv.Close()
 	if _, err := AnalyzeOnline(context.Background(), root, closure, opts, OnlineOptions{Client: api.client(t)}); err == nil {
 		t.Error("network failure was not an error")
+	}
+}
+
+// A request over the plain limit goes as gzip and carries the same request; a server that does
+// not take gzip gets it again uncompressed, and any other status is final.
+func TestReachabilityGzip(t *testing.T) {
+	req := &engine.Request{SchemaVersion: engine.RequestSchemaVersion, IncludeCallChains: true}
+	plain, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name          string
+		maxPlainBytes int
+		gzipStatus    int // what the server answers a gzip request
+		encodings     []string
+		wantStatus    int // of the error, 0 for an answer
+	}{
+		{"at the limit", len(plain), http.StatusOK, []string{""}, 0},
+		{"over the limit", len(plain) - 1, http.StatusOK, []string{"gzip"}, 0},
+		{"reads gzip as JSON", len(plain) - 1, http.StatusBadRequest, []string{"gzip", ""}, 0},
+		{"refuses the encoding", len(plain) - 1, http.StatusUnsupportedMediaType, []string{"gzip", ""}, 0},
+		{"too large even as gzip", len(plain) - 1, http.StatusRequestEntityTooLarge, []string{"gzip"}, http.StatusRequestEntityTooLarge},
+		{"quota", len(plain) - 1, http.StatusTooManyRequests, []string{"gzip"}, http.StatusTooManyRequests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var encodings []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				encoding := r.Header.Get("Content-Encoding")
+				encodings = append(encodings, encoding)
+				var body io.Reader = r.Body
+				if encoding == "gzip" {
+					if tc.gzipStatus != http.StatusOK {
+						http.Error(w, "no", tc.gzipStatus)
+						return
+					}
+					zr, err := gzip.NewReader(r.Body)
+					if err != nil {
+						t.Errorf("gzip body: %v", err)
+						return
+					}
+					body = zr
+				}
+				if got, err := io.ReadAll(body); err != nil || !bytes.Equal(got, plain) {
+					t.Errorf("the server read %q, %v, want %q", got, err, plain)
+				}
+				_ = json.NewEncoder(w).Encode(engine.Response{SchemaVersion: engine.RequestSchemaVersion, InfoCode: engine.InfoReady})
+			}))
+			defer srv.Close()
+			c, err := NewClient(scanoss.Config{APIURL: srv.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.maxPlainBytes = tc.maxPlainBytes
+			resp, err := c.Reachability(context.Background(), req)
+			var status *StatusError
+			switch {
+			case tc.wantStatus == 0 && (err != nil || resp.InfoCode != engine.InfoReady):
+				t.Errorf("answer %+v, %v", resp, err)
+			case tc.wantStatus != 0 && (!errors.As(err, &status) || status.StatusCode != tc.wantStatus):
+				t.Errorf("error %v, want status %d", err, tc.wantStatus)
+			}
+			if !reflect.DeepEqual(encodings, tc.encodings) {
+				t.Errorf("encodings sent %q, want %q", encodings, tc.encodings)
+			}
+		})
 	}
 }
 
