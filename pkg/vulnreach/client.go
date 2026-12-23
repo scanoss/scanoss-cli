@@ -26,11 +26,13 @@ package vulnreach
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -47,6 +49,9 @@ const (
 	ReachabilityEndpoint = "/v3/vulnerabilities/reachability/application"
 	// maxResponseBytes bounds one answer: every advisory of every dependency, with chains.
 	maxResponseBytes = 512 << 20
+	// maxPlainRequestBytes is the largest request sent uncompressed. A larger one goes as gzip,
+	// to stay below the request size limit of a gateway in front of the API.
+	maxPlainRequestBytes = 8 << 20
 	// maxErrorBytes bounds the body read to describe a failed status.
 	maxErrorBytes = 64 << 10
 )
@@ -80,6 +85,8 @@ type Client struct {
 	http            *http.Client
 	// vulnerabilities is the SDK's vulnerability service, for the advisories the API lists.
 	vulnerabilities scanoss.VulnerabilityAPI
+	// maxPlainBytes is maxPlainRequestBytes; tests lower it.
+	maxPlainBytes int
 }
 
 // NewClient returns the client for the API cfg names, with its proxy, CA and TLS settings.
@@ -100,7 +107,7 @@ func NewClient(cfg scanoss.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{baseURL: base, apiKey: cfg.APIKey, http: hc, vulnerabilities: sdk.Vulnerabilities}, nil
+	return &Client{baseURL: base, apiKey: cfg.APIKey, http: hc, vulnerabilities: sdk.Vulnerabilities, maxPlainBytes: maxPlainRequestBytes}, nil
 }
 
 // KnownAdvisories asks the API's vulnerability service which advisories it lists for the pinned
@@ -154,17 +161,57 @@ func deref(s *string) string {
 }
 
 // Reachability posts req and returns the server's response. A status other than 200 is a
-// *StatusError; the outcome of a 200 is in the response's InfoCode.
+// *StatusError; the outcome of a 200 is in the response's InfoCode. A request over maxPlainBytes
+// is sent as gzip, and once more uncompressed to a server that does not take gzip.
 func (c *Client) Reachability(ctx context.Context, req *engine.Request) (*engine.Response, error) {
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("encode the reachability request: %w", err)
 	}
+	if len(payload) <= c.maxPlainBytes {
+		return c.postReachability(ctx, payload, "")
+	}
+	packed, err := gzipBytes(payload)
+	if err != nil {
+		return nil, fmt.Errorf("compress the reachability request: %w", err)
+	}
+	resp, err := c.postReachability(ctx, packed, "gzip")
+	// A server that does not take gzip answers 415, or 400 when it reads the body as JSON.
+	var status *StatusError
+	if errors.As(err, &status) && (status.StatusCode == http.StatusUnsupportedMediaType || status.StatusCode == http.StatusBadRequest) {
+		slog.Debug("the API does not take a gzip reachability request; sending it uncompressed", "status", status.StatusCode)
+		return c.postReachability(ctx, payload, "")
+	}
+	return resp, err
+}
+
+// gzipBytes compresses body at the fastest level: a call graph shrinks about ten times with it,
+// and little more with a slower one.
+func gzipBytes(body []byte) ([]byte, error) {
+	var out bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&out, gzip.BestSpeed)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := zw.Write(body); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// postReachability posts one encoded request and decodes the answer.
+func (c *Client) postReachability(ctx context.Context, payload []byte, encoding string) (*engine.Response, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+ReachabilityEndpoint, bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("create the reachability request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	if encoding != "" {
+		httpReq.Header.Set("Content-Encoding", encoding)
+	}
 	httpReq.Header.Set("User-Agent", scanoss.UserAgent(""))
 	if c.apiKey != "" {
 		httpReq.Header.Set("x-api-key", c.apiKey)
