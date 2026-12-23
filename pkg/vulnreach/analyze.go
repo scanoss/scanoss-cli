@@ -111,6 +111,9 @@ type Report struct {
 	ParkedCards []ParkedCard `json:"parked_cards,omitempty"`
 	// NPMCopyMismatches qualify the raw chains without changing verdicts or --fail-on.
 	NPMCopyMismatches []NPMCopyMismatch `json:"npm_copy_mismatches,omitempty"`
+	// CopiedCode says, for components the scan found only in snippets, whether the copied code has
+	// the flaw of an advisory or its fix. It is no verdict: Summary and --fail-on do not count it.
+	CopiedCode []CopiedCode `json:"copied_code,omitempty"`
 }
 
 // NPMCopyMismatch identifies an edge contradicted by the lockfile. Both indices

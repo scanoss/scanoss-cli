@@ -1198,8 +1198,8 @@ function-like macros one level deep). A card's target file is matched against th
 matched (`oss_file_path`). The copies are always analyzed on this machine, also with
 `--offline=false`: their source is the project's and is never sent. A package copied at two
 versions is analyzed at the version of its largest copy (the other is not analyzed,
-`version_conflict`); a copy seen only in snippets, or without a version, is not analyzed. A copy
-whose files are not in the tree is `unknown` (`dependency_without_graph`); a version the card's
+`version_conflict`); a copy seen only in snippets, or without a version, gets no verdict (see
+"Copied code" below). A copy whose files are not in the tree is `unknown` (`dependency_without_graph`); a version the card's
 classified versions do not hold is `unknown` (`affected_range_unknown`) unless a chain reaches the
 flaw; an advisory the scan results (`scan --format raw`) or, with `--offline=false`, the
 vulnerabilities API list for a copy, and no card covers, is `not_analyzed` (`no_card`). A card
@@ -1207,6 +1207,25 @@ filed under another owner of the same GitHub repository (same name, as after a r
 transfer: `pkg:github/lz4/lz4` for a copy matched as `pkg:github/cyan4973/lz4`) covers the copy
 when the scan results or the API list its advisory, or an alias, for the copy; its verdict is
 reported under the copy's purl.
+
+**Copied code.** A snippet match does not say which release the code came from, so the version the
+scan gives cannot tell whether an advisory applies. The code can: when the ruleset holds the forms of
+a fix (hashes of each function before and after its fix commits, for C, C++ and Go), the files with
+snippets of that GitHub repository are compared with them on this machine. The table lists the result
+under `copied code`, and JSON in `copied_code`, one entry for each component and advisory:
+
+| `state` | Meaning |
+|---------|---------|
+| `vulnerable` | The copied functions are the ones from before the fix |
+| `fixed` | Every copied function the fix changed has the fix |
+| `partly_fixed` | Some copied functions have the fix and some do not |
+| `undecided` | A function of the fix is there, but it is clearly neither version |
+
+`functions` lists where each one is (`file`, `start_line`, `end_line`, and `local_function` when the
+project renamed it). An advisory that is not listed was not decided: no forms for its fix, or none of
+its functions in those files. That does not mean the project is safe from it. The comparison does not
+say whether the code is reached; it is not counted in the summary or by `--fail-on`, and is not in the
+VEX document.
 
 ### `cryptography` — `algorithms` (default), `algorithms-range`, `versions-range`, `hints`, `hints-range`
 
