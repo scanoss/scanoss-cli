@@ -1316,6 +1316,7 @@ Initial release of the SCANOSS Go CLI and SDK (`scanoss`).
 - **C shared library** (`libscanoss`) with Node.js and Python bindings.
 
 [Unreleased]: https://github.com/scanoss/scanoss.go/compare/v0.18.0...HEAD
+[0.36.0]: https://github.com/scanoss/scanoss.go/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/scanoss/scanoss.go/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/scanoss/scanoss.go/compare/v0.33.0...v0.34.0
 [0.18.0]: https://github.com/scanoss/scanoss.go/compare/v0.17.0...v0.18.0
