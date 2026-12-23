@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Declared-dependency resolution reads manifests locally and sends no path, so it is
   unaffected. See [Obfuscating paths](CLIENT_HELP.md#obfuscating-paths---obfuscate).
 
+### Changed
+
+- Update `github.com/scanoss/reach` to v0.84.2, collapsing high-fan-out
+  interface and abstract dispatch in call graphs and fragment stitching to cut
+  peak memory usage and build time on large packages.
+
 ## [0.33.0] - 2026-12-22
 
 ### Added
