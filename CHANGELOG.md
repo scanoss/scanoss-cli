@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-23
+
+### Changed
+
+- `vulnerabilities reach --offline=false` sends only what the API reads of the project's call
+  graph. The request no longer carries the source lines of the calls, and is 2.5 to 4 times
+  smaller on two large projects (178 MB to 41 MB, 64 MB to 25 MB). The verdicts do not change. A request over 8 MiB is sent
+  with `Content-Encoding: gzip` (41 MB becomes 4.3 MB), so it passes the size limit of a gateway in
+  front of the API; an API that does not take gzip gets it uncompressed, as before.
+
+## [0.34.0] - 2026-12-23
+
 ### Added
 
 - `scan --obfuscate` keeps file paths, filenames and sizes out of the fingerprints
@@ -21,11 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `vulnerabilities reach --offline=false` sends only what the API reads of the project's call
-  graph. The request no longer carries the source lines of the calls, and is 2.5 to 4 times
-  smaller on two large projects (178 MB to 41 MB, 64 MB to 25 MB). The verdicts do not change. A request over 8 MiB is sent
-  with `Content-Encoding: gzip` (41 MB becomes 4.3 MB), so it passes the size limit of a gateway in
-  front of the API; an API that does not take gzip gets it uncompressed, as before.
 - Update `github.com/scanoss/reach` to v0.84.2, collapsing high-fan-out
   interface and abstract dispatch in call graphs and fragment stitching to cut
   peak memory usage and build time on large packages.
@@ -1300,6 +1307,8 @@ Initial release of the SCANOSS Go CLI and SDK (`scanoss`).
 - **C shared library** (`libscanoss`) with Node.js and Python bindings.
 
 [Unreleased]: https://github.com/scanoss/scanoss.go/compare/v0.18.0...HEAD
+[0.35.0]: https://github.com/scanoss/scanoss.go/compare/v0.34.0...v0.35.0
+[0.34.0]: https://github.com/scanoss/scanoss.go/compare/v0.33.0...v0.34.0
 [0.18.0]: https://github.com/scanoss/scanoss.go/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/scanoss/scanoss.go/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/scanoss/scanoss.go/compare/v0.15.0...v0.16.0
