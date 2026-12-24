@@ -137,19 +137,17 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 	}
 	defer func() { _ = project.Close() }()
 	functions, failed := map[string][]codeform.Function{}, map[string]bool{}
-	for _, cs := range byRepo {
-		for _, c := range cs {
-			for _, file := range c.files {
-				if _, read := functions[file]; !read {
-					fns, err := readFunctions(project, file)
-					if err != nil {
-						slog.Warn("copied code not compared", "file", file, "reason", err)
-					}
-					functions[file], failed[file] = fns, err != nil
-				}
-				c.unread = c.unread || failed[file]
+	// functionsOf reads a file the first time a fix is compared with it. ok is false for one that
+	// cannot be compared.
+	functionsOf := func(file string) (fns []codeform.Function, ok bool) {
+		if _, read := functions[file]; !read {
+			fns, err := readFunctions(project, file)
+			if err != nil {
+				slog.Warn("copied code not compared", "file", file, "reason", err)
 			}
+			functions[file], failed[file] = fns, err != nil
 		}
+		return functions[file], !failed[file]
 	}
 
 	var out []CopiedCode
@@ -167,7 +165,9 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 				var states []codeform.State
 				for _, form := range f.Forms {
 					for _, file := range c.files {
-						m := codeform.Judge(form, functions[file])
+						fns, ok := functionsOf(file)
+						c.unread = c.unread || !ok
+						m := codeform.Judge(form, fns)
 						if m.State == codeform.Absent {
 							continue
 						}
