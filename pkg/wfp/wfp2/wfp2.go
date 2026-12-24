@@ -33,7 +33,8 @@
 // and which the mined KB was generated with. The output MUST stay byte-identical to both,
 // so the algorithm here — the normalization tables, GRAM/WINDOW, the CRC32C winnowing and
 // the little-endian min-hash re-hash — is reproduced verbatim and must not be "improved".
-// The sole deliberate departure is a deterministic language tie-break; see DetectLanguage.
+// Language detection (which picks the comment stripper and so decides every downstream
+// minutia) is delegated to scanoss/lang-detect; see DetectLanguage.
 package wfp2
 
 import (

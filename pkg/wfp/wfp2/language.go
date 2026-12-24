@@ -23,70 +23,70 @@
 
 package wfp2
 
-import "strings"
+import (
+	"strings"
 
-// languageKeywords scores a source language by how many of its marker tokens appear.
-// The lists are byte-identical to the reference miner (scanoss-go utils.DetectLanguage)
-// and the engine port (src/wfp2.c kw_* tables): they decide the comment style, and the
-// comment style decides every downstream minutia.
-var languageKeywords = map[string][]string{
-	"python":     {"def", "import", "self", "print", "None", "True", "False", "elif", "except"},
-	"java":       {"public", "static", "void", "class", "implements", "extends", "null", "package"},
-	"go":         {"func", "package", "import", "defer", "chan", "go", "select", "map", "range"},
-	"c":          {"#include", "printf", "scanf", "malloc", "free", "NULL", "int", "char"},
-	"cpp":        {"#include", "cout", "cin", "std", "new", "delete", "namespace", "class"},
-	"javascript": {"function", "var", "let", "const", "console", "undefined", "require", "export"},
-	"ruby":       {"def", "end", "puts", "require", "class", "module", "elsif", "unless"},
-	"php":        {"<?php", "echo", "var", "function", "$", "require", "include"},
+	langdetect "github.com/scanoss/lang-detect"
+)
+
+// MinConfidence is the minimum posterior probability DetectLanguage requires to accept a
+// lang-detect classification. Below the threshold the function returns "", which leaves
+// RemoveCommentsFromSource a no-op — the historical behaviour on ambiguous input.
+const MinConfidence = 0.5
+
+// MinBytes is the length under which DetectLanguage skips classification outright: a
+// handful of tokens is not enough signal for a Naive Bayes classifier to be reliable,
+// and the overconfident call (any) would route the file to the wrong comment stripper.
+const MinBytes = 20
+
+// nbToCommentKey maps a lang-detect class name (one of the model's 35 classes) to the
+// comment-style key RemoveCommentsFromSource understands. C-family languages (Rust, C#,
+// Swift, Kotlin, Scala, Dart, Groovy, Objective-C, Zig) share // and /* */ with C and
+// are therefore routed to the "c" key; TypeScript is routed to "javascript" for the same
+// reason. Script-family languages whose only line comment is # are routed to "ruby".
+// Any class absent from this map returns "" (no stripping, as for unrecognised input).
+var nbToCommentKey = map[string]string{
+	"Python":      "python",
+	"Java":        "java",
+	"Go":          "go",
+	"C":           "c",
+	"C++":         "cpp",
+	"JavaScript":  "javascript",
+	"TypeScript":  "javascript",
+	"Ruby":        "ruby",
+	"PHP":         "php",
+	"Rust":        "c",
+	"C#":          "c",
+	"Swift":       "c",
+	"Kotlin":      "c",
+	"Scala":       "c",
+	"Dart":        "c",
+	"Groovy":      "c",
+	"Objective-C": "c",
+	"Zig":         "c",
+	"Perl":        "ruby",
+	"Shell":       "ruby",
+	"PowerShell":  "ruby",
+	"R":           "ruby",
 }
 
-// languageOrder is the fixed detection order, deciding tie-breaks deterministically:
-// the first (lowest-index) language holding the maximum score wins. It must match the
-// engine port's langs[] order (src/wfp2.c: python, java, go, c, cpp, javascript, ruby,
-// php) exactly.
-//
-// This is the one deliberate deviation from the reference scanoss-go DetectLanguage,
-// which ranges a Go map and so resolves ties at random (scanoss/go-minr#227): two runs,
-// or the client and the engine, could pick different languages for the same tie-file and
-// strip its comments differently, yielding different fingerprints. A CLI must be
-// reproducible, and the client must agree with the engine, so the client commits to the
-// engine's order. It changes nothing for files with a clear majority language — only
-// genuine ties, and only when the tied languages have different comment styles. The mined
-// KB stays noisy on such files until the miner adopts the same rule and is re-mined.
-var languageOrder = []string{"python", "java", "go", "c", "cpp", "javascript", "ruby", "php"}
-
-// DetectLanguage returns the best-scoring language's key, or "" when nothing matches
-// (which leaves the source uncommented-stripped — see RemoveCommentsFromSource). Scoring
-// counts every (token, keyword) hit where the token equals or is prefixed by the keyword,
-// exactly as the reference does.
+// DetectLanguage returns the comment-style key RemoveCommentsFromSource should strip for
+// content, or "" when no classification is confident enough or the recognised class has
+// no comment-style mapping. Classification is delegated to scanoss/lang-detect, a Naive
+// Bayes classifier over hashed token features whose embedded model covers 35 languages.
+// The prior keyword-count heuristic over-counted via prefix matches (`int` scored for
+// `interface`, `std` for `stdio`, `def` for `default`, `go` for `google`) and inflated
+// the C and Python scores for files written in other languages. The classifier is
+// deterministic: its result for a given content is stable across runs.
 func DetectLanguage(content string) string {
-	scores := make(map[string]int)
-	tokens := strings.Fields(content)
-
-	for _, lang := range languageOrder {
-		keywords := languageKeywords[lang]
-		for _, token := range tokens {
-			for _, keyword := range keywords {
-				if token == keyword || strings.HasPrefix(token, keyword) {
-					scores[lang]++
-				}
-			}
-		}
+	if len(content) < MinBytes {
+		return ""
 	}
-
-	bestLang := ""
-	maxScore := 0
-	// Strict ">" over the fixed order: the first language to reach the max keeps it, so a
-	// tie resolves to the lowest-index language — deterministically, and the same way the
-	// engine resolves it.
-	for _, lang := range languageOrder {
-		if scores[lang] > maxScore {
-			bestLang = lang
-			maxScore = scores[lang]
-		}
+	lang, prob := langdetect.Detect(content)
+	if prob < MinConfidence {
+		return ""
 	}
-
-	return bestLang
+	return nbToCommentKey[lang]
 }
 
 // commentPattern is a language's comment syntax: line-comment prefixes and the paired

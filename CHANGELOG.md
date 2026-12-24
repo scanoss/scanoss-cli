@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `scan --enable-wfp2` now classifies source language with the Naive Bayes model
+  of [scanoss/lang-detect](https://github.com/scanoss/lang-detect) instead of the
+  prior keyword-count heuristic. The classifier recognises 35 languages and does
+  not over-count prefix matches (where `int` scored for `interface`, `std` for
+  `stdio`, `def` for `default`), so files in those languages are routed to the
+  right comment stripper. The eight comment-style keys and the stripper itself
+  are unchanged.
+
 ## [0.35.0] - 2026-12-23
 
 ### Changed
