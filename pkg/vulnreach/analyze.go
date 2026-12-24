@@ -508,7 +508,8 @@ func projectCallSites(root, eco string, deps []Located, includeTests bool) (*gf.
 }
 
 // buildGraph builds the call graph of packages with the ecosystem's parser and type resolver.
-func buildGraph(eco, dir string, packages, typeOnly []callgraph.PackageDir, goRoots []callgraph.GoSourceRoot, includeTests bool) (*callgraph.CallGraph, error) {
+// keep are directories, relative to dir, read although the default exclusions leave them out.
+func buildGraph(eco, dir string, packages, typeOnly []callgraph.PackageDir, goRoots []callgraph.GoSourceRoot, includeTests bool, keep ...string) (*callgraph.CallGraph, error) {
 	parser := callgraph.NewParserForEcosystem(eco, callgraph.WithIncludeTests(includeTests))
 	if parser == nil {
 		return nil, fmt.Errorf("no call graph for %s", eco)
@@ -519,7 +520,7 @@ func buildGraph(eco, dir string, packages, typeOnly []callgraph.PackageDir, goRo
 		// The parser only drops test files by name; test folders need the skip patterns.
 		patterns = skip.WithDefaultTestPatterns(patterns)
 	}
-	builder.SetSkipMatcher(skip.NewMatcher(patterns, true))
+	builder.SetSkipMatcher(keepDirs(dir, keep, skip.NewMatcher(patterns, true)))
 	switch resolver := callgraph.NewTypeResolverForEcosystem(eco, javaruntime.Config{}); {
 	case eco == fragbuild.EcosystemGo:
 		roots := append([]callgraph.GoSourceRoot{}, goRoots...)

@@ -1210,7 +1210,7 @@ reported under the copy's purl.
 
 **Copied code.** A snippet match does not say which release the code came from, so the version the
 scan gives cannot tell whether an advisory applies. The code can: when the ruleset holds the forms of
-a fix (hashes of each function before and after its fix commits, for C, C++ and Go), the files with
+a fix (hashes of each function before and after its fix commits, for C, C++, Go, Python, Java, JavaScript, TypeScript, Rust, Ruby and C#), the files with
 snippets of that GitHub repository are compared with them on this machine. The table lists the result
 under `copied code`, and JSON in `copied_code`, one entry for each component and advisory:
 
@@ -1229,7 +1229,7 @@ is listed this way: the function has to keep its name and every copy of it has t
 `severity` and `summary` are the advisory's.
 
 An entry with a vulnerable function also says in `reachability` who calls it. The search walks back
-from the function through the whole project, in C, C++ and Go:
+from the function through the whole project, in the language of the file:
 
 | `verdict` | `reason` | Meaning |
 |-----------|----------|---------|

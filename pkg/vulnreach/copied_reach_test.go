@@ -36,6 +36,10 @@ func TestTraceCopied(t *testing.T) {
 			map[string]string{"deps/r.c": unsafeCopy, "src/main.c": call + "static int run(char *b) {\n\treturn read_header(0, b, 9);\n}\nint main(int argc, char **argv) {\n\treturn run(argv[1]);\n}\n"},
 			CopiedFunction{Function: "read_header", File: "deps/r.c", StartLine: 2, EndLine: 9}, engine.Reachable, "", "main run read_header",
 		},
+		"a copy in third_party": {
+			map[string]string{"third_party/z/r.c": unsafeCopy, "src/main.c": call + "int main(int argc, char **argv) {\n\treturn read_header(0, argv[1], 9);\n}\n"},
+			CopiedFunction{Function: "read_header", File: "third_party/z/r.c", StartLine: 2, EndLine: 9}, engine.Reachable, "", "main read_header",
+		},
 		"a renamed copy called from C++": {
 			map[string]string{"deps/r.c": strings.ReplaceAll(unsafeCopy, "read_header", "own_read"), "src/main.cpp": "extern \"C\" int own_read(void *r, const char *b, int n);\nint main(int argc, char **argv) {\n\treturn own_read(0, argv[1], 9);\n}\n"},
 			CopiedFunction{Function: "read_header", Local: "own_read", File: "deps/r.c", StartLine: 2, EndLine: 9}, engine.Reachable, "", "main own_read",
@@ -62,7 +66,35 @@ func TestTraceCopied(t *testing.T) {
 		},
 		"a function the graph does not have": {
 			map[string]string{"deps/r.c": unsafeCopy},
-			CopiedFunction{Function: "gone", File: "deps/r.c", StartLine: 2, EndLine: 9}, engine.Unknown, ReasonFunctionNotInGraph, "",
+			CopiedFunction{Function: "gone", File: "deps/r.c", StartLine: 90, EndLine: 99}, engine.Unknown, ReasonFunctionNotInGraph, "",
+		},
+		"Python": {
+			map[string]string{"vendor/loader.py": "def load(name, root):\n    path = os.path.join(root, name)\n    return open(path).read()\n", "app.py": "from flask import Flask, request\nfrom vendor.loader import load\n\napp = Flask(__name__)\n\n@app.route('/file')\ndef show():\n    return load(request.args['name'], '/srv')\n"},
+			CopiedFunction{Function: "load", File: "vendor/loader.py", StartLine: 1, EndLine: 3}, engine.Reachable, "", "show load",
+		},
+		"JavaScript": {
+			map[string]string{"package.json": `{"name":"shop","main":"server.js"}`, "lib/merge.js": "exports.merge = function (target, source) {\n  for (const key in source) target[key] = source[key]\n  return target\n}\n", "server.js": "const express = require('express')\nconst { merge } = require('./lib/merge')\nconst app = express()\nfunction save(req, res) {\n  res.json(merge({}, req.body))\n}\napp.post('/save', save)\n"},
+			CopiedFunction{Function: "merge", File: "lib/merge.js", StartLine: 1, EndLine: 4}, engine.Reachable, "", "save merge",
+		},
+		"TypeScript method": {
+			map[string]string{"package.json": `{"name":"shop"}`, "src/box.ts": "export class Box {\n  seal(target: any, source: any): any {\n    return Object.assign(target, source)\n  }\n}\n", "src/main.ts": "import { Box } from './box'\nimport express from 'express'\nconst app = express()\napp.post('/x', (req, res) => {\n  const box = new Box()\n  res.json(box.seal({}, req.body))\n})\n"},
+			CopiedFunction{Function: "seal", File: "src/box.ts", StartLine: 2, EndLine: 4}, engine.Reachable, "", "<anonymous>@4:16 seal",
+		},
+		"Java constructor": {
+			map[string]string{"src/main/java/a/Reader.java": "package a;\npublic class Reader {\n  final String path;\n  public Reader(String root, String name) {\n    this.path = root + name;\n  }\n}\n", "src/main/java/a/Main.java": "package a;\npublic class Main {\n  public static void main(String[] args) {\n    new Reader(\"/srv/\", args[0]);\n  }\n}\n"},
+			CopiedFunction{Function: "Reader", File: "src/main/java/a/Reader.java", StartLine: 4, EndLine: 6}, engine.Reachable, "", "main <init>",
+		},
+		"Rust": {
+			map[string]string{"Cargo.toml": "[package]\nname = \"app\"\nversion = \"0.1.0\"\n", "src/buf.rs": "pub fn get(data: &[u8], i: usize) -> u8 {\n    unsafe { *data.as_ptr().add(i) }\n}\n", "src/main.rs": "mod buf;\n\nfn main() {\n    let v = vec![1u8];\n    println!(\"{}\", buf::get(&v, 9));\n}\n"},
+			CopiedFunction{Function: "get", File: "src/buf.rs", StartLine: 1, EndLine: 3}, engine.Reachable, "", "main get",
+		},
+		"C#": {
+			map[string]string{"App.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n", "Loader.cs": "namespace App;\npublic class Loader {\n  public string Load(string name) {\n    return System.IO.File.ReadAllText(name);\n  }\n}\n", "Program.cs": "namespace App;\npublic class Program {\n  public static void Main(string[] args) {\n    var l = new Loader();\n    l.Load(args[0]);\n  }\n}\n"},
+			CopiedFunction{Function: "Load", File: "Loader.cs", StartLine: 3, EndLine: 5}, engine.Reachable, "", "Main Load",
+		},
+		"Ruby has no entry points yet": {
+			map[string]string{"lib/box.rb": "def pack(name)\n  File.read(name)\nend\n\ndef run(name)\n  pack(name)\nend\n"},
+			CopiedFunction{Function: "pack", File: "lib/box.rb", StartLine: 1, EndLine: 3}, engine.Unknown, engine.ReasonOnlyFromUncalledCode, "run pack",
 		},
 		"Go": {
 			map[string]string{"go.mod": "module example.com/app\n\ngo 1.23\n", "reader/r.go": goCopy, "main.go": "package main\n\nimport \"example.com/app/reader\"\n\nfunc main() { run([]byte{1}) }\n\nfunc run(b []byte) { reader.ReadHeader(b) }\n"},

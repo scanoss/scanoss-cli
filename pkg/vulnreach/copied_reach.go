@@ -36,6 +36,7 @@ import (
 	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/fragbuild"
 	gf "github.com/scanoss/reach/graphfrag"
+	"github.com/scanoss/reach/skip"
 	engine "github.com/scanoss/reach/vulnreach"
 )
 
@@ -102,10 +103,7 @@ func TraceCopied(root string, copied []CopiedCode, maxChains int, includeTests b
 			if fn.State != CopiedVulnerable {
 				continue
 			}
-			eco := EcosystemNative
-			if filepath.Ext(fn.File) == ".go" {
-				eco = fragbuild.EcosystemGo
-			}
+			eco := copiedEcosystem(fn.File)
 			if _, built := graphs[eco]; !built {
 				g, err := newCopiedGraph(root, eco, copies, includeTests)
 				if err != nil {
@@ -122,6 +120,27 @@ func TraceCopied(root string, copied []CopiedCode, maxChains int, includeTests b
 		traced = append(traced, engine.AdvisoryVerdict{CallChains: c.Reachability.CallChains})
 	}
 	engine.AttachExcerpts(traced, func(string) string { return root })
+}
+
+// copiedEcosystem is the call graph a copied file belongs to. codeform.Supported said it reads it.
+func copiedEcosystem(file string) string {
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".go":
+		return fragbuild.EcosystemGo
+	case ".py":
+		return fragbuild.EcosystemPython
+	case ".java":
+		return fragbuild.EcosystemJava
+	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
+		return fragbuild.EcosystemNode
+	case ".rs":
+		return fragbuild.EcosystemRust
+	case ".rb":
+		return fragbuild.EcosystemRuby
+	case ".cs":
+		return fragbuild.EcosystemCSharp
+	}
+	return EcosystemNative
 }
 
 // copiedReasons are the reasons of an undecided function, the ones with the most to show first.
@@ -191,6 +210,11 @@ func newCopiedGraph(root, eco string, copies []string, includeTests bool) (*copi
 		if files, cut = fitNative(root, files, copies, maxNativeSource); cut {
 			slog.Warn("the project has too much C and C++ code for one call graph; some directories of other projects are left out")
 		}
+		relative := make([]string, len(files))
+		for i, file := range files {
+			relative[i] = relativeTo(root, file)
+		}
+		keep := components(relative)
 		c, cpp := splitNative(files)
 		var parts []*callgraph.CallGraph
 		for _, part := range []struct {
@@ -201,7 +225,7 @@ func newCopiedGraph(root, eco string, copies []string, includeTests bool) (*copi
 				continue
 			}
 			pkg := callgraph.PackageDir{Dir: root, ImportPath: nativeModule(root), IncludeFiles: part.files}
-			g, err := buildGraph(part.eco, root, []callgraph.PackageDir{pkg}, nil, nil, includeTests)
+			g, err := buildGraph(part.eco, root, []callgraph.PackageDir{pkg}, nil, nil, includeTests, keep...)
 			if err != nil {
 				return nil, err
 			}
@@ -209,7 +233,7 @@ func newCopiedGraph(root, eco string, copies []string, includeTests bool) (*copi
 		}
 		graph = callgraph.LinkNative(nativeMacros(root), parts...)
 	} else {
-		g, err := buildGraph(eco, root, []callgraph.PackageDir{{Dir: root, ImportPath: rootModule(root, eco)}}, nil, nil, includeTests)
+		g, err := buildGraph(eco, root, []callgraph.PackageDir{{Dir: root, ImportPath: rootModule(root, eco)}}, nil, nil, includeTests, components(copies)...)
 		if err != nil {
 			return nil, err
 		}
@@ -289,6 +313,43 @@ func vendoredComponent(file string) string {
 	return ""
 }
 
+// components are the directories of other projects that hold files, given relative to the root.
+func components(files []string) []string {
+	var out []string
+	for _, file := range files {
+		if c := vendoredComponent(file); c != "" && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// keptDirs is a skip matcher that reads some directories the defaults leave out: a copy is often
+// in vendor/ or third_party/, which hold dependencies that have a graph of their own.
+type keptDirs struct {
+	skip.SkipMatcher
+	root string
+	dirs []string // relative to root
+}
+
+func keepDirs(root string, dirs []string, matcher skip.SkipMatcher) skip.SkipMatcher {
+	if len(dirs) == 0 {
+		return matcher
+	}
+	return keptDirs{matcher, root, dirs}
+}
+
+// ShouldSkip takes a path relative to the root, as skip.ShouldSkipUnder gives it.
+func (k keptDirs) ShouldSkip(path string, isDir bool) bool {
+	path = filepath.ToSlash(path)
+	for _, dir := range k.dirs {
+		if strings.HasPrefix(path+"/", dir+"/") || isDir && strings.HasPrefix(dir+"/", path+"/") {
+			return false
+		}
+	}
+	return skip.ShouldSkipUnder(k.SkipMatcher, k.root, filepath.Join(k.root, path), isDir)
+}
+
 // trace is the answer for one function. A nil graph is one that could not be built.
 func (g *copiedGraph) trace(fn CopiedFunction) CopiedReach {
 	if g == nil {
@@ -327,15 +388,24 @@ func (g *copiedGraph) trace(fn CopiedFunction) CopiedReach {
 	return out
 }
 
-// find is the function of the graph that fn is.
+// find is the function of the graph that fn is: the one of its name there, else the one with its
+// lines, because the graph names a constructor or an assigned function its own way.
 func (g *copiedGraph) find(fn CopiedFunction) *callgraph.FunctionDecl {
 	name := cmp.Or(fn.Local, fn.Function)
+	var same *callgraph.FunctionDecl
+	nearest := 3 // lines the two may differ in: a decorator or an annotation
 	for _, decl := range g.byFile[fn.File] {
-		if callgraph.BaseFunctionName(decl.ID.Name) == name && decl.StartLine <= fn.EndLine && decl.EndLine >= fn.StartLine {
+		if decl.StartLine > fn.EndLine || decl.EndLine < fn.StartLine {
+			continue
+		}
+		if callgraph.BaseFunctionName(decl.ID.Name) == name {
 			return decl
 		}
+		if off := max(decl.StartLine-fn.StartLine, fn.StartLine-decl.StartLine) + max(decl.EndLine-fn.EndLine, fn.EndLine-decl.EndLine); off < nearest {
+			same, nearest = decl, off
+		}
 	}
-	return nil
+	return same
 }
 
 func (g *copiedGraph) chain(chain callgraph.CallChain, target *callgraph.FunctionDecl) engine.Chain {

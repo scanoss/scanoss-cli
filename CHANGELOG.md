@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the `call_chains` when a route leads to it from an entry point of the project, else `unknown`
   with the reason. It is never `unreachable`. An entry point in a directory of other projects' code,
   such as a library's example program, is not one of the project. The table shows the first route.
+- Copied code is compared with the fixes in Python, Java, JavaScript, TypeScript, Rust, Ruby and C#
+  too, not only in C, C++ and Go. Minified JavaScript is not compared. It needs a ruleset that holds
+  the forms of those fixes.
+
+### Fixed
+
+- Code copied into `vendor`, `third_party` and other directories the call graph leaves out by default
+  is in the graph that looks for its callers.
+- A function of a few tokens, such as a getter, no longer says that code comes from another project.
+- Forms this release cannot read give one warning, not one for each file.
 
 ## [0.38.0] - 2026-12-24
 
