@@ -97,9 +97,9 @@ func TestNormalizex(t *testing.T) {
 func TestDetectLanguageDeterministic(t *testing.T) {
 	// Clear-majority inputs must pick the obvious language.
 	clear := map[string]string{
-		"import sys\ndef foo():\n    return None\nif __name__ == \"__main__\":\n    foo()\n":              "python",
-		"package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"hi\") }\n":                              "go",
-		"package com.acme;\nimport java.util.List;\npublic class A { public void m() { return; } }\n":     "java",
+		"import sys\ndef foo():\n    return None\nif __name__ == \"__main__\":\n    foo()\n":                "python",
+		"package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"hi\") }\n":                               "go",
+		"package com.acme;\nimport java.util.List;\npublic class A { public void m() { return; } }\n":       "java",
 		"#include <stdio.h>\nint main(int argc, char **argv) {\n    printf(\"hi\\n\");\n    return 0;\n}\n": "c",
 	}
 	for src, want := range clear {
