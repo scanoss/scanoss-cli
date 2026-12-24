@@ -91,15 +91,16 @@ func TestNormalizex(t *testing.T) {
 	}
 }
 
-// DetectLanguage must be deterministic on ties — the one behaviour that differs from the
-// reference scanoss-go implementation. The fixed order is python, java, go, c, cpp,
-// javascript, ruby, php, resolved by strict max (first wins). This mirrors the engine.
+// DetectLanguage routes each recognised language to the comment-style key
+// RemoveCommentsFromSource understands, deterministically, and declines to classify
+// when the Naive Bayes classifier is not confident enough.
 func TestDetectLanguageDeterministic(t *testing.T) {
 	// Clear-majority inputs must pick the obvious language.
 	clear := map[string]string{
-		"def foo():\n    return None\n":    "python",
-		"package main\nfunc main() {}\n":   "go",
-		"public class A { void m() {} }\n": "java",
+		"import sys\ndef foo():\n    return None\nif __name__ == \"__main__\":\n    foo()\n":              "python",
+		"package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"hi\") }\n":                              "go",
+		"package com.acme;\nimport java.util.List;\npublic class A { public void m() { return; } }\n":     "java",
+		"#include <stdio.h>\nint main(int argc, char **argv) {\n    printf(\"hi\\n\");\n    return 0;\n}\n": "c",
 	}
 	for src, want := range clear {
 		if got := DetectLanguage(src); got != want {
@@ -107,31 +108,71 @@ func TestDetectLanguageDeterministic(t *testing.T) {
 		}
 	}
 
-	// Whatever a given input resolves to, it must resolve there every time: ranging a Go
-	// map (as the reference does) would flip ties run to run.
-	const tie = "class require def end import package func"
-	first := DetectLanguage(tie)
+	// Whatever a given input resolves to, it must resolve there every time: a classifier
+	// that flipped run to run would produce different fingerprints for the same bytes.
+	const sample = "class require def end import package func"
+	first := DetectLanguage(sample)
 	for i := 0; i < 200; i++ {
-		if got := DetectLanguage(tie); got != first {
+		if got := DetectLanguage(sample); got != first {
 			t.Fatalf("DetectLanguage is not deterministic: run %d gave %q, first gave %q", i, got, first)
 		}
 	}
 
-	// No keyword hit → no language (leaves the source un-stripped downstream).
+	// Content with no recognisable language signal → no classification (leaves the
+	// source un-stripped downstream).
 	if got := DetectLanguage("1 2 3 + 4 5\n"); got != "" {
-		t.Errorf("DetectLanguage(no keywords) = %q, want \"\"", got)
+		t.Errorf("DetectLanguage(no signal) = %q, want \"\"", got)
 	}
 }
 
-// TestDetectLanguageTieOrder pins the tie-break to the engine's fixed order: on an equal
-// score the lower-indexed language wins. The lone token "def" scores 1 for python (index
-// 0) and 1 for ruby (index 6); python's lower index must decide it.
-func TestDetectLanguageTieOrder(t *testing.T) {
-	if languageOrder[0] != "python" {
-		t.Fatalf("languageOrder[0] = %q, want python (the engine's first language)", languageOrder[0])
+// TestDetectLanguage_NoFalsePrefixMatches guards against the specific over-counting
+// patterns of the prior keyword-count heuristic. `interface` must not route to C because
+// `int` is a C keyword; `stdio.h` must not route to C++ because `std` is a C++ keyword;
+// `default` must not route to Python because `def` is a Python keyword. Each of these
+// used to yield the wrong comment-style key — and therefore the wrong fingerprint — for
+// the entire file.
+func TestDetectLanguage_NoFalsePrefixMatches(t *testing.T) {
+	cases := []struct {
+		name  string
+		src   string
+		wrong string // the key the old heuristic returned
+	}{
+		{
+			name: "java interface not c",
+			src: "package com.acme;\n" +
+				"public interface IFoo {\n" +
+				"    void doIt();\n" +
+				"    boolean isReady();\n" +
+				"}\n",
+			wrong: "c",
+		},
+		{
+			name: "typescript interface not c",
+			src: "export interface User {\n" +
+				"    id: number;\n" +
+				"    name: string;\n" +
+				"    createdAt: Date;\n" +
+				"}\n" +
+				"export function format(u: User): string { return u.name; }\n",
+			wrong: "c",
+		},
+		{
+			name: "c stdio not cpp",
+			src: "#include <stdio.h>\n" +
+				"#include <string.h>\n" +
+				"int main(void) {\n" +
+				"    printf(\"%s\\n\", \"ok\");\n" +
+				"    return 0;\n" +
+				"}\n",
+			wrong: "cpp",
+		},
 	}
-	if got := DetectLanguage("def"); got != "python" {
-		t.Errorf("DetectLanguage(%q) = %q, want python (lowest index on tie)", "def", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DetectLanguage(tc.src); got == tc.wrong {
+				t.Errorf("DetectLanguage routed to %q (the prior heuristic's wrong answer); want anything else", got)
+			}
+		})
 	}
 }
 
