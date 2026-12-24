@@ -79,7 +79,7 @@ repository, the later match that names the copy is taken; a file that looks vend
 match attributes is reported as "vendored component not attributed". Each copy is a component of its own, the project is its tree without
 the copies, and calls link by symbol name. They are always analyzed on this machine, also with
 --offline=false. A copy seen only in
-snippets gets no verdict; when the cards hold the forms of a fix (C, C++ and Go), the report says
+snippets gets no verdict; when the cards hold the forms of a fix, the report says
 whether the copied functions have the vulnerable code or the fix. A Python project without a lockfile takes the rest of its closure from
 its virtual environment: what the declared distributions require there, at the installed
 versions. An npm project without a lockfile is read from node_modules/.package-lock.json. Only resolved members and exactly pinned versions are analyzed; a declared range
@@ -248,6 +248,7 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	}
 	if err == nil {
 		report.CopiedCode, err = vulnreach.JudgeCopied(root, scan.Flagged, origin)
+		vulnreach.TraceCopied(root, report.CopiedCode, maxChains, includeTests)
 	}
 	analyze = time.Since(started)
 	if err != nil {

@@ -82,6 +82,9 @@ type CopiedCode struct {
 	FixCommits []string    `json:"fix_commits"`
 	// Functions is empty when State is CopiedNotFound.
 	Functions []CopiedFunction `json:"functions"`
+	// Reachability says whether the project runs the functions that have the flaw; nil when none
+	// has it. See TraceCopied.
+	Reachability *CopiedReach `json:"reachability,omitempty"`
 }
 
 // CopiedFunction is a function of the fix found in a file of the project.
@@ -236,11 +239,15 @@ func (c *copiedFrom) judge(f codeform.File) (CopiedCode, bool) {
 	return found, state != codeform.Absent || !c.unread
 }
 
+// minCarried is the size, in runs of tokens, from which a function can say that the code comes from
+// another project: a shorter one, such as a conversion or a getter, is written the same in many.
+const minCarried = 30
+
 // judgeCarried compares the component with a fix of another project. Only the flaw is an answer,
 // and only in functions that kept their name: across projects, code that is merely alike is common.
 func (c *copiedFrom) judgeCarried(f codeform.File) (CopiedCode, bool) {
 	found, state := c.compare(f, func(form codeform.Form) []fileFunction {
-		if vendored(form.File) {
+		if vendored(form.File) || form.Common.Count+form.Gone.Count < minCarried {
 			return nil
 		}
 		return c.named[form.Function]
@@ -317,7 +324,7 @@ func repositoriesOf(commits []string) []string {
 // vendoredDirs are the usual names of the directory a project keeps other projects' code in.
 var vendoredDirs = map[string]bool{
 	"3rdparty": true, "3rd_party": true, "3rd-party": true, "third_party": true, "third-party": true, "thirdparty": true,
-	"vendor": true, "vendored": true, "deps": true, "external": true, "externals": true, "extern": true,
+	"vendor": true, "vendored": true, "_vendor": true, "_vendored": true, "deps": true, "external": true, "externals": true, "extern": true,
 	"extlib": true, "extlibs": true, "contrib": true, "bundled": true, "submodules": true,
 }
 
@@ -385,9 +392,17 @@ func readFunctions(project *os.Root, file string) ([]codeform.Function, error) {
 	return codeform.Functions(file, src)
 }
 
-// eachForms calls fn with every stored forms file of the ruleset in dir that has forms. One that
-// does not read is skipped with a warning: a newer ruleset may use a format this release cannot.
+// eachForms calls fn with every stored forms file of the ruleset in dir that has forms. The ones
+// that do not read are skipped with one warning: a newer ruleset may use a format or a language
+// this release cannot.
 func eachForms(dir string, fn func(path string, f codeform.File) error) error {
+	unread := 0
+	var first error
+	defer func() {
+		if unread > 0 {
+			slog.Warn("forms of fixes not read; a newer release may read them", "files", unread, "first", first)
+		}
+	}()
 	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -401,7 +416,9 @@ func eachForms(dir string, fn func(path string, f codeform.File) error) error {
 		}
 		f, err := codeform.ReadFile(data)
 		if err != nil {
-			slog.Warn("forms of a fix not read", "file", filepath.Base(p), "reason", err)
+			if unread++; first == nil {
+				first = fmt.Errorf("%s: %w", filepath.Base(p), err)
+			}
 			return nil
 		}
 		if len(f.Forms) > 0 {

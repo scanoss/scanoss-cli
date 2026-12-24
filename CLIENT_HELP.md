@@ -1210,7 +1210,7 @@ reported under the copy's purl.
 
 **Copied code.** A snippet match does not say which release the code came from, so the version the
 scan gives cannot tell whether an advisory applies. The code can: when the ruleset holds the forms of
-a fix (hashes of each function before and after its fix commits, for C, C++ and Go), the files with
+a fix (hashes of each function before and after its fix commits, for C, C++, Go, Python, Java, JavaScript, TypeScript, Rust, Ruby and C#), the files with
 snippets of that GitHub repository are compared with them on this machine. The table lists the result
 under `copied code`, and JSON in `copied_code`, one entry for each component and advisory:
 
@@ -1228,13 +1228,30 @@ project the advisory is about in `origin_purl`; `purl` stays the component the s
 is listed this way: the function has to keep its name and every copy of it has to have the flaw.
 `severity` and `summary` are the advisory's.
 
+An entry with a vulnerable function also says in `reachability` who calls it. The search walks back
+from the function through the whole project, in the language of the file:
+
+| `verdict` | `reason` | Meaning |
+|-----------|----------|---------|
+| `reachable` | | A chain of calls leads to it from an entry point of the project: `main`, or a handler a framework calls |
+| `unknown` | `called_through_pointer` | A table holds the address of a function that leads to it, and who calls it through the pointer is not known |
+| `unknown` | `only_from_vendored_entry` | Only entry points in a directory of other projects' code (`deps`, `third_party`, ...) lead to it, such as the example programs of a library |
+| `unknown` | `project_too_large` | No entry point was found, and the project has more than 96 MB of C and C++ source: some directories of other projects were left out |
+| `unknown` | `only_from_uncalled_code` | Only code nothing calls leads to it, as in a library or in the copy itself |
+| `unknown` | `unresolved_dispatch` | A call on the way could not be resolved |
+| `unknown` | `no_known_callers` | No call to it was found |
+| `unknown` | `function_not_in_graph` | The call graph does not have it, for example because it is test code |
+| `not_analyzed` | `graph_failed` | The call graph of the project could not be built |
+
+`call_chains` holds the routes, with the source around each call. It is never `unreachable`: do not
+read an undecided answer as safe.
+
 `functions` lists where each one is (`file`, `start_line`, `end_line`, and `local_function` when the
 project renamed it). An advisory that is not listed was not compared: there are no forms for its fix, or a
 file could not be read or is in another language and the others do not have its functions. Neither
 that nor `not_found` means the project is safe from it: less than half of a function, or a part of the
-fix that is not in a function, is not found. The table counts the `not_found` ones for each component. The comparison does not
-say whether the code is reached; it is not counted in the summary or by `--fail-on`, and is not in the
-VEX document.
+fix that is not in a function, is not found. The table counts the `not_found` ones for each component.
+None of this is counted in the summary or by `--fail-on`, and it is not in the VEX document.
 
 ### `cryptography` — `algorithms` (default), `algorithms-range`, `versions-range`, `hints`, `hints-range`
 
