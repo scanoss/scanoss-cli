@@ -162,7 +162,7 @@ func TestJudgeCopiedCarried(t *testing.T) {
 	// The advisory of a project that carries reader itself, and one more of the same flaw.
 	for _, f := range []codeform.File{
 		{ID: "OSV-2099-1", Purl: "pkg:github/acme/bundle", FixCommits: []string{"acme/bundle@" + strings.Repeat("b", 40)}, Forms: forms},
-		{ID: "CVE-2099-0001", Purl: "pkg:github/acme/zmirror", FixCommits: []string{"acme/zmirror@" + strings.Repeat("c", 40)}, Forms: []codeform.Form{withFile(forms[0], "reader.c")}},
+		{ID: "CVE-2099-0001", Purl: "pkg:github/acme/amirror", FixCommits: []string{"acme/upstream@" + strings.Repeat("c", 40)}, Forms: []codeform.Form{withFile(forms[0], "reader.c")}},
 	} {
 		f.Format = codeform.Format
 		data, err := json.Marshal(f)

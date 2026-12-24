@@ -135,7 +135,7 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 				return err
 			}
 		}
-		repos := repositoriesOf(f)
+		repos := repositoriesOf(f.FixCommits)
 		var ownHere, carriedHere []CopiedCode
 		for _, c := range components {
 			if slices.Contains(repos, c.repo) {
@@ -161,6 +161,8 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 	if err != nil {
 		return nil, err
 	}
+	// The project that made the fix is named before one that only took it, such as a mirror.
+	slices.SortStableFunc(carried, func(a, b CopiedCode) int { return cmp.Compare(b.fixedAtOrigin(), a.fixedAtOrigin()) })
 	out := own
 	for _, c := range carried {
 		// One flaw is one answer: the one of the component it is about, then the first origin.
@@ -292,10 +294,18 @@ func (c CopiedCode) answers(o CopiedCode) bool {
 	})
 }
 
-// repositoriesOf are the repositories of the fix commits, "owner/repo" in lower case.
-func repositoriesOf(f codeform.File) []string {
+// fixedAtOrigin is 1 when a commit of the fix is in the repository of OriginPurl, else 0.
+func (c CopiedCode) fixedAtOrigin() int {
+	if slices.Contains(repositoriesOf(c.FixCommits), repositoryOf(c.OriginPurl)) {
+		return 1
+	}
+	return 0
+}
+
+// repositoriesOf are the repositories of fix commits, "owner/repo" in lower case.
+func repositoriesOf(commits []string) []string {
 	var repos []string
-	for _, ref := range f.FixCommits {
+	for _, ref := range commits {
 		repo, _, _ := strings.Cut(strings.ToLower(ref), "@")
 		if !slices.Contains(repos, repo) {
 			repos = append(repos, repo)

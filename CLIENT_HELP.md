@@ -1222,6 +1222,12 @@ under `copied code`, and JSON in `copied_code`, one entry for each component and
 | `undecided` | A function of the fix is there, but it is clearly neither version |
 | `not_found` | Every copied file was compared, and none has a function the fix changed |
 
+The files are also compared with the fixes of every other project, because a component may carry a copy
+of one: zlib inside a database, cJSON inside an SDK. What has the flaw is listed as `vulnerable`, with the
+project the advisory is about in `origin_purl`; `purl` stays the component the scan gives. No other state
+is listed this way: the function has to keep its name and every copy of it has to have the flaw.
+`severity` and `summary` are the advisory's.
+
 `functions` lists where each one is (`file`, `start_line`, `end_line`, and `local_function` when the
 project renamed it). An advisory that is not listed was not compared: there are no forms for its fix, or a
 file could not be read or is in another language and the others do not have its functions. Neither
