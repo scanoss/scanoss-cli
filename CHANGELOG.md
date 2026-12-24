@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `copied_code` of `vulnerabilities reach --scan-results` also finds the vulnerable code of a
+  project that another one carries: the copied files are compared with the fixes of every project,
+  not only of the component the scan attributes them to. Such an answer has `origin_purl`, the
+  project the advisory is about, and `state` is always `vulnerable`.
+- Each `copied_code` entry has the `severity` and the `summary` of its advisory.
+
+## [0.37.0] - 2026-12-24
+
+### Added
+
 - `copied_code` of `vulnerabilities reach --scan-results` has a new `state`, `not_found`: every file
   copied from the component was compared, and none has a function the fix changed. The table counts
   them for each component. It is not given when a matched file could not be read or is in another
@@ -1323,6 +1333,7 @@ Initial release of the SCANOSS Go CLI and SDK (`scanoss`).
 - **C shared library** (`libscanoss`) with Node.js and Python bindings.
 
 [Unreleased]: https://github.com/scanoss/scanoss.go/compare/v0.18.0...HEAD
+[0.37.0]: https://github.com/scanoss/scanoss.go/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/scanoss/scanoss.go/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/scanoss/scanoss.go/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/scanoss/scanoss.go/compare/v0.33.0...v0.34.0
