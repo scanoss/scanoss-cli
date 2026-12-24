@@ -82,6 +82,9 @@ type CopiedCode struct {
 	FixCommits []string    `json:"fix_commits"`
 	// Functions is empty when State is CopiedNotFound.
 	Functions []CopiedFunction `json:"functions"`
+	// Reachability says whether the project runs the functions that have the flaw; nil when none
+	// has it. See TraceCopied.
+	Reachability *CopiedReach `json:"reachability,omitempty"`
 }
 
 // CopiedFunction is a function of the fix found in a file of the project.

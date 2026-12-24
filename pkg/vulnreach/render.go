@@ -215,6 +215,16 @@ func writeCopied(b *strings.Builder, copied []CopiedCode) {
 			words += " of " + strings.TrimPrefix(c.OriginPurl, "pkg:")
 		}
 		fmt.Fprintf(b, "  %s  %s: %s (%s)\n", strings.TrimPrefix(c.Purl, "pkg:"), c.Advisory, words, strings.Join(where, ", "))
+		if r := c.Reachability; r != nil {
+			line := string(r.Verdict)
+			if r.Reason != "" {
+				line += ": " + cmp.Or(reasonWords[r.Reason], r.Reason)
+			}
+			if len(r.CallChains) > 0 {
+				line += ": " + shortestChain(engine.AdvisoryVerdict{CallChains: r.CallChains[:1]})
+			}
+			fmt.Fprintf(b, "    %s\n", line)
+		}
 	}
 	for _, purl := range order {
 		fmt.Fprintf(b, "  %s  %d more: the functions the fix changed were not found in the copied files\n", strings.TrimPrefix(purl, "pkg:"), notFound[purl])
@@ -275,6 +285,12 @@ var reasonWords = map[string]string{
 	"dependency_entry_point_only":        "only the dependency's own entry points reach it",
 	"no_containing_function":             "the vulnerable code is outside any function",
 	"only_from_uncalled_code":            "only code nothing calls reaches it",
+	ReasonThroughPointer:                 "a table holds its address; who calls it through the pointer is not known",
+	ReasonNoKnownCallers:                 "no call to the copied function was found",
+	ReasonFunctionNotInGraph:             "the project's call graph does not have the copied function",
+	ReasonOnlyVendoredEntry:              "only programs of other projects' code, such as a library's examples, reach it",
+	ReasonProjectTooLarge:                "the project has too much C and C++ code to read all of it, and no entry point was found in the part read",
+	ReasonGraphFailed:                    "the project's call graph could not be built",
 	engine.ReasonConditionsNotMet:        "but the advisory's condition is not met in your code",
 	engine.ReasonConditionsNotMetPartial: "but the advisory's condition is not met (the card may be incomplete)",
 	engine.ReasonPartialCard:             "but the card may miss part of the flaw",

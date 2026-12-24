@@ -248,6 +248,7 @@ func runVulnReach(cmd *cobra.Command, args []string) error {
 	}
 	if err == nil {
 		report.CopiedCode, err = vulnreach.JudgeCopied(root, scan.Flagged, origin)
+		vulnreach.TraceCopied(root, report.CopiedCode, maxChains, includeTests)
 	}
 	analyze = time.Since(started)
 	if err != nil {

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `vulnerabilities reach --scan-results` looks for who calls the vulnerable code copied into the
+  project. Every `copied_code` entry with a vulnerable function has a `reachability`: `reachable`
+  with the `call_chains` when a route leads to it from an entry point of the project, else `unknown`
+  with the reason. It is never `unreachable`. An entry point in a directory of other projects' code,
+  such as a library's example program, is not one of the project. The table shows the first route.
+
+## [0.38.0] - 2026-12-24
+
+### Added
+
 - `copied_code` of `vulnerabilities reach --scan-results` also finds the vulnerable code of a
   project that another one carries: the copied files are compared with the fixes of every project,
   not only of the component the scan attributes them to. Such an answer has `origin_purl`, the
