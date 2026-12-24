@@ -210,7 +210,11 @@ func writeCopied(b *strings.Builder, copied []CopiedCode) {
 		for _, f := range c.Functions {
 			where = append(where, fmt.Sprintf("%s at %s:%d", f.Function, f.File, f.StartLine))
 		}
-		fmt.Fprintf(b, "  %s  %s: %s (%s)\n", strings.TrimPrefix(c.Purl, "pkg:"), c.Advisory, copiedWords[c.State], strings.Join(where, ", "))
+		words := copiedWords[c.State]
+		if c.OriginPurl != "" {
+			words += " of " + strings.TrimPrefix(c.OriginPurl, "pkg:")
+		}
+		fmt.Fprintf(b, "  %s  %s: %s (%s)\n", strings.TrimPrefix(c.Purl, "pkg:"), c.Advisory, words, strings.Join(where, ", "))
 	}
 	for _, purl := range order {
 		fmt.Fprintf(b, "  %s  %d more: the functions the fix changed were not found in the copied files\n", strings.TrimPrefix(purl, "pkg:"), notFound[purl])

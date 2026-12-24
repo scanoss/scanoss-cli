@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,7 +111,6 @@ func TestJudgeCopied(t *testing.T) {
 		"another function and a language it does not read": {snippetOf(purl, "other.c", "tool.py"), ""},
 		"another function and a file without functions":    {snippetOf(purl, "other.c", "empty.h"), CopiedNotFound},
 		"the flaw and a file that is not there":            {snippetOf(purl, "vulnerable.c", "gone.c"), CopiedVulnerable},
-		"another project":                                  {snippetOf("pkg:github/acme/writer", "vulnerable.c"), ""},
 		"a file outside the project":                       {snippetOf(purl, "../vulnerable.c"), ""},
 		"a file that is not there":                         {snippetOf(purl, "gone.c"), ""},
 		"a component matched by files":                     {FlaggedComponent{Purl: purl, Reason: FlagNoVersion, Files: []InstanceFile{{Path: "vulnerable.c", MatchType: MatchFile}}}, ""},
@@ -150,6 +150,71 @@ func TestJudgeCopied(t *testing.T) {
 	}
 }
 
+// A component may carry another project's code: its flaw is reported with the project it comes from.
+func TestJudgeCopiedCarried(t *testing.T) {
+	origin := formsRuleset(t)
+	put(t, filepath.Join(origin.path, "cards/c/github/acme/reader/CVE-2099-0001.cards"),
+		"format: scanoss-cards/3\nrules:\n  vuln.CVE-2099-0001:\n    severity: HIGH\n    message: 'acme/reader: a long header overflows.'\n")
+	forms, err := codeform.Compile("deps/reader/reader.c", []byte(unsafeCopy), []byte(fixedCopy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The advisory of a project that carries reader itself, and one more of the same flaw.
+	for _, f := range []codeform.File{
+		{ID: "OSV-2099-1", Purl: "pkg:github/acme/bundle", FixCommits: []string{"acme/bundle@" + strings.Repeat("b", 40)}, Forms: forms},
+		{ID: "CVE-2099-0001", Purl: "pkg:github/acme/amirror", FixCommits: []string{"acme/upstream@" + strings.Repeat("c", 40)}, Forms: []codeform.Form{withFile(forms[0], "reader.c")}},
+	} {
+		f.Format = codeform.Format
+		data, err := json.Marshal(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(origin.path, "cards/c", strings.TrimPrefix(f.Purl, "pkg:"), f.ID+codeform.Ext), string(data))
+	}
+	root := t.TempDir()
+	put(t, filepath.Join(root, "vulnerable.c"), unsafeCopy)
+	put(t, filepath.Join(root, "fixed.c"), fixedCopy)
+	put(t, filepath.Join(root, "renamed.c"), strings.ReplaceAll(unsafeCopy, "read_header", "own_read"))
+	const writer, reader = "pkg:github/acme/writer", "pkg:github/acme/reader"
+
+	for name, tc := range map[string]struct {
+		flagged []FlaggedComponent
+		want    []string // purl of each answer that has an origin
+	}{
+		"the flaw":                              {[]FlaggedComponent{snippetOf(writer, "vulnerable.c")}, []string{writer}},
+		"a component outside GitHub":            {[]FlaggedComponent{snippetOf("pkg:npm/writer", "vulnerable.c")}, []string{"pkg:npm/writer"}},
+		"the fix":                               {[]FlaggedComponent{snippetOf(writer, "fixed.c")}, nil},
+		"the flaw in one copy and not in other": {[]FlaggedComponent{snippetOf(writer, "fixed.c", "vulnerable.c")}, nil},
+		"a renamed function":                    {[]FlaggedComponent{snippetOf(writer, "renamed.c")}, nil},
+		"a file the project itself answers for": {[]FlaggedComponent{snippetOf(writer, "vulnerable.c"), snippetOf(reader, "vulnerable.c")}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			all, err := JudgeCopied(root, tc.flagged, origin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, c := range all {
+				if c.OriginPurl == "" {
+					continue
+				}
+				got = append(got, c.Purl)
+				if c.OriginPurl != reader || c.Advisory != "CVE-2099-0001" || c.State != CopiedVulnerable || c.Severity != "HIGH" || c.Summary != "acme/reader: a long header overflows." {
+					t.Errorf("answer %+v", c)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func withFile(f codeform.Form, file string) codeform.Form {
+	f.File = file
+	return f
+}
+
 // The comparison is no verdict: it is in the JSON and the table, and never fails a run.
 func TestCopiedCodeInReport(t *testing.T) {
 	report := &Report{CopiedCode: []CopiedCode{{Purl: "pkg:github/acme/reader", Advisory: "CVE-2099-0001", State: CopiedVulnerable,
@@ -162,6 +227,10 @@ func TestCopiedCodeInReport(t *testing.T) {
 		CopiedCode{Purl: "pkg:github/acme/reader", Advisory: "CVE-2099-0003", State: CopiedNotFound})
 	table, err = Render(report, FormatTable, "p")
 	if err != nil || !strings.Contains(table, "github/acme/reader  2 more: the functions the fix changed were not found") || strings.Contains(table, "CVE-2099-0002") {
+		t.Errorf("table: %v\n%s", err, table)
+	}
+	report.CopiedCode[0].OriginPurl = "pkg:github/acme/lexer"
+	if table, err = Render(report, FormatTable, "p"); err != nil || !strings.Contains(table, "has the vulnerable code of github/acme/lexer (read_header") {
 		t.Errorf("table: %v\n%s", err, table)
 	}
 	out, err := Render(report, FormatJSON, "p")
