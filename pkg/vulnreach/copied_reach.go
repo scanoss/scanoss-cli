@@ -305,7 +305,7 @@ func (g *copiedGraph) trace(fn CopiedFunction) CopiedReach {
 		out.CallChains = append(out.CallChains, found)
 		reason := engine.ReasonOnlyFromUncalledCode
 		switch rank := rootRank(found); {
-		case trace.UnresolvedDispatch:
+		case trace.UnresolvedDispatch: // every route crosses an unresolved call: none is proven
 			reason = gf.UnresolvedReasonDispatch
 		case rank == fromEntry:
 			out.Verdict = engine.Reachable
