@@ -173,6 +173,7 @@ func renderTable(report *Report) string {
 			fmt.Fprintf(&b, "no graph: %s@%s: %s\n", strings.TrimPrefix(g.Purl, "pkg:"), g.Version, g.Reason)
 		}
 	}
+	writeCopied(&b, report.CopiedCode)
 	for _, c := range report.InvalidCards {
 		fmt.Fprintf(&b, "invalid card (not analyzed): %s\n", c)
 	}
@@ -180,6 +181,30 @@ func renderTable(report *Report) string {
 		b.WriteString("\n" + tableLegend)
 	}
 	return b.String()
+}
+
+// copiedWords say what the state of copied code means.
+var copiedWords = map[CopiedState]string{
+	CopiedVulnerable:  "has the vulnerable code",
+	CopiedFixed:       "has the fix",
+	CopiedPartlyFixed: "has the fix in some functions only",
+	CopiedUndecided:   "is neither the vulnerable code nor the fix",
+}
+
+// writeCopied writes a line for each advisory of the copied code, with the functions that decide it.
+func writeCopied(b *strings.Builder, copied []CopiedCode) {
+	if len(copied) == 0 {
+		return
+	}
+	b.WriteString("\ncopied code (components found only in snippets):\n")
+	for _, c := range copied {
+		var where []string
+		for _, f := range c.Functions {
+			where = append(where, fmt.Sprintf("%s at %s:%d", f.Function, f.File, f.StartLine))
+		}
+		fmt.Fprintf(b, "  %s  %s: %s (%s)\n", strings.TrimPrefix(c.Purl, "pkg:"), c.Advisory, copiedWords[c.State], strings.Join(where, ", "))
+	}
+	b.WriteString("\n")
 }
 
 // writeCounts writes the verdicts of one kind counted by why, most first.

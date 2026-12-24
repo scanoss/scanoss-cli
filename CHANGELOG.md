@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-24
+
+### Added
+
+- `vulnerabilities reach --scan-results` says whether code copied into the project has the
+  vulnerable code of an advisory or its fix, for C, C++ and Go components the scan found only in
+  snippets. The result is in `copied_code` (JSON) and in the table. It does not change the verdicts,
+  the summary, the VEX document or `--fail-on`. It needs a ruleset that holds the forms of the fixes.
+
 ## [0.35.0] - 2026-12-23
 
 ### Changed
@@ -1307,6 +1316,7 @@ Initial release of the SCANOSS Go CLI and SDK (`scanoss`).
 - **C shared library** (`libscanoss`) with Node.js and Python bindings.
 
 [Unreleased]: https://github.com/scanoss/scanoss.go/compare/v0.18.0...HEAD
+[0.36.0]: https://github.com/scanoss/scanoss.go/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/scanoss/scanoss.go/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/scanoss/scanoss.go/compare/v0.33.0...v0.34.0
 [0.18.0]: https://github.com/scanoss/scanoss.go/compare/v0.17.0...v0.18.0

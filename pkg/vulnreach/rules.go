@@ -79,6 +79,8 @@ type CardsOrigin struct {
 	Version   string // the release, never "latest"
 	Source    rulesets.Source
 	FetchedAt time.Time
+
+	path string // where the files are on this machine, until the cards are released
 }
 
 // String says where the cards came from, for the run's stderr.
@@ -143,6 +145,7 @@ func LoadCardsTimed(ctx context.Context, r Rules, timings *CardLoadTimings) (*en
 		dir, release = rs.Dir, func() { _ = rs.Close() }
 		origin = CardsOrigin{Name: rs.Name, Version: rs.Version, Source: rs.Source, FetchedAt: rs.FetchedAt}
 	}
+	origin.path = dir
 	started := time.Now()
 	set, err := loadCardDir(dir, r.Languages)
 	if timings != nil {
