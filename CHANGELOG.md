@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `copied_code` of `vulnerabilities reach --scan-results` has a new `state`, `not_found`: every file
+  copied from the component was compared, and none has a function the fix changed. The table counts
+  them for each component. It is not given when a matched file could not be read or is in another
+  language.
+
 ## [0.36.0] - 2026-12-24
 
 ### Added

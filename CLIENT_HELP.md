@@ -1220,10 +1220,13 @@ under `copied code`, and JSON in `copied_code`, one entry for each component and
 | `fixed` | Every copied function the fix changed has the fix |
 | `partly_fixed` | Some copied functions have the fix and some do not |
 | `undecided` | A function of the fix is there, but it is clearly neither version |
+| `not_found` | Every copied file was compared, and none has a function the fix changed |
 
 `functions` lists where each one is (`file`, `start_line`, `end_line`, and `local_function` when the
-project renamed it). An advisory that is not listed was not decided: no forms for its fix, or none of
-its functions in those files. That does not mean the project is safe from it. The comparison does not
+project renamed it). An advisory that is not listed was not compared: there are no forms for its fix, or a
+file could not be read or is in another language and the others do not have its functions. Neither
+that nor `not_found` means the project is safe from it: less than half of a function, or a part of the
+fix that is not in a function, is not found. The table counts the `not_found` ones for each component. The comparison does not
 say whether the code is reached; it is not counted in the summary or by `--fail-on`, and is not in the
 VEX document.
 

@@ -197,12 +197,23 @@ func writeCopied(b *strings.Builder, copied []CopiedCode) {
 		return
 	}
 	b.WriteString("\ncopied code (components found only in snippets):\n")
+	notFound := map[string]int{}
+	var order []string
 	for _, c := range copied {
+		if c.State == CopiedNotFound {
+			if notFound[c.Purl]++; notFound[c.Purl] == 1 {
+				order = append(order, c.Purl)
+			}
+			continue
+		}
 		var where []string
 		for _, f := range c.Functions {
 			where = append(where, fmt.Sprintf("%s at %s:%d", f.Function, f.File, f.StartLine))
 		}
 		fmt.Fprintf(b, "  %s  %s: %s (%s)\n", strings.TrimPrefix(c.Purl, "pkg:"), c.Advisory, copiedWords[c.State], strings.Join(where, ", "))
+	}
+	for _, purl := range order {
+		fmt.Fprintf(b, "  %s  %d more: the functions the fix changed were not found in the copied files\n", strings.TrimPrefix(purl, "pkg:"), notFound[purl])
 	}
 	b.WriteString("\n")
 }

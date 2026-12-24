@@ -93,21 +93,27 @@ func TestJudgeCopied(t *testing.T) {
 	put(t, filepath.Join(root, "renamed.c"), strings.ReplaceAll(unsafeCopy, "read_header", "own_read"))
 	put(t, filepath.Join(root, "fixed.c"), fixedCopy)
 	put(t, filepath.Join(root, "other.c"), "int add(int a, int b) { int c = a + b; log_value(c); return c; }\n")
+	put(t, filepath.Join(root, "empty.h"), "#define HEADER_MAX 64\n")
 	const purl = "pkg:github/acme/reader"
 
 	for name, tc := range map[string]struct {
 		flagged FlaggedComponent
 		want    CopiedState // "" when the report says nothing
 	}{
-		"the flaw":                     {snippetOf(purl, "vulnerable.c"), CopiedVulnerable},
-		"the fix":                      {snippetOf(purl, "fixed.c"), CopiedFixed},
-		"a copy of each":               {snippetOf(purl, "fixed.c", "vulnerable.c"), CopiedPartlyFixed},
-		"the Go purl of the project":   {snippetOf("pkg:golang/github.com/acme/reader/v2", "vulnerable.c"), CopiedVulnerable},
-		"another function":             {snippetOf(purl, "other.c"), ""},
-		"another project":              {snippetOf("pkg:github/acme/writer", "vulnerable.c"), ""},
-		"a file outside the project":   {snippetOf(purl, "../vulnerable.c"), ""},
-		"a file that is not there":     {snippetOf(purl, "gone.c"), ""},
-		"a component matched by files": {FlaggedComponent{Purl: purl, Reason: FlagNoVersion, Files: []InstanceFile{{Path: "vulnerable.c", MatchType: MatchFile}}}, ""},
+		"the flaw":                      {snippetOf(purl, "vulnerable.c"), CopiedVulnerable},
+		"the fix":                       {snippetOf(purl, "fixed.c"), CopiedFixed},
+		"a copy of each":                {snippetOf(purl, "fixed.c", "vulnerable.c"), CopiedPartlyFixed},
+		"the Go purl of the project":    {snippetOf("pkg:golang/github.com/acme/reader/v2", "vulnerable.c"), CopiedVulnerable},
+		"another function":              {snippetOf(purl, "other.c"), CopiedNotFound},
+		"another function and the flaw": {snippetOf(purl, "other.c", "vulnerable.c"), CopiedVulnerable},
+		"another function and a file that is not there":    {snippetOf(purl, "other.c", "gone.c"), ""},
+		"another function and a language it does not read": {snippetOf(purl, "other.c", "tool.py"), ""},
+		"another function and a file without functions":    {snippetOf(purl, "other.c", "empty.h"), CopiedNotFound},
+		"the flaw and a file that is not there":            {snippetOf(purl, "vulnerable.c", "gone.c"), CopiedVulnerable},
+		"another project":                                  {snippetOf("pkg:github/acme/writer", "vulnerable.c"), ""},
+		"a file outside the project":                       {snippetOf(purl, "../vulnerable.c"), ""},
+		"a file that is not there":                         {snippetOf(purl, "gone.c"), ""},
+		"a component matched by files":                     {FlaggedComponent{Purl: purl, Reason: FlagNoVersion, Files: []InstanceFile{{Path: "vulnerable.c", MatchType: MatchFile}}}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := JudgeCopied(root, []FlaggedComponent{tc.flagged}, origin)
@@ -150,6 +156,12 @@ func TestCopiedCodeInReport(t *testing.T) {
 		Functions: []CopiedFunction{{Function: "read_header", State: CopiedVulnerable, File: "a.c", StartLine: 2, EndLine: 9}}}}}
 	table, err := Render(report, FormatTable, "p")
 	if err != nil || !strings.Contains(table, "github/acme/reader  CVE-2099-0001: has the vulnerable code (read_header at a.c:2)") {
+		t.Errorf("table: %v\n%s", err, table)
+	}
+	report.CopiedCode = append(report.CopiedCode, CopiedCode{Purl: "pkg:github/acme/reader", Advisory: "CVE-2099-0002", State: CopiedNotFound},
+		CopiedCode{Purl: "pkg:github/acme/reader", Advisory: "CVE-2099-0003", State: CopiedNotFound})
+	table, err = Render(report, FormatTable, "p")
+	if err != nil || !strings.Contains(table, "github/acme/reader  2 more: the functions the fix changed were not found") || strings.Contains(table, "CVE-2099-0002") {
 		t.Errorf("table: %v\n%s", err, table)
 	}
 	out, err := Render(report, FormatJSON, "p")

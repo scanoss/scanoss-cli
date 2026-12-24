@@ -40,8 +40,8 @@ import (
 // CopiedState says whether code copied into the project has the flaw of an advisory or its fix.
 type CopiedState string
 
-// The states of copied code. An advisory whose functions are not in the copied files has none:
-// the report leaves it out, and that is no answer about it.
+// The states of copied code. An advisory that could not be compared has none: the report leaves it
+// out, and that is no answer about it.
 const (
 	// CopiedVulnerable: the copied functions are the ones from before the fix.
 	CopiedVulnerable CopiedState = "vulnerable"
@@ -51,6 +51,8 @@ const (
 	CopiedPartlyFixed CopiedState = "partly_fixed"
 	// CopiedUndecided: a function of the fix is there, but it is clearly neither version.
 	CopiedUndecided CopiedState = "undecided"
+	// CopiedNotFound: every copied file was compared, and none has a function the fix changed.
+	CopiedNotFound CopiedState = "not_found"
 )
 
 var copiedStates = map[codeform.State]CopiedState{
@@ -58,18 +60,20 @@ var copiedStates = map[codeform.State]CopiedState{
 	codeform.New:       CopiedFixed,
 	codeform.Mixed:     CopiedPartlyFixed,
 	codeform.Undecided: CopiedUndecided,
+	codeform.Absent:    CopiedNotFound,
 }
 
 // CopiedCode is the answer for one advisory of a component found only in snippets: its functions,
 // as the project has them, compared with the ones its fix changed.
 type CopiedCode struct {
-	Purl       string           `json:"purl"`
-	Version    string           `json:"version,omitempty"`
-	Advisory   string           `json:"advisory"`
-	Aliases    []string         `json:"aliases,omitempty"`
-	State      CopiedState      `json:"state"`
-	FixCommits []string         `json:"fix_commits"`
-	Functions  []CopiedFunction `json:"functions"`
+	Purl       string      `json:"purl"`
+	Version    string      `json:"version,omitempty"`
+	Advisory   string      `json:"advisory"`
+	Aliases    []string    `json:"aliases,omitempty"`
+	State      CopiedState `json:"state"`
+	FixCommits []string    `json:"fix_commits"`
+	// Functions is empty when State is CopiedNotFound.
+	Functions []CopiedFunction `json:"functions"`
 }
 
 // CopiedFunction is a function of the fix found in a file of the project.
@@ -93,6 +97,9 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 	type copied struct {
 		purl, version string
 		files         []string
+		// unread is set when a matched file cannot be compared: it may hold the functions the
+		// others do not have.
+		unread bool
 	}
 	byRepo := map[string][]*copied{}
 	for _, f := range flagged {
@@ -107,7 +114,10 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 		}
 		c := byRepo[repo][at]
 		for _, file := range f.Files {
-			if p := cleanScanPath(file.Path); codeform.Supported(p) && !slices.Contains(c.files, p) {
+			switch p := cleanScanPath(file.Path); {
+			case !codeform.Supported(p):
+				c.unread = true
+			case !slices.Contains(c.files, p):
 				c.files = append(c.files, p)
 			}
 		}
@@ -126,17 +136,20 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 		return nil, err
 	}
 	defer func() { _ = project.Close() }()
-	functions := map[string][]codeform.Function{}
-	functionsOf := func(file string) []codeform.Function {
-		fns, read := functions[file]
-		if !read {
-			var err error
-			if fns, err = readFunctions(project, file); err != nil {
-				slog.Warn("copied code not compared", "file", file, "reason", err)
+	functions, failed := map[string][]codeform.Function{}, map[string]bool{}
+	for _, cs := range byRepo {
+		for _, c := range cs {
+			for _, file := range c.files {
+				if _, read := functions[file]; !read {
+					fns, err := readFunctions(project, file)
+					if err != nil {
+						slog.Warn("copied code not compared", "file", file, "reason", err)
+					}
+					functions[file], failed[file] = fns, err != nil
+				}
+				c.unread = c.unread || failed[file]
 			}
-			functions[file] = fns
 		}
-		return fns
 	}
 
 	var out []CopiedCode
@@ -150,11 +163,11 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 		}
 		for _, repo := range repos {
 			for _, c := range byRepo[repo] {
-				found := CopiedCode{Purl: c.purl, Version: c.version, Advisory: f.ID, Aliases: f.Aliases, FixCommits: f.FixCommits}
+				found := CopiedCode{Purl: c.purl, Version: c.version, Advisory: f.ID, Aliases: f.Aliases, FixCommits: f.FixCommits, Functions: []CopiedFunction{}}
 				var states []codeform.State
 				for _, form := range f.Forms {
 					for _, file := range c.files {
-						m := codeform.Judge(form, functionsOf(file))
+						m := codeform.Judge(form, functions[file])
 						if m.State == codeform.Absent {
 							continue
 						}
@@ -166,10 +179,11 @@ func JudgeCopied(root string, flagged []FlaggedComponent, origin CardsOrigin) ([
 						found.Functions = append(found.Functions, fn)
 					}
 				}
-				if len(states) > 0 {
-					found.State = copiedStates[codeform.Combine(states)]
-					out = append(out, found)
+				if len(states) == 0 && c.unread {
+					continue
 				}
+				found.State = copiedStates[codeform.Combine(states)]
+				out = append(out, found)
 			}
 		}
 	})
