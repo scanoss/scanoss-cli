@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-24
+
 ### Added
 
 - `vulnerabilities reach --scan-results` looks for who calls the vulnerable code copied into the
@@ -17,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Copied code is compared with the fixes in Python, Java, JavaScript, TypeScript, Rust, Ruby and C#
   too, not only in C, C++ and Go. Minified JavaScript is not compared. It needs a ruleset that holds
   the forms of those fixes.
+- `vulnerabilities reach` knows the entry points of more than 200 more frameworks, in Go, Rust, C,
+  C++, Node.js, Python, Java and C#. A Java `equals`, `toString` or `close` that overrides the JDK's
+  is no longer one (reach v0.86.0).
 
 ### Fixed
 
