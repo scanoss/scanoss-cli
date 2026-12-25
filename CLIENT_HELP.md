@@ -1216,7 +1216,7 @@ under `copied code`, and JSON in `copied_code`, one entry for each component and
 
 | `state` | Meaning |
 |---------|---------|
-| `vulnerable` | The copied functions are the ones from before the fix |
+| `vulnerable` | The copied functions are the ones from before the fix, in at least one copy when the project has several |
 | `fixed` | Every copied function the fix changed has the fix |
 | `partly_fixed` | Some copied functions have the fix and some do not |
 | `undecided` | A function of the fix is there, but it is clearly neither version |
@@ -1225,7 +1225,7 @@ under `copied code`, and JSON in `copied_code`, one entry for each component and
 The files are also compared with the fixes of every other project, because a component may carry a copy
 of one: zlib inside a database, cJSON inside an SDK. What has the flaw is listed as `vulnerable`, with the
 project the advisory is about in `origin_purl`; `purl` stays the component the scan gives. No other state
-is listed this way: the function has to keep its name and every copy of it has to have the flaw.
+is listed this way, and the function has to keep its name.
 `severity` and `summary` are the advisory's.
 
 An entry with a vulnerable function also says in `reachability` who calls it. The search walks back
@@ -1247,7 +1247,7 @@ from the function through the whole project, in the language of the file:
 read an undecided answer as safe.
 
 `functions` lists where each one is (`file`, `start_line`, `end_line`, and `local_function` when the
-project renamed it). An advisory that is not listed was not compared: there are no forms for its fix, or a
+project renamed it) and its own `state`: with several copies, a fixed one can be beside the vulnerable one. An advisory that is not listed was not compared: there are no forms for its fix, or a
 file could not be read or is in another language and the others do not have its functions. Neither
 that nor `not_found` means the project is safe from it: less than half of a function, or a part of the
 fix that is not in a function, is not found. The table counts the `not_found` ones for each component.

@@ -44,7 +44,8 @@ type CopiedState string
 // The states of copied code. An advisory that could not be compared has none: the report leaves it
 // out, and that is no answer about it.
 const (
-	// CopiedVulnerable: the copied functions are the ones from before the fix.
+	// CopiedVulnerable: the copied functions are the ones from before the fix, in at least one of the
+	// copies the project has.
 	CopiedVulnerable CopiedState = "vulnerable"
 	// CopiedFixed: every copied function the fix changed has the fix.
 	CopiedFixed CopiedState = "fixed"
@@ -80,7 +81,8 @@ type CopiedCode struct {
 	Summary    string      `json:"summary,omitempty"`
 	State      CopiedState `json:"state"`
 	FixCommits []string    `json:"fix_commits"`
-	// Functions is empty when State is CopiedNotFound.
+	// Functions are those of every copy, so a fixed one may be beside the vulnerable one. It is empty
+	// when State is CopiedNotFound.
 	Functions []CopiedFunction `json:"functions"`
 	// Reachability says whether the project runs the functions that have the flaw; nil when none
 	// has it. See TraceCopied.
@@ -256,12 +258,15 @@ func (c *copiedFrom) judgeCarried(f codeform.File) (CopiedCode, bool) {
 	return found, state == codeform.Old
 }
 
-// compare judges every form of f against the functions candidates gives for it, file by file.
+// compare judges every form of f against the functions candidates gives for it, file by file. A
+// project may hold several copies of the code: one with the flaw is the answer, whatever the others have.
 func (c *copiedFrom) compare(f codeform.File, candidates func(codeform.Form) []fileFunction) (CopiedCode, codeform.State) {
 	found := CopiedCode{Purl: c.purl, Version: c.version, Advisory: f.ID, Aliases: f.Aliases, FixCommits: f.FixCommits, Functions: []CopiedFunction{}}
-	var states []codeform.State
+	var all []codeform.State
+	copies := map[string][]codeform.State{}
+	several := false
 	for _, form := range f.Forms {
-		in := candidates(form)
+		in, seen := candidates(form), map[string]bool{}
 		for len(in) > 0 {
 			file, n := in[0].file, 0
 			var fns []codeform.Function
@@ -273,21 +278,49 @@ func (c *copiedFrom) compare(f codeform.File, candidates func(codeform.Form) []f
 			if m.State == codeform.Absent {
 				continue
 			}
-			states = append(states, m.State)
+			at := copyOf(file, f.Forms)
+			seen[at] = true
+			all, copies[at] = append(all, m.State), append(copies[at], m.State)
 			fn := CopiedFunction{Function: form.Function, State: copiedStates[m.State], File: file, StartLine: m.StartLine, EndLine: m.EndLine}
 			if m.Function != form.Function {
 				fn.Local = m.Function
 			}
 			found.Functions = append(found.Functions, fn)
 		}
+		several = several || len(seen) > 1
 	}
-	state := codeform.Combine(states)
+	state := codeform.Combine(all)
+	// Files that share no function may be parts of one copy moved to other directories.
+	if several {
+		for _, states := range copies {
+			if codeform.Combine(states) == codeform.Old {
+				state = codeform.Old
+			}
+		}
+	}
 	found.State = copiedStates[state]
 	return found, state
 }
 
+// copyOf names the copy of the fixed project a file belongs to: the directory that stands for the
+// root of that project, or the file itself when its path ends like none of the fix.
+func copyOf(file string, forms []codeform.Form) string {
+	parts, longest := strings.Split(file, "/"), 0
+	for _, form := range forms {
+		of, n := strings.Split(form.File, "/"), 0
+		for n < min(len(parts), len(of)) && parts[len(parts)-1-n] == of[len(of)-1-n] {
+			n++
+		}
+		longest = max(longest, n)
+	}
+	if longest == 0 {
+		return file
+	}
+	return strings.Join(parts[:len(parts)-longest], "/") + "/"
+}
+
 // answers reports whether c already says what the carried o would: the flaw is the same one, by id
-// or alias, and either it is of the same component or c found it in the same files.
+// or alias, and either it is of the same component or c has the files o found it in.
 func (c CopiedCode) answers(o CopiedCode) bool {
 	ids := append([]string{o.Advisory}, o.Aliases...)
 	if !slices.Contains(ids, c.Advisory) && !slices.ContainsFunc(c.Aliases, func(a string) bool { return slices.Contains(ids, a) }) {
@@ -297,7 +330,7 @@ func (c CopiedCode) answers(o CopiedCode) bool {
 		return true
 	}
 	return c.OriginPurl == "" && !slices.ContainsFunc(o.Functions, func(fn CopiedFunction) bool {
-		return !slices.ContainsFunc(c.Functions, func(have CopiedFunction) bool { return have.File == fn.File })
+		return fn.State == CopiedVulnerable && !slices.ContainsFunc(c.Functions, func(have CopiedFunction) bool { return have.File == fn.File })
 	})
 }
 
