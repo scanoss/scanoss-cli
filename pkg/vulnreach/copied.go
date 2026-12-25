@@ -302,21 +302,24 @@ func (c *copiedFrom) compare(f codeform.File, candidates func(codeform.Form) []f
 	return found, state
 }
 
-// copyOf names the copy of the fixed project a file belongs to: the directory that stands for the
-// root of that project, or the file itself when its path ends like none of the fix.
+// copyOf names the copy of the fixed project a file belongs to: the directory its files hang from and
+// the directories of the fix that directory stands for, so that "a/head.c" and "a/src/head.c" are two
+// copies of "src/head.c". It is the file itself when its path ends like none of the fix.
 func copyOf(file string, forms []codeform.Form) string {
-	parts, longest := strings.Split(file, "/"), 0
+	parts, longest, standsFor := strings.Split(file, "/"), 0, ""
 	for _, form := range forms {
 		of, n := strings.Split(form.File, "/"), 0
 		for n < min(len(parts), len(of)) && parts[len(parts)-1-n] == of[len(of)-1-n] {
 			n++
 		}
-		longest = max(longest, n)
+		if n > longest {
+			longest, standsFor = n, strings.Join(of[:len(of)-n], "/")
+		}
 	}
 	if longest == 0 {
 		return file
 	}
-	return strings.Join(parts[:len(parts)-longest], "/") + "/"
+	return strings.Join(parts[:len(parts)-longest], "/") + "/:" + standsFor
 }
 
 // answers reports whether c already says what the carried o would: the flaw is the same one, by id

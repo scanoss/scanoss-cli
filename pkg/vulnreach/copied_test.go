@@ -256,12 +256,13 @@ func TestJudgeCopiedSeveralCopies(t *testing.T) {
 		files map[string]string
 		want  CopiedState
 	}{
-		"one copy, one file fixed":              {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": newFoot}, CopiedPartlyFixed},
-		"one copy moved apart, one file fixed":  {map[string]string{"x/one.c": oldHead, "y/two.c": newFoot}, CopiedPartlyFixed},
-		"a vulnerable copy and a fixed one":     {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": oldFoot, "b/src/head.c": newHead, "b/src/foot.c": newFoot}, CopiedVulnerable},
-		"a partly fixed copy and a fixed one":   {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": newFoot, "b/src/head.c": newHead, "b/src/foot.c": newFoot}, CopiedPartlyFixed},
-		"two fixed copies":                      {map[string]string{"a/head.c": newHead, "b/head.c": newHead}, CopiedFixed},
-		"copies side by side under other names": {map[string]string{"old.c": oldHead, "new.c": newHead}, CopiedVulnerable},
+		"one copy, one file fixed":               {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": newFoot}, CopiedPartlyFixed},
+		"one copy moved apart, one file fixed":   {map[string]string{"x/one.c": oldHead, "y/two.c": newFoot}, CopiedPartlyFixed},
+		"a vulnerable copy and a fixed one":      {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": oldFoot, "b/src/head.c": newHead, "b/src/foot.c": newFoot}, CopiedVulnerable},
+		"a partly fixed copy and a fixed one":    {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": newFoot, "b/src/head.c": newHead, "b/src/foot.c": newFoot}, CopiedPartlyFixed},
+		"a copy inside the directory of another": {map[string]string{"a/head.c": oldHead, "a/src/head.c": newHead}, CopiedVulnerable},
+		"two fixed copies":                       {map[string]string{"a/head.c": newHead, "b/head.c": newHead}, CopiedFixed},
+		"copies side by side under other names":  {map[string]string{"old.c": oldHead, "new.c": newHead}, CopiedVulnerable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
