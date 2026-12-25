@@ -103,7 +103,7 @@ func TestJudgeCopied(t *testing.T) {
 	}{
 		"the flaw":                      {snippetOf(purl, "vulnerable.c"), CopiedVulnerable},
 		"the fix":                       {snippetOf(purl, "fixed.c"), CopiedFixed},
-		"a copy of each":                {snippetOf(purl, "fixed.c", "vulnerable.c"), CopiedPartlyFixed},
+		"a copy of each":                {snippetOf(purl, "fixed.c", "vulnerable.c"), CopiedVulnerable},
 		"the Go purl of the project":    {snippetOf("pkg:golang/github.com/acme/reader/v2", "vulnerable.c"), CopiedVulnerable},
 		"another function":              {snippetOf(purl, "other.c"), CopiedNotFound},
 		"another function and the flaw": {snippetOf(purl, "other.c", "vulnerable.c"), CopiedVulnerable},
@@ -184,7 +184,8 @@ func TestJudgeCopiedCarried(t *testing.T) {
 		"the flaw":                              {[]FlaggedComponent{snippetOf(writer, "vulnerable.c")}, []string{writer}},
 		"a component outside GitHub":            {[]FlaggedComponent{snippetOf("pkg:npm/writer", "vulnerable.c")}, []string{"pkg:npm/writer"}},
 		"the fix":                               {[]FlaggedComponent{snippetOf(writer, "fixed.c")}, nil},
-		"the flaw in one copy and not in other": {[]FlaggedComponent{snippetOf(writer, "fixed.c", "vulnerable.c")}, nil},
+		"the flaw in one copy and not in other": {[]FlaggedComponent{snippetOf(writer, "fixed.c", "vulnerable.c")}, []string{writer}},
+		"two copies, and the project itself answers for the one with the flaw": {[]FlaggedComponent{snippetOf(writer, "fixed.c", "vulnerable.c"), snippetOf(reader, "vulnerable.c")}, nil},
 		"a renamed function":                    {[]FlaggedComponent{snippetOf(writer, "renamed.c")}, nil},
 		"a file the project itself answers for": {[]FlaggedComponent{snippetOf(writer, "vulnerable.c"), snippetOf(reader, "vulnerable.c")}, nil},
 	} {
@@ -210,6 +211,77 @@ func TestJudgeCopiedCarried(t *testing.T) {
 	}
 }
 
+// A fix of two files, copied once or more: a copy with only one of them fixed is partly fixed, and a
+// fixed copy does not hide one with the flaw.
+func TestJudgeCopiedSeveralCopies(t *testing.T) {
+	const oldHead, newHead = unsafeCopy, fixedCopy
+	const oldFoot = `void close_all(struct pool *p) {
+	for (struct node *n = p->first; n != NULL; n = n->next) {
+		release(n->data);
+		release(n);
+	}
+	p->count = 0;
+	notify(p->owner, CLOSED);
+}
+`
+	const newFoot = `void close_all(struct pool *p) {
+	struct node *next;
+	for (struct node *n = p->first; n != NULL; n = next) {
+		next = n->next;
+		release(n->data);
+		release(n);
+	}
+	p->first = NULL;
+	p->count = 0;
+	notify(p->owner, CLOSED);
+}
+`
+	var forms []codeform.Form
+	for file, src := range map[string][2]string{"src/head.c": {oldHead, newHead}, "src/foot.c": {oldFoot, newFoot}} {
+		compiled, err := codeform.Compile(file, []byte(src[0]), []byte(src[1]))
+		if err != nil || len(compiled) != 1 {
+			t.Fatalf("compile: %d forms, %v", len(compiled), err)
+		}
+		forms = append(forms, compiled...)
+	}
+	data, err := json.Marshal(codeform.File{Format: codeform.Format, ID: "CVE-2099-0003", Purl: "pkg:github/acme/reader",
+		FixCommits: []string{"acme/reader@" + strings.Repeat("a", 40)}, Forms: forms})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "cards/c/github/acme/reader/CVE-2099-0003.forms"), string(data))
+
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  CopiedState
+	}{
+		"one copy, one file fixed":               {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": newFoot}, CopiedPartlyFixed},
+		"one copy moved apart, one file fixed":   {map[string]string{"x/one.c": oldHead, "y/two.c": newFoot}, CopiedPartlyFixed},
+		"a vulnerable copy and a fixed one":      {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": oldFoot, "b/src/head.c": newHead, "b/src/foot.c": newFoot}, CopiedVulnerable},
+		"a partly fixed copy and a fixed one":    {map[string]string{"a/src/head.c": oldHead, "a/src/foot.c": newFoot, "b/src/head.c": newHead, "b/src/foot.c": newFoot}, CopiedPartlyFixed},
+		"a copy inside the directory of another": {map[string]string{"a/head.c": oldHead, "a/src/head.c": newHead}, CopiedVulnerable},
+		"two fixed copies":                       {map[string]string{"a/head.c": newHead, "b/head.c": newHead}, CopiedFixed},
+		"copies side by side under other names":  {map[string]string{"old.c": oldHead, "new.c": newHead}, CopiedVulnerable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			var files []string
+			for file, src := range tc.files {
+				put(t, filepath.Join(root, file), src)
+				files = append(files, file)
+			}
+			got, err := JudgeCopied(root, []FlaggedComponent{snippetOf("pkg:github/acme/reader", files...)}, CardsOrigin{path: dir})
+			if err != nil || len(got) != 1 || got[0].State != tc.want {
+				t.Fatalf("got %+v, %v, want one %s", got, err, tc.want)
+			}
+			if len(got[0].Functions) != len(tc.files) {
+				t.Errorf("functions of %d files: %+v", len(tc.files), got[0].Functions)
+			}
+		})
+	}
+}
+
 func withFile(f codeform.Form, file string) codeform.Form {
 	f.File = file
 	return f
@@ -218,7 +290,7 @@ func withFile(f codeform.Form, file string) codeform.Form {
 // The comparison is no verdict: it is in the JSON and the table, and never fails a run.
 func TestCopiedCodeInReport(t *testing.T) {
 	report := &Report{CopiedCode: []CopiedCode{{Purl: "pkg:github/acme/reader", Advisory: "CVE-2099-0001", State: CopiedVulnerable,
-		Functions: []CopiedFunction{{Function: "read_header", State: CopiedVulnerable, File: "a.c", StartLine: 2, EndLine: 9}}}}}
+		Functions: []CopiedFunction{{Function: "read_header", State: CopiedFixed, File: "b.c", StartLine: 2, EndLine: 13}, {Function: "read_header", State: CopiedVulnerable, File: "a.c", StartLine: 2, EndLine: 9}}}}}
 	table, err := Render(report, FormatTable, "p")
 	if err != nil || !strings.Contains(table, "github/acme/reader  CVE-2099-0001: has the vulnerable code (read_header at a.c:2)") {
 		t.Errorf("table: %v\n%s", err, table)

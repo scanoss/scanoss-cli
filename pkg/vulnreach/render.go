@@ -208,6 +208,9 @@ func writeCopied(b *strings.Builder, copied []CopiedCode) {
 		}
 		var where []string
 		for _, f := range c.Functions {
+			if c.State == CopiedVulnerable && f.State != CopiedVulnerable {
+				continue // of another copy, or not known to have the flaw
+			}
 			where = append(where, fmt.Sprintf("%s at %s:%d", f.Function, f.File, f.StartLine))
 		}
 		words := copiedWords[c.State]

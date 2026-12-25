@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-25
+
+### Fixed
+
+- `vulnerabilities reach --scan-results`: a project with several copies of the same code, one of them
+  with the flaw, is `vulnerable` in `copied_code`. A fixed copy beside it made the answer
+  `partly_fixed`, or left it out when the code came from another project. `functions` keeps the `state`
+  of each copy, and the table shows the vulnerable ones.
+
 ## [0.39.0] - 2026-12-24
 
 ### Added
