@@ -1,0 +1,63 @@
+{
+ "graph_lock": {
+  "nodes": {
+   "0": {
+    "options": "boost:shared=False\nopenssl:shared=False",
+    "requires": [
+     "1",
+     "2"
+    ],
+    "build_requires": [
+     "4"
+    ],
+    "path": "../conanfile.txt",
+    "context": "host"
+   },
+   "1": {
+    "ref": "zlib/1.2.13#e377bee636333ae348d51ca90874e353",
+    "options": "shared=False\nfPIC=True",
+    "package_id": "d62dff20d86436b9c58ddc8a2f1b4d2a8d3e6c11",
+    "prev": "1a07d9f9ac1c8d8d3f9b5e5a1c1d6e0b",
+    "context": "host"
+   },
+   "2": {
+    "ref": "openssl/1.1.1t@acme/stable#9c5ed3a5a2e8fbd6c0f5e0b0f5b8e5d2",
+    "options": "shared=False",
+    "package_id": "5f1ee2cb2f1ec1f3bd8e0d3b3d0b1c91d6c5c0aa",
+    "prev": "2b8b0e4c7a3f1d5e9c6a8b4d0e2f7a13",
+    "requires": [
+     "1"
+    ],
+    "context": "host"
+   },
+   "3": {
+    "ref": "zlib/1.2.13#e377bee636333ae348d51ca90874e353",
+    "options": "shared=False",
+    "package_id": "d62dff20d86436b9c58ddc8a2f1b4d2a8d3e6c11",
+    "prev": "1a07d9f9ac1c8d8d3f9b5e5a1c1d6e0b",
+    "context": "build"
+   },
+   "4": {
+    "ref": "cmake/3.25.3#7d0c1e2f3a4b5c6d7e8f9a0b1c2d3e4f",
+    "package_id": "3b9f0e1d2c3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c",
+    "prev": "6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b",
+    "requires": [
+     "5"
+    ],
+    "context": "build"
+   },
+   "5": {
+    "ref": "libarchive/3.6.2#0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    "package_id": "9a8b7c6d5e4f30211203f4e5d6c7b8a9d0e1f2a3",
+    "prev": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "requires": [
+     "3"
+    ],
+    "context": "build"
+   }
+  },
+  "revisions_enabled": true
+ },
+ "version": "0.4",
+ "profile_host": "[settings]\narch=x86_64\nbuild_type=Release\ncompiler=gcc\ncompiler.version=11\nos=Linux\n"
+}

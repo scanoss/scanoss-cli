@@ -12,8 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Conan (C/C++) dependencies. `dependencies --extract-local` and `scan --include deps` read
   `conanfile.txt` (`[requires]`, `[tool_requires]`, `[build_requires]`, `[test_requires]`) and
   `conan.lock` (Conan 2 and Conan 1) and list each package as `pkg:conan/name@version`, with the user
-  and channel as qualifiers. A version range in a `conanfile.txt` is a requirement, not a version, and
-  an exact version in a `conan.lock` replaces it. Tool and test requirements are dev dependencies.
+  and channel as qualifiers. A version range in a `conanfile.txt` is a requirement, not a version.
+  Tool and test requirements are dev dependencies.
+- `conan.lock` is resolved into a dependency graph (`dependencies --graph`, `--format`). A Conan 1 lock
+  gives the edges. A Conan 2 lock is flat: its root is `partial` with `edges_unknown`, and the
+  `conanfile.txt` beside it says which packages are direct and which are tools or tests. The exact
+  versions of the lock are listed instead of the ranges of the `conanfile.txt` it covers.
 - `conanfile.py` is not read, because it is Python code. It is reported as a dependency file that
   could not be read, so a project that has only one is not taken for a project without dependencies.
   Run `conan lock create .` and commit the `conan.lock`.

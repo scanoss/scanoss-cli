@@ -107,6 +107,7 @@ var formats = map[string]format{
 	"gradle.lockfile":     {resolve.EcosystemMaven, "build.gradle", false, parseGradleLockfile, sibling(isGradleBuild)},
 	"composer.lock":       {resolve.EcosystemComposer, "composer.json", true, parseComposerLock, nil},
 	"go.mod":              {resolve.EcosystemGolang, "go.mod", false, parseGoMod, nil},
+	"conan.lock":          {resolve.EcosystemConan, "conanfile.txt", true, parseConanLock, conanMembers},
 }
 
 // Supported reports whether path's base name is a lockfile this package

@@ -1,0 +1,11 @@
+{
+ "graph_lock": {
+  "nodes": {
+   "0": {"requires": ["1"], "path": "conanfile.txt", "context": "host"},
+   "1": {"ref": "a/1.0", "requires": ["2"], "context": "host"},
+   "2": {"ref": "b/1.0", "requires": ["1"], "context": "host"}
+  },
+  "revisions_enabled": false
+ },
+ "version": "0.4"
+}

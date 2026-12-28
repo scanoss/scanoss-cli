@@ -64,13 +64,13 @@ var dependenciesCmd = &cobra.Command{
    With --graph it prints the dependency graph resolved from the lockfiles
    instead: package-lock.json, npm-shrinkwrap.json, yarn.lock,
    pnpm-lock.yaml, Cargo.lock, Gemfile.lock, poetry.lock, uv.lock,
-   Pipfile.lock, composer.lock, packages.lock.json, gradle.lockfile and
-   go.mod.
+   Pipfile.lock, composer.lock, packages.lock.json, gradle.lockfile,
+   conan.lock and go.mod.
 
    With --format it renders the dependencies as an inventory instead, in the
    same raw, CycloneDX or SPDX shape "scan --include deps" writes: lockfiles
    (package-lock.json, yarn.lock, pnpm-lock.yaml, Cargo.lock, Gemfile.lock,
-   poetry.lock, composer.lock) are resolved into a dependency graph, without
+   poetry.lock, composer.lock, conan.lock) are resolved into a dependency graph, without
    their dev dependencies, and manifests no lockfile covers are listed flat.
 
    When a go is on PATH, go.mod is resolved by running "go list" and

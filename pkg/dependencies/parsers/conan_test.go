@@ -191,7 +191,7 @@ func TestParseConanfileTxtCases(t *testing.T) {
 			},
 		},
 		{
-			name:    "the revision hash is not a comment, a spaced hash is",
+			name:    "an inline comment after a recipe revision",
 			content: "[requires]\nzlib/1.2.13#abc #pinned\n",
 			want:    []conanEntry{{"pkg:conan/zlib@1.2.13", "1.2.13", "requires", false}},
 		},
@@ -452,5 +452,18 @@ func TestParseConanOtherFile(t *testing.T) {
 	got, err := ParseConan([]byte("x"), "other.txt")
 	if err != nil || len(got.Purls) != 0 {
 		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+func TestParseConanReference(t *testing.T) {
+	t.Parallel()
+	name, version, ok := ParseConanReference("mylib/2.4.0@acme/stable#rev%1700000000.000")
+	if !ok || name != "mylib" || version != "2.4.0" {
+		t.Errorf("got %q, %q, %v", name, version, ok)
+	}
+	for _, in := range []string{"poco/[>1.0 <1.9]", "zlib", ""} {
+		if _, _, ok := ParseConanReference(in); ok {
+			t.Errorf("ParseConanReference(%q) is ok, want not: it has no exact version", in)
+		}
 	}
 }

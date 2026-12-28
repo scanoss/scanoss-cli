@@ -109,6 +109,18 @@ func parseConanRef(s string) (conanRef, bool) {
 	return ref, true
 }
 
+// ParseConanReference reads a Conan reference with an exact version, as it
+// appears in a conan.lock, and returns the package name and version. The user,
+// the channel, the recipe revision and the timestamp are not part of either. A
+// reference with a version range, or one that is not name/version, is not ok.
+func ParseConanReference(s string) (name, version string, ok bool) {
+	ref, ok := parseConanRef(s)
+	if !ok || ref.version == "" {
+		return "", "", false
+	}
+	return ref.name, ref.version, true
+}
+
 // purl builds the Package URL of the reference following the purl spec for the
 // conan type: pkg:conan/name@version, with the user and the channel as
 // qualifiers (the spec names them "user" and "channel", and qualifiers are

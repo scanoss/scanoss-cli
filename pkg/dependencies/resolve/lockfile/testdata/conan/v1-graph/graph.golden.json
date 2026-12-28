@@ -1,0 +1,67 @@
+{
+  "nodes": [
+    {
+      "id": "pkg:conan/cmake@3.25.3",
+      "purl": "pkg:conan/cmake",
+      "version": "3.25.3"
+    },
+    {
+      "id": "pkg:conan/libarchive@3.6.2",
+      "purl": "pkg:conan/libarchive",
+      "version": "3.6.2"
+    },
+    {
+      "id": "pkg:conan/openssl@1.1.1t",
+      "purl": "pkg:conan/openssl",
+      "version": "1.1.1t"
+    },
+    {
+      "id": "pkg:conan/zlib@1.2.13",
+      "purl": "pkg:conan/zlib",
+      "version": "1.2.13"
+    }
+  ],
+  "roots": [
+    {
+      "manifest": "conanfile.txt",
+      "lockfile": "conan.lock",
+      "ecosystem": "conan",
+      "status": "complete",
+      "devKnown": true,
+      "members": [
+        {
+          "id": "pkg:conan/cmake@3.25.3",
+          "direct": true,
+          "dev": true
+        },
+        {
+          "id": "pkg:conan/libarchive@3.6.2",
+          "direct": false,
+          "dev": true
+        },
+        {
+          "id": "pkg:conan/openssl@1.1.1t",
+          "direct": true
+        },
+        {
+          "id": "pkg:conan/zlib@1.2.13",
+          "direct": true
+        }
+      ],
+      "edges": [
+        {
+          "from": "pkg:conan/cmake@3.25.3",
+          "to": "pkg:conan/libarchive@3.6.2"
+        },
+        {
+          "from": "pkg:conan/libarchive@3.6.2",
+          "to": "pkg:conan/zlib@1.2.13"
+        },
+        {
+          "from": "pkg:conan/openssl@1.1.1t",
+          "to": "pkg:conan/zlib@1.2.13"
+        }
+      ]
+    }
+  ]
+}

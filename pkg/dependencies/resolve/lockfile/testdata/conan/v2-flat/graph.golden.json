@@ -1,0 +1,93 @@
+{
+  "nodes": [
+    {
+      "id": "pkg:conan/boost@1.83.0",
+      "purl": "pkg:conan/boost",
+      "version": "1.83.0"
+    },
+    {
+      "id": "pkg:conan/cmake@3.28.1",
+      "purl": "pkg:conan/cmake",
+      "version": "3.28.1"
+    },
+    {
+      "id": "pkg:conan/fmt@10.2.1",
+      "purl": "pkg:conan/fmt",
+      "version": "10.2.1"
+    },
+    {
+      "id": "pkg:conan/mylib@2.4.0",
+      "purl": "pkg:conan/mylib",
+      "version": "2.4.0"
+    },
+    {
+      "id": "pkg:conan/ninja@1.11.1",
+      "purl": "pkg:conan/ninja",
+      "version": "1.11.1"
+    },
+    {
+      "id": "pkg:conan/openssl@3.2.1",
+      "purl": "pkg:conan/openssl",
+      "version": "3.2.1"
+    },
+    {
+      "id": "pkg:conan/zlib@1.3.1",
+      "purl": "pkg:conan/zlib",
+      "version": "1.3.1"
+    },
+    {
+      "id": "pkg:conan/zstd@1.5.5",
+      "purl": "pkg:conan/zstd",
+      "version": "1.5.5"
+    }
+  ],
+  "roots": [
+    {
+      "manifest": "conanfile.txt",
+      "lockfile": "conan.lock",
+      "ecosystem": "conan",
+      "status": "partial",
+      "reason": "edges_unknown",
+      "detail": "conan.lock records no edges",
+      "devKnown": true,
+      "members": [
+        {
+          "id": "pkg:conan/boost@1.83.0",
+          "direct": true
+        },
+        {
+          "id": "pkg:conan/cmake@3.28.1",
+          "direct": true,
+          "dev": true
+        },
+        {
+          "id": "pkg:conan/fmt@10.2.1",
+          "direct": true,
+          "dev": true
+        },
+        {
+          "id": "pkg:conan/mylib@2.4.0",
+          "direct": true
+        },
+        {
+          "id": "pkg:conan/ninja@1.11.1",
+          "direct": true,
+          "dev": true
+        },
+        {
+          "id": "pkg:conan/openssl@3.2.1",
+          "direct": true
+        },
+        {
+          "id": "pkg:conan/zlib@1.3.1",
+          "direct": true
+        },
+        {
+          "id": "pkg:conan/zstd@1.5.5",
+          "direct": false
+        }
+      ],
+      "edges": []
+    }
+  ]
+}

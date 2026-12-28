@@ -1,0 +1,11 @@
+{
+ "graph_lock": {
+  "nodes": {
+   "0": {"requires": ["1", "7"], "path": "conanfile.txt", "context": "host"},
+   "1": {"ref": "zlib/1.2.13#e377bee636333ae348d51ca90874e353", "requires": ["2", "9"], "context": "host"},
+   "2": {"ref": "not-a-reference", "context": "host"}
+  },
+  "revisions_enabled": true
+ },
+ "version": "0.4"
+}
