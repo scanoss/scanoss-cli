@@ -1,0 +1,46 @@
+{
+  "nodes": [
+    {
+      "id": "pkg:conan/protobuf@3.21.12",
+      "purl": "pkg:conan/protobuf",
+      "version": "3.21.12"
+    },
+    {
+      "id": "pkg:conan/zlib@1.2.13",
+      "purl": "pkg:conan/zlib",
+      "version": "1.2.13"
+    },
+    {
+      "id": "pkg:conan/zlib@1.3.1",
+      "purl": "pkg:conan/zlib",
+      "version": "1.3.1"
+    }
+  ],
+  "roots": [
+    {
+      "manifest": "conanfile.txt",
+      "lockfile": "conan.lock",
+      "ecosystem": "conan",
+      "status": "partial",
+      "reason": "edges_unknown",
+      "detail": "conan.lock records no edges",
+      "devKnown": true,
+      "members": [
+        {
+          "id": "pkg:conan/protobuf@3.21.12",
+          "direct": true,
+          "dev": true
+        },
+        {
+          "id": "pkg:conan/zlib@1.2.13",
+          "direct": false
+        },
+        {
+          "id": "pkg:conan/zlib@1.3.1",
+          "direct": true
+        }
+      ],
+      "edges": []
+    }
+  ]
+}

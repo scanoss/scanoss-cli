@@ -48,7 +48,7 @@
       "ecosystem": "conan",
       "status": "partial",
       "reason": "unresolved_dependency",
-      "detail": "conanfile.txt requires sqlite3, which conan.lock does not lock",
+      "detail": "conanfile.txt requires sqlite3, which conan.lock does not lock in requires",
       "devKnown": true,
       "members": [
         {

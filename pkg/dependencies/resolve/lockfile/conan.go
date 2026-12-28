@@ -164,7 +164,10 @@ func parseConanLockV1(b *build.Builder, raw json.RawMessage) {
 }
 
 func parseConanLockV2(b *build.Builder, doc map[string]json.RawMessage, manifest []byte, pyManifest bool) {
-	byName := map[string][]resolve.NodeID{}
+	// A tool locks its own version of a package beside the project's, so a name is looked
+	// up in the list its section of the conanfile.txt belongs to: tool and build
+	// requirements in build_requires, the rest in requires.
+	byName := map[string]map[string][]resolve.NodeID{"requires": {}, "build_requires": {}}
 	for _, section := range []string{"requires", "build_requires"} {
 		raw, ok := doc[section]
 		if !ok {
@@ -190,8 +193,8 @@ func parseConanLockV2(b *build.Builder, doc map[string]json.RawMessage, manifest
 				b.Flag(resolve.ReasonInvalidEntry, fmt.Sprintf("%s: %q is not name/version", section, text))
 				continue
 			}
-			if id, ok := b.Node("", name, version); ok && !slices.Contains(byName[name], id) {
-				byName[name] = append(byName[name], id)
+			if id, ok := b.Node("", name, version); ok && !slices.Contains(byName[section][name], id) {
+				byName[section][name] = append(byName[section][name], id)
 			}
 		}
 	}
@@ -207,30 +210,35 @@ func parseConanLockV2(b *build.Builder, doc map[string]json.RawMessage, manifest
 		return
 	}
 	r.DevKnown = true
-	// A name is dev when every declaration of it is a tool, build or test requirement.
 	declared, err := parsers.ParseConanfileTxt(manifest, "conanfile.txt")
 	if err != nil {
 		r.Flag(resolve.ReasonManifestMalformed, err.Error())
 		return
 	}
-	dev := map[string]bool{}
-	var order []string
+	// A name is dev when every declaration of it on the same side is a tool, build or test
+	// requirement; test requirements are locked beside the runtime ones.
+	type key struct{ list, name string }
+	dev := map[key]bool{}
+	var order []key
 	for _, p := range declared.Purls {
-		name := conanPurlName(p.Purl)
-		prev, seen := dev[name]
-		if !seen {
-			order = append(order, name)
+		k := key{"requires", conanPurlName(p.Purl)}
+		if p.Scope == "tool_requires" || p.Scope == "build_requires" {
+			k.list = "build_requires"
 		}
-		dev[name] = p.Dev && (!seen || prev)
+		prev, seen := dev[k]
+		if !seen {
+			order = append(order, k)
+		}
+		dev[k] = p.Dev && (!seen || prev)
 	}
-	for _, name := range order {
-		ids := byName[name]
+	for _, k := range order {
+		ids := byName[k.list][k.name]
 		if len(ids) == 0 {
-			r.Flag(resolve.ReasonUnresolvedDependency, fmt.Sprintf("conanfile.txt requires %s, which conan.lock does not lock", name))
+			r.Flag(resolve.ReasonUnresolvedDependency, fmt.Sprintf("conanfile.txt requires %s, which conan.lock does not lock in %s", k.name, k.list))
 			continue
 		}
 		for _, id := range ids {
-			r.Declare(id, dev[name])
+			r.Declare(id, dev[k])
 		}
 	}
 }
