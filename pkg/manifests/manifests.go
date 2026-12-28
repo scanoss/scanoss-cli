@@ -53,6 +53,9 @@ const (
 	GoSum           = "go.sum"
 	CsprojGlob      = "*.csproj"
 	PackagesConfig  = "packages.config"
+	ConanfileTxt    = "conanfile.txt"
+	ConanLock       = "conan.lock"
+	ConanfilePy     = "conanfile.py"
 )
 
 // Patterns is every manifest identifier (exact names and glob patterns).
@@ -63,6 +66,7 @@ var Patterns = []string{
 	Gemfile, GemfileLock,
 	GoMod, GoSum,
 	CsprojGlob, PackagesConfig,
+	ConanfileTxt, ConanLock, ConanfilePy,
 }
 
 // Is reports whether path's base name is a known dependency manifest. Matching

@@ -13,6 +13,7 @@ This package provides comprehensive dependency parsing functionality for multipl
 | **Go** | `go.mod`, `go.sum` | Direct & transitive dependencies |
 | **Ruby** | `Gemfile`, `Gemfile.lock` | State machine parsing, platform specs |
 | **.NET** | `*.csproj`, `packages.config` | Modern & legacy formats |
+| **C/C++ (Conan)** | `conanfile.txt`, `conan.lock` | Conan 1 and 2 lockfiles, version ranges, tool and test requirements. `conanfile.py` is not read |
 
 ## Installation
 
@@ -194,6 +195,12 @@ pkg:gem/rails@7.0.0
 pkg:nuget/Newtonsoft.Json@13.0.1
 ```
 
+**C/C++ (Conan):**
+```
+pkg:conan/zlib@1.3.1
+pkg:conan/mylib@2.4.0?channel=stable&user=acme
+```
+
 ## Parser-Specific Features
 
 ### Node.js Parser
@@ -250,6 +257,29 @@ pkg:nuget/Newtonsoft.Json@13.0.1
 - **packages.config**: Parses legacy package elements
 - Both extract package ID and version
 
+### Conan Parser
+
+- **conanfile.txt**: reads `[requires]`, `[tool_requires]`, `[build_requires]` (the Conan 1
+  spelling) and `[test_requires]`; the other sections (`[generators]`, `[options]`, `[layout]`,
+  `[imports]`) are ignored. A line that is not a reference is skipped. Comments (`# ...`),
+  whole-line or after the reference, are dropped.
+- **conan.lock**: Conan 2 (`requires`, `build_requires`, `python_requires`, with
+  `name/version@user/channel#rrev%timestamp` references) and Conan 1 (`graph_lock` nodes).
+  `config_requires` (configuration packages) and `overrides` are not listed. A Conan 2 lockfile
+  is a flat list, so it does not say which packages are direct. A Conan 1 lockfile records the
+  edges, and the parser uses them: a package that only a tool requirement reaches is Dev.
+- A reference becomes `pkg:conan/name@version`. The user and the channel are the `user` and
+  `channel` qualifiers of the purl spec, sorted by key (`?channel=stable&user=acme`); `_` and a
+  missing one mean none. The recipe revision and the timestamp are not part of the purl.
+- A version range (`poco/[>=1.0 <2]`) is a requirement, not a version: the purl has no version
+  and `Requirement` is `>=1.0 <2`. An exact version in `conan.lock` wins over the range in
+  `conanfile.txt` when both are read.
+- Tool, build and test requirements, and `python_requires`, are `Dev`; `Scope` is the section.
+- **conanfile.py** is not read. It is Python code, and reading it means running it or guessing
+  at its text. Parsing it fails with `parsers.ErrConanfilePyNotSupported`, so
+  `ParseFiles` returns it in `failed`: a project that has only a `conanfile.py` is not taken for one
+  that declares nothing. Run `conan lock create .` and commit the `conan.lock`.
+
 ### Dev dependencies
 
 `LocalPurl.Dev` is true when the manifest declares a dependency only to develop the project
@@ -261,6 +291,8 @@ without a lockfile:
 | `package.json` | `devDependencies` |
 | `package-lock.json` | entries marked `"dev": true` |
 | `pom.xml` | `test` scope (`provided` is runtime: the platform supplies it) |
+| `conanfile.txt` | `[tool_requires]`, `[build_requires]` and `[test_requires]` |
+| `conan.lock` | `build_requires` and `python_requires`; in a Conan 1 lock, a package only a tool requirement reaches |
 | `build.gradle` | configurations that start with `test` or contain `Test`, such as `testImplementation` and `androidTestImplementation` |
 | `pyproject.toml` | every `[dependency-groups]` group, Poetry's `dev-dependencies` and every Poetry group but `main`, and every development extra |
 
@@ -423,7 +455,8 @@ pkg/dependencies/
     ├── maven.go           # Maven parser (pom.xml)
     ├── gradle.go          # Gradle parser (build.gradle)
     ├── ruby.go            # Ruby parser (Gemfile, Gemfile.lock)
-    └── nuget.go           # NuGet parser (*.csproj, packages.config)
+    ├── nuget.go           # NuGet parser (*.csproj, packages.config)
+    └── conan.go           # Conan parser (conanfile.txt, conan.lock)
 ```
 
 ## Contributing

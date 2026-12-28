@@ -1,0 +1,26 @@
+# Dependencies of the sample C++ application.
+[requires]
+zlib/1.3.1
+openssl/[>=3.0 <4]        # any 3.x
+boost/1.83.0#f2b05681ed843bf50d8b7b7bdb5163ea
+fmt/[~10.1, include_prerelease]
+mylib/2.4.0@acme/stable
+legacy/1.0@_/_
+
+[tool_requires]
+cmake/[>=3.25]
+ninja/1.11.1
+
+[test_requires]
+gtest/1.14.0
+
+[generators]
+CMakeDeps
+CMakeToolchain
+
+[options]
+boost/*:shared=True
+openssl/*:shared=False
+
+[layout]
+cmake_layout

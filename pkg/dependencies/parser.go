@@ -70,6 +70,12 @@ func NewDependencyParser() *DependencyParser {
 			// .NET (NuGet)
 			manifests.CsprojGlob:     parsers.ParseNuGet,
 			manifests.PackagesConfig: parsers.ParseNuGet,
+
+			// C/C++ (Conan). conanfile.py is registered so that it is reported as
+			// not read, instead of looking like a project with no dependencies.
+			manifests.ConanfileTxt: parsers.ParseConan,
+			manifests.ConanLock:    parsers.ParseConan,
+			manifests.ConanfilePy:  parsers.ParseConan,
 		},
 	}
 }

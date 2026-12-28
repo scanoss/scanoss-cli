@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Conan (C/C++) dependencies. `dependencies --extract-local` and `scan --include deps` read
+  `conanfile.txt` (`[requires]`, `[tool_requires]`, `[build_requires]`, `[test_requires]`) and
+  `conan.lock` (Conan 2 and Conan 1) and list each package as `pkg:conan/name@version`, with the user
+  and channel as qualifiers. A version range in a `conanfile.txt` is a requirement, not a version, and
+  an exact version in a `conan.lock` replaces it. Tool and test requirements are dev dependencies.
+- `conanfile.py` is not read, because it is Python code. It is reported as a dependency file that
+  could not be read, so a project that has only one is not taken for a project without dependencies.
+  Run `conan lock create .` and commit the `conan.lock`.
+
+### Fixed
+
+- A dependency purl with qualifiers, such as `pkg:conan/mylib@2.4.0?channel=stable&user=acme`, no longer
+  gives a version that ends in the qualifiers (`2.4.0?channel=stable&user=acme`) in the inventory.
+
 ## [0.39.1] - 2026-12-25
 
 ### Fixed

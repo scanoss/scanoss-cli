@@ -59,6 +59,7 @@ var dependenciesCmd = &cobra.Command{
      - Go:           go.mod, go.sum
      - Ruby:         Gemfile, Gemfile.lock
      - .NET:         *.csproj, packages.config
+     - C/C++:        conanfile.txt, conan.lock (conanfile.py is not read)
 
    With --graph it prints the dependency graph resolved from the lockfiles
    instead: package-lock.json, npm-shrinkwrap.json, yarn.lock,

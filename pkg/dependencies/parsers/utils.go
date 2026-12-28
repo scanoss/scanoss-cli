@@ -179,6 +179,7 @@ func GetFileType(filename string) FileType {
 		"yarn.lock",
 		"Gemfile.lock",
 		"go.sum",
+		"conan.lock",
 		// Note: Poetry's poetry.lock would go here but pyproject.toml is a manifest
 	}
 
@@ -190,6 +191,6 @@ func GetFileType(filename string) FileType {
 
 	// All other supported files are manifests (declared dependencies with version ranges)
 	// package.json, go.mod, requirements.txt, pyproject.toml, pom.xml,
-	// build.gradle, Gemfile, *.csproj, packages.config
+	// build.gradle, Gemfile, *.csproj, packages.config, conanfile.txt, conanfile.py
 	return FileTypeManifest
 }

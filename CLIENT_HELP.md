@@ -961,6 +961,12 @@ Two modes.
 scanoss-cli dependencies ./my-project --extract-local --output deps.json
 ```
 
+Local mode reads the manifests of Node.js, Python, Maven, Gradle, Go, Ruby, .NET and Conan
+(`conanfile.txt` and `conan.lock`). A `conanfile.py` is Python code and is not read: it is listed
+as a file that could not be read, so run `conan lock create .` and commit the `conan.lock`. A
+Conan version range in `conanfile.txt` is a requirement, not a version; the exact versions come
+from `conan.lock`.
+
 Add `--graph` to print the dependency graph resolved from the lockfiles instead:
 one JSON graph whose nodes are `purl@version` and whose roots are the manifests,
 each with its members, edges and status. It reads `package-lock.json`,
