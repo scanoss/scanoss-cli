@@ -638,3 +638,27 @@ func TestInventoryWithoutToolchainOptionReadsLockfileOnly(t *testing.T) {
 		t.Errorf("reason = %s, want edges_unknown", r.Reason)
 	}
 }
+
+// TestManifestsDropPurlQualifiers: a PURL with qualifiers, such as a Conan reference with a user
+// and a channel, is a component of its package and version. The qualifiers are not part of the
+// version.
+func TestManifestsDropPurlQualifiers(t *testing.T) {
+	declared := &parsers.LocalDependencies{
+		Files: []parsers.LocalDependency{
+			{File: "conanfile.txt", Purls: []parsers.LocalPurl{
+				{Purl: "pkg:conan/mylib@2.4.0?channel=stable&user=acme", Requirement: "2.4.0"},
+				{Purl: "pkg:conan/poco?channel=stable&user=acme", Requirement: ">=1.0 <2"},
+			}},
+		},
+	}
+	got := Manifests(declared, "")
+	var refs []string
+	for _, c := range got.Components {
+		refs = append(refs, c.Ref())
+	}
+	slices.Sort(refs)
+	want := []string{"pkg:conan/mylib@2.4.0", "pkg:conan/poco@>=1.0 <2"}
+	if !slices.Equal(refs, want) {
+		t.Errorf("components = %q, want %q", refs, want)
+	}
+}
