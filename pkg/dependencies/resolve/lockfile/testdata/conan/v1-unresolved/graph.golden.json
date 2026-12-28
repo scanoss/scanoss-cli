@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {
+      "id": "pkg:conan/zlib@1.2.13",
+      "purl": "pkg:conan/zlib",
+      "version": "1.2.13"
+    }
+  ],
+  "roots": [
+    {
+      "manifest": "conanfile.txt",
+      "lockfile": "conan.lock",
+      "ecosystem": "conan",
+      "status": "partial",
+      "reason": "unresolved_dependency",
+      "detail": "node 1 requires node 9, which has no reference",
+      "devKnown": true,
+      "members": [
+        {
+          "id": "pkg:conan/zlib@1.2.13",
+          "direct": true
+        }
+      ],
+      "edges": []
+    }
+  ]
+}

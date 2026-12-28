@@ -89,6 +89,24 @@ func TestDevDeclarations(t *testing.T) {
 				"pkg:maven/org.mockito/mockito-core@5.5.0":    true,
 			},
 		},
+		{
+			name:    "conanfile.txt tool and test requirements",
+			parse:   ParseConanfileTxt,
+			file:    "conanfile.txt",
+			content: "[requires]\nzlib/1.3.1\n[tool_requires]\ncmake/3.28.1\n[test_requires]\ngtest/1.14.0\n",
+			want: map[string]bool{
+				"pkg:conan/zlib@1.3.1":   false,
+				"pkg:conan/cmake@3.28.1": true,
+				"pkg:conan/gtest@1.14.0": true,
+			},
+		},
+		{
+			name:    "conan.lock build requirements",
+			parse:   ParseConanLock,
+			file:    "conan.lock",
+			content: `{"version":"0.5","requires":["zlib/1.3.1"],"build_requires":["cmake/3.28.1"]}`,
+			want:    map[string]bool{"pkg:conan/zlib@1.3.1": false, "pkg:conan/cmake@3.28.1": true},
+		},
 	}
 
 	for _, tc := range tests {

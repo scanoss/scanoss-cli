@@ -24,6 +24,7 @@
 package depsource
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -636,5 +637,92 @@ func TestInventoryWithoutToolchainOptionReadsLockfileOnly(t *testing.T) {
 	inv, _ := Inventory(t.Context(), root, []string{filepath.Join(root, "go.mod")}, Options{})
 	if r := goModRoot(t, inv); r.Reason != string(resolve.ReasonEdgesUnknown) {
 		t.Errorf("reason = %s, want edges_unknown", r.Reason)
+	}
+}
+
+// TestManifestsDropPurlQualifiers: a PURL with qualifiers, such as a Conan reference with a user
+// and a channel, is a component of its package and version. The qualifiers are not part of the
+// version.
+func TestManifestsDropPurlQualifiers(t *testing.T) {
+	declared := &parsers.LocalDependencies{
+		Files: []parsers.LocalDependency{
+			{File: "conanfile.txt", Purls: []parsers.LocalPurl{
+				{Purl: "pkg:conan/mylib@2.4.0?channel=stable&user=acme", Requirement: "2.4.0"},
+				{Purl: "pkg:conan/poco?channel=stable&user=acme", Requirement: ">=1.0 <2"},
+			}},
+		},
+	}
+	got := Manifests(declared, "")
+	var refs []string
+	for _, c := range got.Components {
+		refs = append(refs, c.Ref())
+	}
+	slices.Sort(refs)
+	want := []string{"pkg:conan/mylib@2.4.0", "pkg:conan/poco@>=1.0 <2"}
+	if !slices.Equal(refs, want) {
+		t.Errorf("components = %q, want %q", refs, want)
+	}
+}
+
+// A conan.lock covers the conanfile.txt beside it, so the ranges of the conanfile are not listed
+// and the exact versions are, with the tool requirement left out as dev. A conanfile.py beside a
+// lockfile is covered too; one with no lockfile is not read and is reported as failed.
+func TestInventoryConan(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "txt", "conanfile.txt"), "[requires]\nzlib/[>=1.2 <2]\nmylib/2.4.0@acme/stable\n[tool_requires]\ncmake/[>=3.25]\n")
+	writeFile(t, filepath.Join(root, "txt", "conan.lock"), `{"version":"0.5","requires":["zlib/1.3.1#r%1","mylib/2.4.0@acme/stable#r%1"],"build_requires":["cmake/3.28.1#r%1"]}`)
+	writeFile(t, filepath.Join(root, "py", "conanfile.py"), `self.requires("zlib/1.3.1")`)
+	writeFile(t, filepath.Join(root, "py", "conan.lock"), `{"version":"0.5","requires":["fmt/10.2.1#r%1"]}`)
+	writeFile(t, filepath.Join(root, "lonely", "conanfile.py"), `self.requires("zlib/1.3.1")`)
+	writeFile(t, filepath.Join(root, "flat", "conanfile.txt"), "[requires]\nboost/[>=1.80]\nopenssl/3.2.1\n")
+
+	var files []string
+	if err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, p)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	inv, failed := Inventory(t.Context(), root, Select(files), Options{})
+
+	var failedPaths []string
+	for p, err := range failed {
+		failedPaths = append(failedPaths, relSlash(root, p))
+		if !errors.Is(err, parsers.ErrConanfilePyNotSupported) {
+			t.Errorf("%s failed with %v, want ErrConanfilePyNotSupported", p, err)
+		}
+	}
+	if want := []string{"lonely/conanfile.py"}; !slices.Equal(failedPaths, want) {
+		t.Errorf("failed = %q, want %q", failedPaths, want)
+	}
+
+	got := refs(inv.Components)
+	for _, want := range []string{
+		"pkg:conan/zlib@1.3.1", "pkg:conan/mylib@2.4.0", // the lock's exact versions
+		"pkg:conan/fmt@10.2.1",                              // locked beside a conanfile.py
+		"pkg:conan/boost@>=1.80", "pkg:conan/openssl@3.2.1", // no lockfile: the flat conanfile.txt
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s missing from %q", want, got)
+		}
+	}
+	for _, absent := range []string{"pkg:conan/zlib@>=1.2 <2", "pkg:conan/cmake@3.28.1", "pkg:conan/cmake@>=3.25"} {
+		if slices.Contains(got, absent) {
+			t.Errorf("%s must not appear (got %q)", absent, got)
+		}
+	}
+
+	status := map[string]string{}
+	for _, r := range inv.Dependencies {
+		status[r.Manifest] = fmt.Sprintf("%s/%s", r.Status, r.Reason)
+	}
+	wantStatus := map[string]string{
+		"txt/conanfile.txt": "partial/edges_unknown",
+		"py/conanfile.py":   "partial/manifest_missing",
+	}
+	if !reflect.DeepEqual(status, wantStatus) {
+		t.Errorf("roots = %v, want %v", status, wantStatus)
 	}
 }

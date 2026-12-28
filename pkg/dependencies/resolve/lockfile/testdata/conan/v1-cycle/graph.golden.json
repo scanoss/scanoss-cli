@@ -1,0 +1,43 @@
+{
+  "nodes": [
+    {
+      "id": "pkg:conan/a@1.0",
+      "purl": "pkg:conan/a",
+      "version": "1.0"
+    },
+    {
+      "id": "pkg:conan/b@1.0",
+      "purl": "pkg:conan/b",
+      "version": "1.0"
+    }
+  ],
+  "roots": [
+    {
+      "manifest": "conanfile.txt",
+      "lockfile": "conan.lock",
+      "ecosystem": "conan",
+      "status": "complete",
+      "devKnown": true,
+      "members": [
+        {
+          "id": "pkg:conan/a@1.0",
+          "direct": true
+        },
+        {
+          "id": "pkg:conan/b@1.0",
+          "direct": false
+        }
+      ],
+      "edges": [
+        {
+          "from": "pkg:conan/a@1.0",
+          "to": "pkg:conan/b@1.0"
+        },
+        {
+          "from": "pkg:conan/b@1.0",
+          "to": "pkg:conan/a@1.0"
+        }
+      ]
+    }
+  ]
+}

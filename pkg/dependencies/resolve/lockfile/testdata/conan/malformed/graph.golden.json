@@ -1,0 +1,16 @@
+{
+  "nodes": [],
+  "roots": [
+    {
+      "manifest": "conanfile.txt",
+      "lockfile": "conan.lock",
+      "ecosystem": "conan",
+      "status": "unknown",
+      "reason": "malformed",
+      "detail": "unexpected end of JSON input",
+      "devKnown": false,
+      "members": [],
+      "edges": []
+    }
+  ]
+}

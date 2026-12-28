@@ -79,6 +79,7 @@ const (
 	EcosystemNuGet    Ecosystem = "nuget"
 	EcosystemMaven    Ecosystem = "maven"
 	EcosystemGolang   Ecosystem = "golang"
+	EcosystemConan    Ecosystem = "conan"
 )
 
 // Status says how much of a root's graph is known.

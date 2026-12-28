@@ -93,10 +93,10 @@ func ExampleDependencyParser_SupportedFiles() {
 	patterns := parser.SupportedFiles()
 
 	fmt.Printf("Total supported patterns: %d\n", len(patterns))
-	fmt.Println("Includes patterns for Node.js, Python, Java, Go, Ruby, and .NET")
+	fmt.Println("Includes patterns for Node.js, Python, Java, Go, Ruby, .NET, and C/C++ (Conan)")
 	// Output:
-	// Total supported patterns: 13
-	// Includes patterns for Node.js, Python, Java, Go, Ruby, and .NET
+	// Total supported patterns: 16
+	// Includes patterns for Node.js, Python, Java, Go, Ruby, .NET, and C/C++ (Conan)
 }
 
 // Example demonstrates marshaling results to JSON

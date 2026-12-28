@@ -24,6 +24,9 @@
 package dependencies
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,6 +60,9 @@ func TestGetParserFunc(t *testing.T) {
 		{"Gradle build", "/path/to/build.gradle", true},
 		{"Gemfile", "/path/to/Gemfile", true},
 		{"Csproj wildcard", "/path/to/MyApp.csproj", true},
+		{"Conanfile txt", "/path/to/conanfile.txt", true},
+		{"Conan lock", "/path/to/conan.lock", true},
+		{"Conanfile py", "/path/to/conanfile.py", true},
 		{"Unsupported file", "/path/to/random.txt", false},
 	}
 
@@ -131,12 +137,15 @@ func TestFileType(t *testing.T) {
 		{"Gemfile", parsers.FileTypeManifest},
 		{"my-app.csproj", parsers.FileTypeManifest},
 		{"packages.config", parsers.FileTypeManifest},
+		{"conanfile.txt", parsers.FileTypeManifest},
+		{"conanfile.py", parsers.FileTypeManifest},
 
 		// Lockfiles (resolved dependencies)
 		{"package-lock.json", parsers.FileTypeLockfile},
 		{"yarn.lock", parsers.FileTypeLockfile},
 		{"go.sum", parsers.FileTypeLockfile},
 		{"Gemfile.lock", parsers.FileTypeLockfile},
+		{"conan.lock", parsers.FileTypeLockfile},
 	}
 
 	for _, tt := range tests {
@@ -425,5 +434,45 @@ func TestBuildPURL(t *testing.T) {
 				t.Errorf("BuildPURL() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestParseFilesConan reads a project's Conan files through the public entry point:
+// conanfile.txt and conan.lock give packages, and a conanfile.py is reported in
+// failed, so a project that has only one does not look like one with no dependencies.
+func TestParseFilesConan(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	txt := write("a/conanfile.txt", "[requires]\nzlib/1.3.1\n[tool_requires]\ncmake/[>=3.25]\n")
+	lock := write("a/conan.lock", `{"version":"0.5","requires":["zlib/1.3.1#r%1.0"],"build_requires":["cmake/3.28.1#r%1.0"]}`)
+	py := write("b/conanfile.py", `self.requires("zlib/1.3.1")`)
+
+	results, failed := NewDependencyParser().ParseFiles([]string{txt, lock, py})
+
+	if len(results.Files) != 2 {
+		t.Fatalf("got %d files with packages, want 2", len(results.Files))
+	}
+	byFile := map[string]parsers.LocalDependency{}
+	for _, f := range results.Files {
+		byFile[f.File] = f
+	}
+	if got := byFile[lock].Purls[0].Purl; got != "pkg:conan/zlib@1.3.1" {
+		t.Errorf("conan.lock first purl = %s", got)
+	}
+	if got := byFile[txt].Purls[1]; got.Purl != "pkg:conan/cmake" || got.Requirement != ">=3.25" || !got.Dev {
+		t.Errorf("conanfile.txt tool requirement = %+v", got)
+	}
+	if len(failed) != 1 || !errors.Is(failed[py], parsers.ErrConanfilePyNotSupported) {
+		t.Errorf("failed = %v, want only %s with ErrConanfilePyNotSupported", failed, py)
 	}
 }

@@ -31,6 +31,7 @@ func TestIs(t *testing.T) {
 		"go.mod", "go.sum", "pom.xml", "build.gradle",
 		"requirements.txt", "pyproject.toml",
 		"Gemfile", "Gemfile.lock", "packages.config",
+		"conanfile.txt", "conan.lock", "conanfile.py",
 		"sub/dir/package.json", // nested — matched on base name
 		"MyProject.csproj",     // *.csproj glob
 	}
@@ -46,6 +47,8 @@ func TestIs(t *testing.T) {
 		"main.go",    // source
 		"README.md",  // doc
 		"package.jsonx",
+		"conanfile", // no extension
+		"conan.lock.bak",
 		"notcsproj", // no dot → not matched by *.csproj
 	}
 	for _, p := range drop {

@@ -961,14 +961,20 @@ Two modes.
 scanoss-cli dependencies ./my-project --extract-local --output deps.json
 ```
 
+Local mode reads the manifests of Node.js, Python, Maven, Gradle, Go, Ruby, .NET and Conan
+(`conanfile.txt` and `conan.lock`). A `conanfile.py` is Python code and is not read: it is listed
+as a file that could not be read, so run `conan lock create .` and commit the `conan.lock`. A
+Conan version range in `conanfile.txt` is a requirement, not a version: where a `conan.lock` is
+beside it, the exact versions come from the lock and the `conanfile.txt` is not listed again.
+
 Add `--graph` to print the dependency graph resolved from the lockfiles instead:
 one JSON graph whose nodes are `purl@version` and whose roots are the manifests,
 each with its members, edges and status. It reads `package-lock.json`,
 `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`,
 `Gemfile.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`,
-NuGet's `packages.lock.json`, `gradle.lockfile` and `go.mod`, skipping the
-same directories as `--extract-local`. `Pipfile.lock`, `gradle.lockfile` and
-`go.mod` record no edges, so their roots are `partial` with `edges_unknown`.
+NuGet's `packages.lock.json`, `gradle.lockfile`, Conan's `conan.lock` and `go.mod`, skipping the
+same directories as `--extract-local`. `Pipfile.lock`, `gradle.lockfile`, `go.mod` and a Conan 2
+`conan.lock` record no edges, so their roots are `partial` with `edges_unknown`.
 
 ```bash
 scanoss-cli dependencies ./my-project --extract-local --graph
@@ -977,7 +983,7 @@ scanoss-cli dependencies ./my-project --extract-local --graph
 Add `--format raw|cyclonedx|spdx` to render the dependencies as an inventory instead, in
 the same shape `scan --include deps` writes, with no API call: the lockfiles
 (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `Gemfile.lock`,
-`poetry.lock`, `composer.lock`) are resolved into the dependency graph, without dev
+`poetry.lock`, `composer.lock`, `conan.lock`) are resolved into the dependency graph, without dev
 dependencies, and manifests no lockfile covers are listed flat. See
 [The dependency graph](#the-dependency-graph---include-deps) for what each format carries.
 

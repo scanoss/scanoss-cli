@@ -1,0 +1,6 @@
+[requires]
+zlib/1.2.13
+openssl/1.1.1t@acme/stable
+
+[tool_requires]
+cmake/3.25.3

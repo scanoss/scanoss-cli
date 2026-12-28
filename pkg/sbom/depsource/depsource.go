@@ -298,8 +298,13 @@ func relSlash(root, path string) string {
 // splitPurlVersion splits a PURL into its base identity and version, e.g.
 // "pkg:npm/@scope/name@1.2.3" -> ("pkg:npm/@scope/name", "1.2.3"). The version separator is the
 // last "@" after the final "/", so a scoped-npm "@scope" prefix (which has no preceding "/") is
-// never mistaken for a version.
+// never mistaken for a version. Qualifiers ("?channel=stable&user=acme") and a subpath ("#src")
+// are not part of either: a component is identified by its package and version, so they are
+// dropped, and a version is never read as "1.2.3?channel=stable".
 func splitPurlVersion(purl string) (base, version string) {
+	if i := strings.IndexAny(purl, "?#"); i >= 0 {
+		purl = purl[:i]
+	}
 	slash := strings.LastIndex(purl, "/")
 	if at := strings.LastIndex(purl, "@"); at > slash {
 		return purl[:at], purl[at+1:]
