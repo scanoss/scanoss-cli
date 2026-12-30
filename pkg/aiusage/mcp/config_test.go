@@ -24,7 +24,13 @@
 package mcp
 
 import (
+	"bytes"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -88,15 +94,50 @@ func TestParseIgnoresWhatIsNotAServer(t *testing.T) {
 	}
 }
 
-// Comments and trailing commas are blanked without touching strings or moving lines.
-func TestStripJSONC(t *testing.T) {
-	in := "{\n  \"a\": \"x // y, /* z */\", // c\n  /* b\n */ \"b\": [1,],\n}"
-	root, err := parseJSONC([]byte(in))
-	if err != nil {
+// Comments and trailing commas are read without touching strings or moving lines.
+func TestParseReadsJSONC(t *testing.T) {
+	in := "{\n  \"mcpServers\": { // c\n  /* b\n */ \"x // y, /* z */\": {\"command\": \"npx\", \"args\": [\"acme-mcp@1.0.0\",],},\n},\n}"
+	servers, err := Parse("mcp.json", []byte(in))
+	if err != nil || len(servers) != 1 {
+		t.Fatalf("servers = %+v, %v", servers, err)
+	}
+	if s := servers[0]; s.Name != "x // y, /* z */" || s.Line != 4 || s.Package != "pkg:npm/acme-mcp@1.0.0" {
+		t.Fatalf("server = %+v", s)
+	}
+}
+
+// A config over the size limit is left out with a warning, not silently.
+func TestFindWarnsOnOversizedConfig(t *testing.T) {
+	root := t.TempDir()
+	big := `{"mcpServers": {"a": {"command": "npx"}}, "pad": "` + strings.Repeat("x", 4<<20) + `"}`
+	if err := os.WriteFile(filepath.Join(root, ".mcp.json"), []byte(big), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if root.stringOf("a") != "x // y, /* z */" || root.get("b").line != 4 {
-		t.Fatalf("parsed %+v", root.members)
+	logs := captureLogs(t)
+	servers, err := Find(root)
+	if err != nil || len(servers) != 0 {
+		t.Fatalf("servers = %+v, %v", servers, err)
+	}
+	if !strings.Contains(logs.String(), "mcp: config skipped") || !strings.Contains(logs.String(), ".mcp.json") {
+		t.Fatalf("no warning logged: %q", logs.String())
+	}
+}
+
+// Installed code is skipped, hidden client directories are not.
+func TestFindSkipsInstalledCodeOnly(t *testing.T) {
+	root := t.TempDir()
+	cfg := []byte(`{"mcpServers": {"a": {"command": "npx"}}}`)
+	for _, rel := range []string{".vscode/mcp.json", "node_modules/pkg/.mcp.json", ".git/mcp.json"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, rel), cfg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	servers, err := Find(root)
+	if err != nil || len(servers) != 1 || servers[0].File != ".vscode/mcp.json" {
+		t.Fatalf("servers = %+v, %v", servers, err)
 	}
 }
 
@@ -104,9 +145,73 @@ func TestIsConfig(t *testing.T) {
 	for path, want := range map[string]bool{
 		".mcp.json": true, "a/.vscode/mcp.json": true, ".vscode/settings.json": true, ".zed/settings.json": true,
 		"settings.json": false, "app/package.json": false, "claude_desktop_config.json": true,
+		"a/settings.json": false, "app/.mcp.json": true,
+		// The OS separator works on every platform.
+		filepath.Join("a", ".mcp.json"): true, filepath.Join("a", ".vscode", "settings.json"): true,
+		// Only clean paths name a file: a trailing slash or an empty segment does not.
+		".mcp.json/": false, ".vscode//settings.json": false,
 	} {
 		if IsConfig(path) != want {
 			t.Errorf("IsConfig(%q) = %v, want %v", path, !want, want)
 		}
 	}
+}
+
+// A config given as the scanned path is read too.
+func TestFindReadsAConfigGivenAsThePath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".mcp.json")
+	if err := os.WriteFile(path, []byte(`{"mcpServers": {"a": {"command": "npx"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	servers, err := Find(path)
+	if err != nil || len(servers) != 1 || servers[0].File != ".mcp.json" {
+		t.Fatalf("servers = %+v, %v", servers, err)
+	}
+}
+
+// Duplicate keys keep the first, and a non-object root or an empty file declares no server.
+func TestParseEdgeShapes(t *testing.T) {
+	servers, err := Parse("mcp.json", []byte("{\"mcpServers\": {\n\"a\"\n:\n{\"command\": \"npx\"}}}"))
+	if err != nil || len(servers) != 1 || servers[0].Line != 2 {
+		t.Fatalf("a server is at its key's line: servers = %+v, %v", servers, err)
+	}
+	servers, err = Parse("mcp.json", []byte(`{"mcpServers": {"a": {"command": "npx"}}, "mcpServers": {"b": {"command": "uvx"}}}`))
+	if err != nil || len(servers) != 1 || servers[0].Name != "a" {
+		t.Fatalf("duplicate keys: servers = %+v, %v", servers, err)
+	}
+	for _, in := range []string{`[1, 2, 3]`, ``, "// nothing\n"} {
+		if servers, err := Parse("mcp.json", []byte(in)); err != nil || len(servers) != 0 {
+			t.Errorf("Parse(%q) = %+v, %v", in, servers, err)
+		}
+	}
+}
+
+// Only configs are warned about; an unreadable directory elsewhere is not.
+func TestFindWarnsOnlyAboutConfigs(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory the test user cannot read")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	logs := captureLogs(t)
+	if _, err := Find(root); err != nil {
+		t.Fatal(err)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("unexpected warning: %q", logs.String())
+	}
+}
+
+// captureLogs sends the default logger to a buffer for the rest of the test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &logs
 }

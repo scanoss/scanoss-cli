@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `ai-usage` reads MCP client configs with the Reach config reader. A config over 4 MiB, or with data
+  after its JSON value, is now skipped with a warning. An MCP config named on its own, such as
+  `.mcp.json`, is read when given as the scanned path.
+
 ## [0.39.1] - 2026-12-25
 
 ### Fixed
