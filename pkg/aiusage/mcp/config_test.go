@@ -215,3 +215,41 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return &logs
 }
+
+// The scanned root is never skipped, even when it is named like a skipped directory.
+func TestFindReadsARootNamedLikeASkippedDir(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "vendor")
+	if err := os.MkdirAll(filepath.Join(root, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := []byte(`{"mcpServers": {"a": {"command": "npx"}}}`)
+	for _, rel := range []string{".mcp.json", "node_modules/.mcp.json"} {
+		if err := os.WriteFile(filepath.Join(root, rel), cfg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	servers, err := Find(root)
+	if err != nil || len(servers) != 1 || servers[0].File != ".mcp.json" {
+		t.Fatalf("servers = %+v, %v", servers, err)
+	}
+}
+
+// Symlinks inside the tree are not followed, to a config or to a directory.
+func TestFindSkipsSymlinkedConfigs(t *testing.T) {
+	outside := t.TempDir()
+	cfg := []byte(`{"mcpServers": {"a": {"command": "npx"}}}`)
+	if err := os.WriteFile(filepath.Join(outside, ".mcp.json"), cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(filepath.Join(outside, ".mcp.json"), filepath.Join(root, ".mcp.json")); err != nil {
+		t.Skipf("cannot create symlinks: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	servers, err := Find(root)
+	if err != nil || len(servers) != 0 {
+		t.Fatalf("servers = %+v, %v", servers, err)
+	}
+}
