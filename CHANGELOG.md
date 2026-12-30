@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-30
+
 ### Changed
 
 - `ai-usage` reads MCP client configs with the Reach config reader. A config over 4 MiB, or with data
@@ -1373,6 +1375,7 @@ Initial release of the SCANOSS Go CLI and SDK (`scanoss`).
 - **C shared library** (`libscanoss`) with Node.js and Python bindings.
 
 [Unreleased]: https://github.com/scanoss/scanoss.go/compare/v0.18.0...HEAD
+[0.40.0]: https://github.com/scanoss/scanoss.go/compare/v0.39.1...v0.40.0
 [0.37.0]: https://github.com/scanoss/scanoss.go/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/scanoss/scanoss.go/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/scanoss/scanoss.go/compare/v0.34.0...v0.35.0
