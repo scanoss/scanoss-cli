@@ -586,7 +586,7 @@ func TestFetchUnpacksUnderTheCacheAndCloseRemoves(t *testing.T) {
 	f, srv := newFakeAPI(t)
 	cacheDir := t.TempDir()
 	c, err := New(Options{Domain: "ai", APIURL: srv.URL, APIKey: "k", CacheDir: cacheDir,
-		Keys: map[string]ed25519.PublicKey{testKeyID: f.pub}})
+		Keys: map[string]ed25519.PublicKey{testKeyID: f.pub}, Now: (&clock{t0}).Now})
 	if err != nil {
 		t.Fatal(err)
 	}
